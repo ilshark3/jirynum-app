@@ -97,15 +97,16 @@ public static class Core
 
     static readonly object Gate = new();
 
-    /// <summary>Applique fond + accent. Un seul changement à la fois ; si le choix a été annulé entre-temps, rien n'est fait.</summary>
-    public static void Apply(string path, bool accent, CancellationToken ct)
+    /// <summary>Applique le fond d'écran. Un seul changement à la fois ; si le choix a été annulé entre-temps, rien n'est fait.</summary>
+    public static void Apply(string path, CancellationToken ct)
     {
-        lock (Gate)
-        {
-            ct.ThrowIfCancellationRequested();
-            SetWallpaper(path);
-            if (accent) { try { var (r, g, b) = Dominant(path); SetAccent(r, g, b); } catch { } }   // l'accent ne doit jamais bloquer le fond
-        }
+        lock (Gate) { ct.ThrowIfCancellationRequested(); SetWallpaper(path); }
+    }
+
+    /// <summary>Couleur d'accent Windows d'après l'image. À lancer en arrière-plan ; ne doit jamais bloquer ni faire échouer le fond.</summary>
+    public static void Accent(string path)
+    {
+        lock (Gate) { try { var (r, g, b) = Dominant(path); SetAccent(r, g, b); } catch { } }
     }
 
     public static void SetStartup(bool on)

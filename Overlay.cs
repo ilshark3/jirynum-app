@@ -54,7 +54,9 @@ class Overlay : Window
     readonly TextBlock emptyTitle = new() { Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock emptySub = new() { Foreground = Brushes.White, Opacity = .8, FontSize = 14, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
     Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!;
-    Border empty = null!;
+    Border empty = null!, bar = null!;
+    readonly Border bgA = new() { IsHitTestVisible = false }, bgB = new() { IsHitTestVisible = false, Opacity = 0 };   // fond flou + calque de fondu
+    string? pendingAccent;
     Action? emptyAct;
     CancellationTokenSource? listCts, applyCts;
     string source = "Local";
@@ -70,24 +72,35 @@ class Overlay : Window
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         // Arrière-plan : capture du bureau légèrement floutée (jamais assombrie). Sans flou : fenêtre quasi invisible.
+        Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));      // invisible, mais capte les clics
         var blurred = Capture(cfg.Blur);
-        Background = blurred != null ? new ImageBrush(blurred) { Stretch = Stretch.Fill } : new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+        if (blurred != null) bgA.Background = new ImageBrush(blurred) { Stretch = Stretch.Fill };
         Topmost = true; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
         Left = 0; Top = 0;
         Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight;
 
         var root = new Grid();
+        root.Children.Add(bgA); root.Children.Add(bgB);
         root.Children.Add(cv);
         root.Children.Add(MakeEmpty());
         root.Children.Add(MakeBar());
         Content = root;
 
-        MouseLeftButtonDown += (_, e) => { if (!InBand(e.GetPosition(this).Y)) Close(); };
+        MouseLeftButtonDown += (_, e) => { if (!bar.IsMouseOver && !empty.IsMouseOver && !InBand(e.GetPosition(this).Y)) Close(); };
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
         PreviewKeyDown += OnKey;
+        // « Tape pour chercher » : une lettre tapée hors du champ l'y envoie directement.
+        PreviewTextInput += (_, e) =>
+        {
+            if (Keyboard.FocusedElement is TextBox || e.Text.Length != 1 || char.IsControl(e.Text[0])) return;
+            search.Focus(); search.Text += e.Text; search.CaretIndex = search.Text.Length; e.Handled = true;
+        };
         // On force le premier plan : sinon la frappe dans la recherche peut partir vers l'application précédente.
-        Loaded += async (_, _) => { SetForegroundWindow(new WindowInteropHelper(this).Handle); Focus(); await Reload(); };
-        Closed += (_, _) => { closed = true; listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear(); };
+        Loaded += async (_, _) => { SetForegroundWindow(new WindowInteropHelper(this).Handle); Activate(); Focus(); await Reload(); };
+        Closed += (_, _) => { closed = true; listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
+            var pa = pendingAccent;   // la couleur d'accent change à la fermeture : elle est cachée par la galerie, et la changer pendant l'affichage fait saccader l'interface
+            if (cfg.Accent && pa != null) _ = Task.Run(() => Core.Accent(pa));
+        };
     }
 
     Button Btn(string t, Action a)
@@ -128,20 +141,20 @@ class Overlay : Window
         inner.Children.Add(icon); inner.Children.Add(clear); inner.Children.Add(field);
         var pill = new Border { Width = 320, Margin = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)), Child = inner };
 
+        pill.MouseLeftButtonDown += (_, _) => { if (!IsActive) Activate(); search.Focus(); Keyboard.Focus(search); };
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(sourceBtn); row.Children.Add(pill); row.Children.Add(styleBtn);
         row.Children.Add(Btn("⚙", openSettings)); row.Children.Add(status);
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
 
-        var bar = new Border
+        bar = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(150, 16, 16, 24)),
             CornerRadius = new CornerRadius(14), Padding = new Thickness(8), Child = col,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 40, 0, 0)
         };
-        bar.MouseLeftButtonDown += (_, e) => e.Handled = true;
         return bar;
     }
 
@@ -162,7 +175,6 @@ class Overlay : Window
             Padding = new Thickness(32), Child = sp, Visibility = Visibility.Collapsed,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
-        empty.MouseLeftButtonDown += (_, e) => e.Handled = true;
         return empty;
     }
 
@@ -449,20 +461,46 @@ class Overlay : Window
             }
     }
 
-    // Après un changement de fond d'écran : on refait la capture (galerie masquée un instant)
-    // pour que le flou montre le nouveau fond.
-    async Task RefreshBackdrop()
+    // Fond flou « live » : après un choix, le flou se fond en douceur vers le nouveau fond d'écran.
+    // Il est calculé depuis l'image (pas de nouvelle capture, la galerie n'est jamais masquée : aucun clignotement).
+    async Task SwapBackdrop(string path)
     {
         int v = ++bgVer;
-        await Task.Delay(450);
-        if (closed || v != bgVer) return;
-        Opacity = 0;
-        await Task.Delay(90);
-        BitmapSource? bs = null;
-        try { bs = await Task.Run(() => Capture(cfg.Blur)); } catch { }
-        if (closed) return;
-        if (bs != null && v == bgVer) Background = new ImageBrush(bs) { Stretch = Stretch.Fill };
-        if (v == bgVer) Opacity = 1;
+        var bs = await Task.Run(() => BlurFile(path, cfg.Blur));
+        if (closed || v != bgVer || bs == null) return;
+        double from = bgB.Opacity;
+        bgB.Background = new ImageBrush(bs) { Stretch = Stretch.UniformToFill };
+        var anim = new System.Windows.Media.Animation.DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(450))
+        { EasingFunction = new System.Windows.Media.Animation.QuadraticEase() };
+        anim.Completed += (_, _) =>
+        {
+            if (v != bgVer) return;
+            bgA.Background = bgB.Background;
+            bgB.BeginAnimation(OpacityProperty, null);
+            bgB.Opacity = 0;
+        };
+        bgB.BeginAnimation(OpacityProperty, anim);
+    }
+
+    static BitmapSource? BlurFile(string path, int level)
+    {
+        try
+        {
+            var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+            int div = level == 1 ? 3 : level == 2 ? 4 : 6, rad = level == 1 ? 1 : level == 2 ? 2 : 3;
+            var bi = new BitmapImage();
+            bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = Math.Max(1, b.Width / div);
+            bi.UriSource = new Uri(path); bi.EndInit();
+            var fc = new FormatConvertedBitmap(bi, PixelFormats.Bgr32, null, 0);
+            int w = fc.PixelWidth, h = fc.PixelHeight, stride = w * 4;
+            var px = new byte[stride * h];
+            fc.CopyPixels(px, stride, 0);
+            BoxBlur(px, w, h, stride, rad); BoxBlur(px, w, h, stride, rad);
+            var bs = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, stride);
+            bs.Freeze();
+            return bs;
+        }
+        catch { return null; }
     }
 
     // Seules les miniatures proches de l'écran sont en mémoire.
@@ -502,10 +540,11 @@ class Overlay : Window
             status.Text = it.Local == null ? "Téléchargement…" : "Application…";
             var p = it.Local ?? await Core.Download(it, ct);
             status.Text = "Application…";
-            await Task.Run(() => Core.Apply(p, cfg.Accent, ct), ct);
+            await Task.Run(() => Core.Apply(p, ct), ct);
             if (v != applyVer) return;
+            pendingAccent = p;
             status.Text = "✓ Fond d'écran appliqué";
-            if (cfg.Blur > 0) _ = RefreshBackdrop();
+            if (cfg.Blur > 0) _ = SwapBackdrop(p);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
