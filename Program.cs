@@ -9,6 +9,8 @@ namespace WallSwitch;
 sealed class HotkeyHost : IDisposable
 {
     readonly HwndSource src = new(0, 0, 0, 0, 0, "WallSwitchHK", IntPtr.Zero);
+    string current = "";
+    bool suspended;
     public event Action? Pressed;
     public HotkeyHost() { src.AddHook(Hook); }
 
@@ -21,10 +23,9 @@ sealed class HotkeyHost : IDisposable
         return IntPtr.Zero;
     }
 
-    public bool Register(string s)
+    static bool Parse(string s, out uint mod, out uint vk)
     {
-        UnregisterHotKey(src.Handle, 1);
-        uint mod = 0x4000; // MOD_NOREPEAT
+        mod = 0; vk = 0;
         Key? key = null;
         foreach (var p in s.Split('+', StringSplitOptions.TrimEntries))
             switch (p.ToLowerInvariant())
@@ -35,8 +36,27 @@ sealed class HotkeyHost : IDisposable
                 case "win": mod |= 8; break;
                 default: if (Enum.TryParse<Key>(p, true, out var k)) key = k; break;
             }
-        return key != null && RegisterHotKey(src.Handle, 1, mod, (uint)KeyInterop.VirtualKeyFromKey(key.Value));
+        if (mod == 0 || key == null) return false;      // au moins un modificateur obligatoire
+        mod |= 0x4000;                                  // MOD_NOREPEAT
+        vk = (uint)KeyInterop.VirtualKeyFromKey(key.Value);
+        return vk != 0;
     }
+
+    bool Apply(string s) => Parse(s, out var m, out var v) && RegisterHotKey(src.Handle, 1, m, v);
+
+    /// <summary>Enregistre un nouveau raccourci. En cas d'échec, l'ancien reste actif.</summary>
+    public bool Register(string s)
+    {
+        UnregisterHotKey(src.Handle, 1);
+        if (Apply(s)) { current = s; suspended = false; return true; }
+        if (!suspended && current != "") Apply(current);
+        return false;
+    }
+
+    // Pendant la saisie d'un nouveau raccourci, on libère l'ancien : sinon Windows le "mange"
+    // et le champ de saisie ne reçoit jamais la combinaison.
+    public void Suspend() { suspended = true; UnregisterHotKey(src.Handle, 1); }
+    public void Resume() { suspended = false; UnregisterHotKey(src.Handle, 1); if (current != "") Apply(current); }
 
     public void Dispose() { UnregisterHotKey(src.Handle, 1); src.Dispose(); }
 }
@@ -69,7 +89,7 @@ static class Program
         void ShowMain(string page = "Général")
         {
             if (main != null) { main.Activate(); return; }
-            var w = new MainWindow(cfg, () => Bind(true), page);
+            var w = new MainWindow(cfg, hk, page);
             main = w;
             w.Closed += (_, _) => { main = null; GC.Collect(2, GCCollectionMode.Forced, true, true); };
             w.Show(); w.Activate();

@@ -17,6 +17,7 @@ public class Config
     public int Style { get; set; }
     public bool Accent { get; set; } = true;
     public bool Startup { get; set; }
+    public int Blur { get; set; } = 1;                // flou de l'arrière-plan : 0 aucun, 1 léger, 2 moyen, 3 fort
     public bool FirstRunDone { get; set; }
     public Dictionary<string, string> Keys { get; set; } = new();   // clés API par source
 

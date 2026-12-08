@@ -13,7 +13,8 @@ class MainWindow : Window
     static readonly string[] Pages = { "Général", "Fonds d'écran", "Sources en ligne" };
 
     readonly Config cfg;
-    readonly Func<bool> apply;
+    readonly HotkeyHost host;
+    readonly ComboBox blur = new() { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220 };
     readonly TextBox hk = new() { IsReadOnly = true };
     readonly TextBox folder = new();
     readonly CheckBox startup = new() { Content = "Lancer WallSwitch au démarrage de Windows", Margin = new Thickness(0, 16, 0, 0) };
@@ -22,16 +23,16 @@ class MainWindow : Window
     readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
     readonly Dictionary<string, TextBox> keys = new();
-    readonly ContentControl host = new() { Margin = new Thickness(28, 22, 28, 10) };
+    readonly ContentControl pageHost = new() { Margin = new Thickness(28, 22, 28, 10) };
     readonly Dictionary<string, UIElement> pages = new();
 
     static TextBlock H(string t) => new() { Text = t, FontSize = 24, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
     static TextBlock L(string t) => new() { Text = t, Margin = new Thickness(0, 16, 0, 5), Opacity = .85, TextWrapping = TextWrapping.Wrap };
     static TextBlock Hint(string t) => new() { Text = t, Opacity = .6, Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap };
 
-    public MainWindow(Config c, Func<bool> onSave, string page)
+    public MainWindow(Config c, HotkeyHost h, string page)
     {
-        cfg = c; apply = onSave;
+        cfg = c; host = h;
         ThemeMode = ThemeMode.System;                      // thème Windows clair/sombre (Fluent)
         Title = "WallSwitch"; Width = 880; Height = 620; MinWidth = 720; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -40,7 +41,12 @@ class MainWindow : Window
         startup.IsChecked = c.Startup; accent.IsChecked = c.Accent;
         style.ItemsSource = Overlay.StyleNames;
         style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
+        blur.ItemsSource = new[] { "Désactivé", "Léger", "Moyen", "Fort" };
+        blur.SelectedIndex = Math.Clamp(c.Blur, 0, 3);
         hk.PreviewKeyDown += CaptureKey;
+        hk.GotKeyboardFocus += (_, _) => { host.Suspend(); hk.Text = "Appuie sur la combinaison…"; };
+        hk.LostKeyboardFocus += (_, _) => { host.Resume(); hk.Text = cfg.Hotkey; };
+        Closed += (_, _) => host.Resume();
         folder.TextChanged += (_, _) => RefreshInfo();
 
         pages[Pages[0]] = GeneralPage();
@@ -79,12 +85,14 @@ class MainWindow : Window
         sp.Children.Add(H("Général"));
         sp.Children.Add(L("Raccourci clavier pour ouvrir la galerie"));
         sp.Children.Add(hk);
-        sp.Children.Add(Hint("Clique dans le champ, puis appuie sur la combinaison voulue (ex. Ctrl+Alt+W)."));
+        sp.Children.Add(Hint("Clique dans le champ, puis appuie sur la combinaison (avec Ctrl, Alt, Maj ou Win). Elle est appliquée tout de suite ; Échap annule."));
         sp.Children.Add(startup);
         sp.Children.Add(accent);
         sp.Children.Add(L("Style de galerie"));
         sp.Children.Add(style);
         sp.Children.Add(Hint("Dans la galerie, la touche Tab change aussi de style."));
+        sp.Children.Add(L("Flou de l'arrière-plan à l'ouverture de la galerie"));
+        sp.Children.Add(blur);
         return sp;
     }
 
@@ -137,14 +145,23 @@ class MainWindow : Window
         e.Handled = true;
         var k = e.Key == Key.System ? e.SystemKey : e.Key;
         if (k is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
-        var parts = new List<string>();
         var m = Keyboard.Modifiers;
+        if (k == Key.Escape && m == ModifierKeys.None) { Keyboard.ClearFocus(); return; }
+        if (m == ModifierKeys.None) { msg.Text = "⚠ Ajoute Ctrl, Alt, Maj ou Win à la touche."; return; }
+        var parts = new List<string>();
         if (m.HasFlag(ModifierKeys.Control)) parts.Add("Ctrl");
         if (m.HasFlag(ModifierKeys.Alt)) parts.Add("Alt");
         if (m.HasFlag(ModifierKeys.Shift)) parts.Add("Shift");
         if (m.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
         parts.Add(k.ToString());
-        hk.Text = string.Join("+", parts);
+        var combo = string.Join("+", parts);
+        if (host.Register(combo))
+        {
+            cfg.Hotkey = combo; cfg.Save();
+            msg.Text = "✓ Raccourci enregistré : " + combo;
+            Keyboard.ClearFocus();
+        }
+        else msg.Text = "⚠ " + combo + " est invalide ou déjà utilisé par une autre application.";
     }
 
     void RefreshInfo()
@@ -161,14 +178,14 @@ class MainWindow : Window
 
     void Save()
     {
-        cfg.Hotkey = hk.Text; cfg.Folder = folder.Text.Trim();
+        cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex);
         cfg.Style = Math.Max(0, style.SelectedIndex);
         cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true;
         foreach (var (name, tb) in keys) cfg.Keys[name] = tb.Text.Trim();
         cfg.FirstRunDone = true;
         cfg.Save();
         try { Core.SetStartup(cfg.Startup); } catch { }
-        msg.Text = apply() ? "✓ Enregistré" : "⚠ Raccourci invalide ou déjà utilisé par une autre application";
+        msg.Text = "✓ Enregistré";
         RefreshInfo();
     }
 }

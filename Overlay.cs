@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Rectangle = System.Windows.Shapes.Rectangle;
 
 namespace WallSwitch;
@@ -51,6 +52,7 @@ class Overlay : Window
     string source = "Local";
     double pos, target;
     bool ticking, closed, busy;
+    int bgVer;
     int Sel => (int)Math.Round(target);
 
     public Overlay(Config c, Action openSettings)
@@ -59,8 +61,9 @@ class Overlay : Window
         if (cfg.Style < 0 || cfg.Style >= Styles.Length) cfg.Style = 0;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
-        // alpha = 1/255 : invisible, mais capte les clics (clic dans le vide = fermer). Aucun assombrissement.
-        Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+        // Arrière-plan : capture du bureau légèrement floutée (jamais assombrie). Sans flou : fenêtre quasi invisible.
+        var blurred = Capture(cfg.Blur);
+        Background = blurred != null ? new ImageBrush(blurred) { Stretch = Stretch.Fill } : new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
         Topmost = true; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
         Left = 0; Top = 0;
         Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight;
@@ -71,7 +74,7 @@ class Overlay : Window
         root.Children.Add(MakeBar());
         Content = root;
 
-        MouseLeftButtonDown += (_, _) => Close();
+        MouseLeftButtonDown += (_, e) => { if (!InBand(e.GetPosition(this).Y)) Close(); };
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
         PreviewKeyDown += OnKey;
         Loaded += async (_, _) => { Focus(); await Reload(); };
@@ -247,31 +250,34 @@ class Overlay : Window
         e.Width = w; e.Height = h; e.Opacity = op; e.Visibility = Visibility.Visible;
     }
 
+    // La galerie occupe toute la largeur de l'écran : on affiche toutes les cartes qui touchent l'écran,
+    // d'un bord à l'autre. Les tailles sont proportionnelles à la largeur de l'écran.
     void Layout()
     {
         var s = Styles[cfg.Style];
-        double cx = Width / 2, cy = Height / 2 + 30;
+        double k = Width / 1920.0, cx = Width / 2, cy = Height / 2 + 30;
+        double W0 = s.W0 * k, H0 = s.H0 * k, SW = s.SW * k, SH = s.SH * k, Gap = s.Gap * k;
         for (int i = 0; i < cards.Count; i++)
         {
             var c = cards[i];
             double d = i - pos, ad = Math.Abs(d);
-            c.Near = ad <= 6.5;
+            double t = Math.Min(ad, 1);
+            double w = W0 + (SW - W0) * t, h = H0 + (SH - H0) * t;
+            double half = (W0 + SW) / 2 + Gap;
+            double off = Math.Sign(d) * (ad <= 1 ? half * ad : half + (ad - 1) * (SW + Gap));
+            double x = cx + off - w / 2, y = cy - h / 2 - s.Rise * k * t;
+            c.Near = ad <= 40 && x + w > -60 && x < Width + 60;
             if (!c.Near)
             {
                 c.Box.Visibility = Visibility.Collapsed; c.Refl.Visibility = Visibility.Collapsed;
                 Unload(c);
                 continue;
             }
-            double t = Math.Min(ad, 1);
-            double w = s.W0 + (s.SW - s.W0) * t, h = s.H0 + (s.SH - s.H0) * t;
-            double half = (s.W0 + s.SW) / 2 + s.Gap;
-            double off = Math.Sign(d) * (ad <= 1 ? half * ad : half + (ad - 1) * (s.SW + s.Gap));
-            double x = cx + off - w / 2, y = cy - h / 2 - s.Rise * t;
             double op = Math.Max(.4, 1 - .09 * ad);
             Transform tr = s.Skew == 0 ? Transform.Identity : new SkewTransform(s.Skew, 0);
 
             Place(c.Box, x, y, w, h, op);
-            c.Box.CornerRadius = new CornerRadius(s.Radius);
+            c.Box.CornerRadius = new CornerRadius(s.Radius * k);
             c.Box.BorderThickness = new Thickness(2 * (1 - t));
             c.Box.RenderTransform = tr;
             Panel.SetZIndex(c.Box, 100 - (int)(ad * 10));
@@ -280,6 +286,91 @@ class Overlay : Window
             else c.Refl.Visibility = Visibility.Collapsed;
             EnsureLoaded(c);
         }
+    }
+
+    // Zone de la galerie : un clic entre deux fonds d'écran ne fait rien ; un clic au-dessus/en dessous ferme.
+    bool InBand(double y)
+    {
+        var s = Styles[cfg.Style];
+        double k = Width / 1920.0, mh = Math.Max(s.H0, s.SH) * k, cy = Height / 2 + 30;
+        double top = cy - mh / 2 - s.Rise * k - 30;
+        double bot = cy + mh / 2 + (s.Refl ? mh * .5 + 8 : 0) + 30;
+        return y >= top && y <= bot;
+    }
+
+    // ---------- Flou de l'arrière-plan : capture du bureau, réduite puis floutée (léger, sans assombrir) ----------
+    static BitmapSource? Capture(int level)
+    {
+        if (level <= 0) return null;
+        try
+        {
+            var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+            int div = level == 1 ? 3 : level == 2 ? 4 : 6, rad = level == 1 ? 1 : level == 2 ? 2 : 3;
+            int sw = Math.Max(1, b.Width / div), sh = Math.Max(1, b.Height / div);
+            var fmt = System.Drawing.Imaging.PixelFormat.Format32bppArgb;
+            using var full = new System.Drawing.Bitmap(b.Width, b.Height, fmt);
+            using (var g = System.Drawing.Graphics.FromImage(full)) g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
+            using var small = new System.Drawing.Bitmap(sw, sh, fmt);
+            using (var g = System.Drawing.Graphics.FromImage(small))
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.DrawImage(full, 0, 0, sw, sh);
+            }
+            var data = small.LockBits(new System.Drawing.Rectangle(0, 0, sw, sh), System.Drawing.Imaging.ImageLockMode.ReadOnly, fmt);
+            int stride = data.Stride;
+            var px = new byte[stride * sh];
+            System.Runtime.InteropServices.Marshal.Copy(data.Scan0, px, 0, px.Length);
+            small.UnlockBits(data);
+            BoxBlur(px, sw, sh, stride, rad); BoxBlur(px, sw, sh, stride, rad);
+            var bs = BitmapSource.Create(sw, sh, 96, 96, PixelFormats.Bgr32, null, px, stride);
+            bs.Freeze();
+            return bs;
+        }
+        catch { return null; }
+    }
+
+    static void BoxBlur(byte[] p, int w, int h, int stride, int r)
+    {
+        var tmp = new byte[p.Length];
+        int n = 2 * r + 1;
+        for (int y = 0; y < h; y++)
+            for (int c = 0; c < 3; c++)
+            {
+                int row = y * stride, sum = 0;
+                for (int x = -r; x <= r; x++) sum += p[row + Math.Clamp(x, 0, w - 1) * 4 + c];
+                for (int x = 0; x < w; x++)
+                {
+                    tmp[row + x * 4 + c] = (byte)(sum / n);
+                    sum += p[row + Math.Min(w - 1, x + r + 1) * 4 + c] - p[row + Math.Max(0, x - r) * 4 + c];
+                }
+            }
+        for (int x = 0; x < w; x++)
+            for (int c = 0; c < 3; c++)
+            {
+                int sum = 0;
+                for (int y = -r; y <= r; y++) sum += tmp[Math.Clamp(y, 0, h - 1) * stride + x * 4 + c];
+                for (int y = 0; y < h; y++)
+                {
+                    p[y * stride + x * 4 + c] = (byte)(sum / n);
+                    sum += tmp[Math.Min(h - 1, y + r + 1) * stride + x * 4 + c] - tmp[Math.Max(0, y - r) * stride + x * 4 + c];
+                }
+            }
+    }
+
+    // Après un changement de fond d'écran : on refait la capture (galerie masquée un instant)
+    // pour que le flou montre le nouveau fond.
+    async Task RefreshBackdrop()
+    {
+        int v = ++bgVer;
+        await Task.Delay(450);
+        if (closed || v != bgVer) return;
+        Opacity = 0;
+        await Task.Delay(90);
+        BitmapSource? bs = null;
+        try { bs = await Task.Run(() => Capture(cfg.Blur)); } catch { }
+        if (closed) return;
+        if (bs != null && v == bgVer) Background = new ImageBrush(bs) { Stretch = Stretch.Fill };
+        if (v == bgVer) Opacity = 1;
     }
 
     // Seules ~13 miniatures sont en mémoire à la fois.
@@ -322,6 +413,7 @@ class Overlay : Window
                 if (accent) { var (r, g, b) = Core.Dominant(p); Core.SetAccent(r, g, b); }
             });
             status.Text = "✓";
+            if (cfg.Blur > 0) _ = RefreshBackdrop();
         }
         catch (Exception ex) { status.Text = "Erreur : " + ex.Message; }
         finally { busy = false; }
