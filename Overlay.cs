@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -20,7 +21,8 @@ class Card
     public Rectangle Refl = null!;
     public ImageBrush B = new() { Stretch = Stretch.UniformToFill };
     public ImageBrush R = new() { Stretch = Stretch.UniformToFill };
-    public int State;      // 0 vide, 1 chargement, 2 chargé, 3 erreur
+    public CancellationToken Ct;   // annulé quand la liste est remplacée (page suivante, nouvelle recherche…)
+    public int State;              // 0 vide, 1 chargement, 2 chargé, 3 erreur
     public bool Near;
 }
 
@@ -37,22 +39,28 @@ class Overlay : Window
     static readonly Brush Placeholder = new SolidColorBrush(Color.FromRgb(38, 38, 52));
     static readonly Brush Edge = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255));
     const string Tpl = "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'>" +
-                       "<Border Background='#33FFFFFF' CornerRadius='10' Padding='14,6'><ContentPresenter HorizontalAlignment='Center'/></Border></ControlTemplate>";
+                       "<Border Background='#33FFFFFF' CornerRadius='10' Padding='14,6'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border></ControlTemplate>";
+
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
 
     readonly Config cfg;
     readonly Action openSettings;
     readonly Canvas cv = new();
     readonly List<Card> cards = new();
-    readonly TextBlock status = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0) };
-    readonly TextBox search = new() { Width = 200, Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(3, 0, 3, 0) };
+    readonly TextBlock status = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0), MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly TextBox search = new() { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brushes.White, CaretBrush = Brushes.White, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 7, 2, 7) };
+    readonly TextBlock hint = new() { Foreground = Brushes.White, Opacity = .5, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
+    readonly ProgressBar loadingBar = new() { IsIndeterminate = true, Height = 3, Margin = new Thickness(4, 8, 4, 0), Foreground = Brushes.White, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
     readonly TextBlock emptyTitle = new() { Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock emptySub = new() { Foreground = Brushes.White, Opacity = .8, FontSize = 14, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!;
+    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, prevBtn = null!, nextBtn = null!;
     Border empty = null!;
+    Action? emptyAct;
+    CancellationTokenSource? listCts, applyCts;
     string source = "Local";
+    int page = 1, reqVer, applyVer, bgVer;
     double pos, target;
-    bool ticking, closed, busy;
-    int bgVer;
+    bool ticking, closed, loading, applying, hasNext;
     int Sel => (int)Math.Round(target);
 
     public Overlay(Config c, Action openSettings)
@@ -68,17 +76,22 @@ class Overlay : Window
         Left = 0; Top = 0;
         Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight;
 
+        prevBtn = Arrow("‹", HorizontalAlignment.Left, () => ChangePage(-1));
+        nextBtn = Arrow("›", HorizontalAlignment.Right, () => ChangePage(1));
         var root = new Grid();
         root.Children.Add(cv);
         root.Children.Add(MakeEmpty());
+        root.Children.Add(prevBtn);
+        root.Children.Add(nextBtn);
         root.Children.Add(MakeBar());
         Content = root;
 
         MouseLeftButtonDown += (_, e) => { if (!InBand(e.GetPosition(this).Y)) Close(); };
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
         PreviewKeyDown += OnKey;
-        Loaded += async (_, _) => { Focus(); await Reload(); };
-        Closed += (_, _) => { closed = true; CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear(); };
+        // On force le premier plan : sinon la frappe dans la recherche peut partir vers l'application précédente.
+        Loaded += async (_, _) => { SetForegroundWindow(new WindowInteropHelper(this).Handle); Focus(); await Reload(); };
+        Closed += (_, _) => { closed = true; listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear(); };
     }
 
     Button Btn(string t, Action a)
@@ -88,23 +101,57 @@ class Overlay : Window
         return b;
     }
 
+    Button Arrow(string glyph, HorizontalAlignment side, Action a)
+    {
+        var b = Btn(glyph, a);
+        b.FontSize = 30; b.Width = 52; b.Height = 90;
+        b.HorizontalAlignment = side; b.VerticalAlignment = VerticalAlignment.Center;
+        b.Margin = new Thickness(24, 60, 24, 0);       // centré sur la galerie
+        b.Visibility = Visibility.Collapsed;
+        return b;
+    }
+
+    static TextBlock Glyph(string g, Action a)
+    {
+        var t = new TextBlock { Text = g, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0), Cursor = Cursors.Hand };
+        t.MouseLeftButtonUp += (_, _) => a();
+        return t;
+    }
+
+    // Barre : [Source] [ 🔍 recherche ✕ ] [Style] [⚙] + barre de chargement
     UIElement MakeBar()
     {
         sourceBtn = Btn("Source : " + source, CycleSource);
         styleBtn = Btn("Style : " + Styles[cfg.Style].Name, CycleStyle);
         search.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = Reload(); };
+        UpdateHint();
 
-        var sp = new StackPanel { Orientation = Orientation.Horizontal };
-        sp.Children.Add(sourceBtn);
-        sp.Children.Add(search);
-        sp.Children.Add(styleBtn);
-        sp.Children.Add(Btn("⚙", openSettings));
-        sp.Children.Add(status);
+        var clear = Glyph("\uE711", ClearSearch);
+        clear.Visibility = Visibility.Collapsed;
+        search.TextChanged += (_, _) =>
+        {
+            bool has = search.Text != "";
+            hint.Visibility = has ? Visibility.Collapsed : Visibility.Visible;
+            clear.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+        };
+        var icon = Glyph("\uE721", () => _ = Reload());
+        var field = new Grid();
+        field.Children.Add(hint); field.Children.Add(search);
+        var inner = new DockPanel();
+        DockPanel.SetDock(icon, Dock.Left); DockPanel.SetDock(clear, Dock.Right);
+        inner.Children.Add(icon); inner.Children.Add(clear); inner.Children.Add(field);
+        var pill = new Border { Width = 320, Margin = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)), Child = inner };
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(sourceBtn); row.Children.Add(pill); row.Children.Add(styleBtn);
+        row.Children.Add(Btn("⚙", openSettings)); row.Children.Add(status);
+        var col = new StackPanel();
+        col.Children.Add(row); col.Children.Add(loadingBar);
 
         var bar = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(150, 16, 16, 24)),
-            CornerRadius = new CornerRadius(14), Padding = new Thickness(8), Child = sp,
+            CornerRadius = new CornerRadius(14), Padding = new Thickness(8), Child = col,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 40, 0, 0)
         };
@@ -112,10 +159,13 @@ class Overlay : Window
         return bar;
     }
 
-    // Panneau affiché quand il n'y a rien à montrer (dossier absent, vide, erreur…)
+    void UpdateHint() => hint.Text = source == "Local" ? "Filtrer les fichiers du dossier…" : "Rechercher sur " + source + "…";
+    void ClearSearch() { search.Clear(); _ = Reload(); }
+
+    // Panneau « vide / erreur » : titre, détail, et un bouton d'action optionnel
     UIElement MakeEmpty()
     {
-        emptyBtn = Btn("Ouvrir les paramètres", openSettings);
+        emptyBtn = Btn("", () => emptyAct?.Invoke());
         emptyBtn.Margin = new Thickness(0, 18, 0, 0);
         emptyBtn.HorizontalAlignment = HorizontalAlignment.Center;
         var sp = new StackPanel { MaxWidth = 520 };
@@ -130,11 +180,12 @@ class Overlay : Window
         return empty;
     }
 
-    void ShowEmpty(string? title, string? sub, bool settingsBtn)
+    void ShowEmpty(string? title, string? sub, string? btn, Action? act)
     {
         if (title == null) { empty.Visibility = Visibility.Collapsed; return; }
         emptyTitle.Text = title; emptySub.Text = sub ?? "";
-        emptyBtn.Visibility = settingsBtn ? Visibility.Visible : Visibility.Collapsed;
+        emptyAct = act; emptyBtn.Content = btn;
+        emptyBtn.Visibility = btn != null ? Visibility.Visible : Visibility.Collapsed;
         empty.Visibility = Visibility.Visible;
     }
 
@@ -142,11 +193,14 @@ class Overlay : Window
     {
         if (e.Key == Key.Escape) { Close(); e.Handled = true; return; }
         if (e.Key == Key.Tab) { CycleStyle(); e.Handled = true; return; }
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { search.Focus(); e.Handled = true; return; }
         if (Keyboard.FocusedElement is TextBox) return;
         switch (e.Key)
         {
             case Key.Left: Go(Sel - 1); break;
             case Key.Right: Go(Sel + 1); break;
+            case Key.PageUp: ChangePage(-1); break;
+            case Key.PageDown: ChangePage(1); break;
             case Key.Enter: if (cards.Count > 0) Apply(cards[Sel].It); break;
             default: return;
         }
@@ -166,17 +220,50 @@ class Overlay : Window
         var l = Core.ActiveSources(cfg);
         source = l[(l.IndexOf(source) + 1) % l.Count];
         sourceBtn.Content = "Source : " + source;
+        UpdateHint();
         _ = Reload();
     }
 
-    async Task Reload()
+    // ---------- Pagination (sources en ligne) ----------
+    void ChangePage(int dir)
     {
-        status.Text = "…";
-        ShowEmpty(null, null, false);
+        if (loading || source == "Local") return;                 // pas d'appels multiples pendant un chargement
+        int p = page + dir;
+        if (p < 1 || (dir > 0 && !hasNext)) return;               // limites : première / dernière page
+        page = p;
+        _ = Reload(false);
+    }
+
+    void SetLoading(bool on)
+    {
+        loading = on;
+        cv.Opacity = on ? .35 : 1;
+        Busy();
+        bool online = source != "Local";
+        prevBtn.Visibility = online && page > 1 ? Visibility.Visible : Visibility.Collapsed;
+        nextBtn.Visibility = online && hasNext ? Visibility.Visible : Visibility.Collapsed;
+        prevBtn.IsEnabled = nextBtn.IsEnabled = !on;
+        prevBtn.Opacity = nextBtn.Opacity = on ? .4 : 1;
+    }
+
+    void Busy() => loadingBar.Visibility = loading || applying ? Visibility.Visible : Visibility.Collapsed;
+
+    // ---------- Chargement de la liste (le dernier appel gagne, les précédents sont annulés) ----------
+    async Task Reload(bool resetPage = true)
+    {
+        if (resetPage) page = 1;
+        listCts?.Cancel();
+        var ct = (listCts = new CancellationTokenSource()).Token;
+        int v = ++reqVer;
+        SetLoading(true);
+        status.Text = "Chargement…";
+        ShowEmpty(null, null, null, null);
+
         var q = search.Text.Trim();
         List<Item> items = new();
-        string? title = null, sub = null;
-        bool btn = false;
+        bool next = false;
+        string? title = null, sub = null, btn = null;
+        Action? act = null;
         try
         {
             if (source == "Local")
@@ -187,36 +274,49 @@ class Overlay : Window
                     items = items.Where(i => System.IO.Path.GetFileName(i.Local!).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (items.Count == 0)
                 {
-                    btn = true;
+                    btn = "Ouvrir les paramètres"; act = openSettings;
                     switch (code)
                     {
                         case 1: title = "Aucun dossier de fonds d'écran"; sub = "Ajoute un dossier dans les paramètres pour commencer."; break;
                         case 2: title = "Dossier introuvable"; sub = cfg.Folder; break;
                         case 3: title = "Aucun fond d'écran dans ce dossier"; sub = cfg.Folder + "\nFormats acceptés : jpg, png, bmp, webp"; break;
-                        default: title = "Aucun résultat"; sub = "Aucun fichier ne correspond à « " + q + " »."; btn = false; break;
+                        default: title = "Aucun résultat"; sub = "Aucun fichier ne correspond à « " + q + " »."; btn = "Effacer la recherche"; act = ClearSearch; break;
                     }
                 }
             }
             else
             {
-                items = await Core.Online(source, q, cfg);
-                if (items.Count == 0) { title = "Aucun résultat"; sub = "Essaie une autre recherche."; }
+                (items, next) = await Core.Online(source, q, page, cfg, ct);
+                if (items.Count == 0)
+                {
+                    title = q == "" ? "Rien à afficher" : "Aucun résultat pour « " + q + " »";
+                    sub = "Essaie un autre mot-clé.";
+                    if (q != "") { btn = "Effacer la recherche"; act = ClearSearch; }
+                }
             }
         }
-        catch (Exception ex) { title = "Impossible de charger " + source; sub = ex.Message; btn = source != "Wallhaven"; }
-        if (closed) return;
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }   // remplacé par un appel plus récent
+        catch (Exception ex)
+        {
+            title = "Impossible de charger " + source;
+            sub = ex is OperationCanceledException ? "Délai dépassé." : ex.Message;
+            btn = "Réessayer"; act = () => _ = Reload(false);
+        }
+        if (closed || v != reqVer) return;
 
+        hasNext = next;
         cv.Children.Clear(); cards.Clear();
-        foreach (var it in items) cards.Add(MakeCard(it));
+        foreach (var it in items) cards.Add(MakeCard(it, ct));
         pos = target = 0;
+        SetLoading(false);
         Layout();
-        status.Text = "";
-        ShowEmpty(title, sub, btn);
+        status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : "Page " + page;
+        ShowEmpty(title, sub, btn, act);
     }
 
-    Card MakeCard(Item it)
+    Card MakeCard(Item it, CancellationToken ct)
     {
-        var c = new Card { It = it };
+        var c = new Card { It = it, Ct = ct };
         c.Refl = new Rectangle { IsHitTestVisible = false, Visibility = Visibility.Collapsed, RenderTransformOrigin = new Point(.5, .5) };
         c.Box = new Border { Background = Placeholder, Visibility = Visibility.Collapsed, RenderTransformOrigin = new Point(.5, .5), BorderBrush = Edge };
         c.Box.MouseLeftButtonDown += (_, e) =>
@@ -373,20 +473,20 @@ class Overlay : Window
         if (v == bgVer) Opacity = 1;
     }
 
-    // Seules ~13 miniatures sont en mémoire à la fois.
+    // Seules les miniatures proches de l'écran sont en mémoire.
     async void EnsureLoaded(Card c)
     {
         if (c.State != 0) return;
         c.State = 1;
         try
         {
-            var (img, refl) = await Task.Run(() => Core.Thumb(c.It));
+            var (img, refl) = await Task.Run(() => Core.Thumb(c.It, c.Ct), c.Ct);
             if (closed || !c.Near) { c.State = 0; return; }
             c.B.ImageSource = img; c.R.ImageSource = refl;
             c.Box.Background = c.B; c.Refl.Fill = c.R;
             c.State = 2;
         }
-        catch { c.State = 3; }
+        catch { c.State = c.Ct.IsCancellationRequested ? 0 : 3; }
     }
 
     void Unload(Card c)
@@ -397,25 +497,29 @@ class Overlay : Window
         c.State = 0;
     }
 
-    // Tout le travail lourd (téléchargement, fond d'écran, couleur d'accent) est hors du thread UI.
+    // Dernier clic gagnant : choisir un autre fond annule le téléchargement en cours.
+    // Tout est hors du thread UI ; la barre de chargement reste visible pendant l'opération.
     async void Apply(Item it)
     {
-        if (busy) return;
-        busy = true;
-        status.Text = "…";
+        applyCts?.Cancel();
+        var ct = (applyCts = new CancellationTokenSource()).Token;
+        int v = ++applyVer;
+        applying = true; Busy();
         try
         {
-            bool accent = cfg.Accent;
-            var p = it.Local ?? await Core.Download(it);
-            await Task.Run(() =>
-            {
-                Core.SetWallpaper(p);
-                if (accent) { var (r, g, b) = Core.Dominant(p); Core.SetAccent(r, g, b); }
-            });
-            status.Text = "✓";
+            status.Text = it.Local == null ? "Téléchargement…" : "Application…";
+            var p = it.Local ?? await Core.Download(it, ct);
+            status.Text = "Application…";
+            await Task.Run(() => Core.Apply(p, cfg.Accent, ct), ct);
+            if (v != applyVer) return;
+            status.Text = "✓ Fond d'écran appliqué";
             if (cfg.Blur > 0) _ = RefreshBackdrop();
         }
-        catch (Exception ex) { status.Text = "Erreur : " + ex.Message; }
-        finally { busy = false; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (v == applyVer) status.Text = "Erreur : " + (ex is OperationCanceledException ? "délai dépassé" : ex.Message);
+        }
+        finally { if (v == applyVer) { applying = false; Busy(); } }
     }
 }

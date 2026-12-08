@@ -94,6 +94,19 @@ public static class Core
     // ---------- Windows ----------
     public static void SetWallpaper(string path) => SystemParametersInfo(20, 0, path, 3);
 
+    static readonly object Gate = new();
+
+    /// <summary>Applique fond + accent. Un seul changement à la fois ; si le choix a été annulé entre-temps, rien n'est fait.</summary>
+    public static void Apply(string path, bool accent, CancellationToken ct)
+    {
+        lock (Gate)
+        {
+            ct.ThrowIfCancellationRequested();
+            SetWallpaper(path);
+            if (accent) { try { var (r, g, b) = Dominant(path); SetAccent(r, g, b); } catch { } }   // l'accent ne doit jamais bloquer le fond
+        }
+    }
+
     public static void SetStartup(bool on)
     {
         using var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
@@ -183,12 +196,12 @@ public static class Core
         return res;
     }
 
-    public static (BitmapSource Img, BitmapSource Refl) Thumb(Item it)
+    public static (BitmapSource Img, BitmapSource Refl) Thumb(Item it, CancellationToken ct)
     {
         BitmapSource img;
         if (it.Local == null)
         {
-            var data = Http.GetByteArrayAsync(it.ThumbUrl).GetAwaiter().GetResult();
+            var data = Http.GetByteArrayAsync(it.ThumbUrl, ct).GetAwaiter().GetResult();
             img = Decode(b => b.StreamSource = new MemoryStream(data));
         }
         else
@@ -211,18 +224,26 @@ public static class Core
     }
 
     // ---------- Sources en ligne ----------
-    static async Task<JsonDocument> Json(string url, string? auth = null)
+    public const int PerPage = 24;   // Pexels / Unsplash. Wallhaven fixe lui-même (24, 32 ou 64 selon le compte).
+
+    static async Task<JsonDocument> Json(string url, CancellationToken ct, string? auth = null)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         if (auth != null) req.Headers.TryAddWithoutValidation("Authorization", auth);
-        using var res = await Http.SendAsync(req);
+        using var res = await Http.SendAsync(req, ct);
         int code = (int)res.StatusCode;
         if (!res.IsSuccessStatusCode)
-            throw new Exception($"{code} {res.ReasonPhrase}" + (code is 401 or 403 ? " – clé API invalide ?" : ""));
-        return JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            throw new Exception(code switch
+            {
+                401 or 403 => "clé API invalide ou refusée",
+                429 => "trop de requêtes, réessaie dans un moment",
+                _ => $"erreur {code} ({res.ReasonPhrase})"
+            });
+        return JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
     }
 
-    public static async Task<List<Item>> Online(string src, string q, Config cfg)
+    /// <summary>Une page de résultats + indique s'il existe une page suivante (selon les infos de chaque API).</summary>
+    public static async Task<(List<Item> Items, bool HasNext)> Online(string src, string q, int page, Config cfg, CancellationToken ct)
     {
         var key = cfg.GetKey(src);
         var e = Uri.EscapeDataString(q);
@@ -230,55 +251,69 @@ public static class Core
         {
             case "Wallhaven":
             {
-                var url = $"https://wallhaven.cc/api/v1/search?q={e}&sorting={(q == "" ? "toplist" : "relevance")}&purity=100"
+                var url = $"https://wallhaven.cc/api/v1/search?q={e}&sorting={(q == "" ? "toplist" : "relevance")}&purity=100&page={page}"
                           + (key == "" ? "" : $"&apikey={key}");
-                using var d = await Json(url);
-                return d.RootElement.GetProperty("data").EnumerateArray().Select(x => new Item
+                using var d = await Json(url, ct);
+                var items = d.RootElement.GetProperty("data").EnumerateArray().Select(x => new Item
                 {
                     Id = "wh-" + x.GetProperty("id").GetString(),
                     FullUrl = x.GetProperty("path").GetString(),
                     ThumbUrl = x.GetProperty("thumbs").GetProperty("large").GetString()
                 }).ToList();
+                int last = d.RootElement.TryGetProperty("meta", out var m) && m.TryGetProperty("last_page", out var lp) ? lp.GetInt32() : page;
+                return (items, page < last);
             }
             case "Pexels":
             {
-                var url = q == "" ? "https://api.pexels.com/v1/curated?per_page=24"
-                                  : $"https://api.pexels.com/v1/search?query={e}&per_page=24&orientation=landscape";
-                using var d = await Json(url, key);
-                return d.RootElement.GetProperty("photos").EnumerateArray().Select(x => new Item
+                var url = (q == "" ? $"https://api.pexels.com/v1/curated?per_page={PerPage}"
+                                   : $"https://api.pexels.com/v1/search?query={e}&per_page={PerPage}&orientation=landscape") + $"&page={page}";
+                using var d = await Json(url, ct, key);
+                var items = d.RootElement.GetProperty("photos").EnumerateArray().Select(x => new Item
                 {
                     Id = "px-" + x.GetProperty("id").GetInt64(),
                     FullUrl = x.GetProperty("src").GetProperty("original").GetString(),
                     ThumbUrl = x.GetProperty("src").GetProperty("large").GetString()
                 }).ToList();
+                return (items, d.RootElement.TryGetProperty("next_page", out _));
             }
             case "Unsplash":
             {
-                var url = q == "" ? $"https://api.unsplash.com/photos?per_page=24&client_id={key}"
-                                  : $"https://api.unsplash.com/search/photos?query={e}&per_page=24&orientation=landscape&client_id={key}";
-                using var d = await Json(url);
+                var url = (q == "" ? $"https://api.unsplash.com/photos?per_page={PerPage}&client_id={key}"
+                                   : $"https://api.unsplash.com/search/photos?query={e}&per_page={PerPage}&orientation=landscape&client_id={key}") + $"&page={page}";
+                using var d = await Json(url, ct);
                 var arr = q == "" ? d.RootElement : d.RootElement.GetProperty("results");
-                return arr.EnumerateArray().Select(x => new Item
+                var items = arr.EnumerateArray().Select(x => new Item
                 {
                     Id = "us-" + x.GetProperty("id").GetString(),
                     FullUrl = x.GetProperty("urls").GetProperty("full").GetString(),
                     ThumbUrl = x.GetProperty("urls").GetProperty("small").GetString()
                 }).ToList();
+                bool next = d.RootElement.TryGetProperty("total_pages", out var tp) ? page < tp.GetInt32() : items.Count == PerPage;
+                return (items, next);
             }
-            default: return new();
+            default: return (new List<Item>(), false);
         }
     }
 
-    public static async Task<string> Download(Item it)
+    /// <summary>Téléchargement en flux vers un fichier .part (pas de gros tampon en RAM), annulable, avec délai max.</summary>
+    public static async Task<string> Download(Item it, CancellationToken ct)
     {
         var ext = System.IO.Path.GetExtension(new Uri(it.FullUrl!).AbsolutePath).ToLowerInvariant();
         if (!Ext.Contains(ext)) ext = ".jpg";
         var dest = System.IO.Path.Combine(DlDir, it.Id + ext);
-        if (!File.Exists(dest))
+        if (File.Exists(dest)) return dest;
+        Directory.CreateDirectory(DlDir);
+        var tmp = dest + ".part";
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromMinutes(2));
+        try
         {
-            Directory.CreateDirectory(DlDir);
-            File.WriteAllBytes(dest, await Http.GetByteArrayAsync(it.FullUrl));
+            using var res = await Http.GetAsync(it.FullUrl, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            res.EnsureSuccessStatusCode();
+            await using (var fs = File.Create(tmp)) await res.Content.CopyToAsync(fs, cts.Token);
+            File.Move(tmp, dest, true);
         }
+        catch { try { File.Delete(tmp); } catch { } throw; }
         return dest;
     }
 }

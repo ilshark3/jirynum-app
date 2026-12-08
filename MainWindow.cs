@@ -55,7 +55,7 @@ class MainWindow : Window
 
         var nav = new ListBox { BorderThickness = new Thickness(0), Margin = new Thickness(8), Background = null };
         foreach (var n in Pages) nav.Items.Add(new ListBoxItem { Content = n, Padding = new Thickness(12, 9, 12, 9), FontSize = 14 });
-        nav.SelectionChanged += (_, _) => { if (nav.SelectedItem is ListBoxItem li) host.Content = pages[(string)li.Content]; };
+        nav.SelectionChanged += (_, _) => { if (nav.SelectedItem is ListBoxItem li) pageHost.Content = pages[(string)li.Content]; };
 
         var title = new TextBlock { Text = "WallSwitch", FontSize = 20, FontWeight = FontWeights.Bold, Margin = new Thickness(20, 18, 20, 8) };
         var left = new DockPanel { Width = 210 };
@@ -68,7 +68,7 @@ class MainWindow : Window
         footer.Children.Add(save); footer.Children.Add(msg);
         var right = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
-        right.Children.Add(footer); right.Children.Add(host);
+        right.Children.Add(footer); right.Children.Add(pageHost);
 
         var root = new DockPanel();
         DockPanel.SetDock(left, Dock.Left);
