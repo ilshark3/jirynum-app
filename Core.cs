@@ -40,6 +40,7 @@ public class Item
 {
     public string? Local, ThumbUrl, FullUrl;
     public string Id = "";
+    public int Nav;   // 0 = fond d'écran, -1 = carte « page précédente », 1 = carte « page suivante »
 }
 
 public static class Core

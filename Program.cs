@@ -63,6 +63,15 @@ sealed class HotkeyHost : IDisposable
 
 static class Program
 {
+    [DllImport("kernel32")] static extern bool SetProcessWorkingSetSize(IntPtr h, IntPtr min, IntPtr max);
+
+    // Après la fermeture d'une fenêtre : nettoie la mémoire .NET et rend la RAM à Windows (quelques Mo au repos).
+    static void Trim()
+    {
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+        SetProcessWorkingSetSize(System.Diagnostics.Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1));
+    }
+
     [STAThread]
     static void Main()
     {
@@ -91,7 +100,7 @@ static class Program
             if (main != null) { main.Activate(); return; }
             var w = new MainWindow(cfg, hk, page);
             main = w;
-            w.Closed += (_, _) => { main = null; GC.Collect(2, GCCollectionMode.Forced, true, true); };
+            w.Closed += (_, _) => { main = null; Trim(); };
             w.Show(); w.Activate();
         }
 
@@ -100,7 +109,7 @@ static class Program
             if (ov != null) { ov.Close(); return; }
             var w = new Overlay(cfg, () => { ov?.Close(); ShowMain("Fonds d'écran"); });
             ov = w;
-            w.Closed += (_, _) => { ov = null; GC.Collect(2, GCCollectionMode.Forced, true, true); };
+            w.Closed += (_, _) => { ov = null; Trim(); };
             w.Show(); w.Activate();
         }
 

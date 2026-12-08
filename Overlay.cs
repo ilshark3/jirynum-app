@@ -53,7 +53,7 @@ class Overlay : Window
     readonly ProgressBar loadingBar = new() { IsIndeterminate = true, Height = 3, Margin = new Thickness(4, 8, 4, 0), Foreground = Brushes.White, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
     readonly TextBlock emptyTitle = new() { Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock emptySub = new() { Foreground = Brushes.White, Opacity = .8, FontSize = 14, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, prevBtn = null!, nextBtn = null!;
+    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!;
     Border empty = null!;
     Action? emptyAct;
     CancellationTokenSource? listCts, applyCts;
@@ -76,13 +76,9 @@ class Overlay : Window
         Left = 0; Top = 0;
         Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight;
 
-        prevBtn = Arrow("‹", HorizontalAlignment.Left, () => ChangePage(-1));
-        nextBtn = Arrow("›", HorizontalAlignment.Right, () => ChangePage(1));
         var root = new Grid();
         root.Children.Add(cv);
         root.Children.Add(MakeEmpty());
-        root.Children.Add(prevBtn);
-        root.Children.Add(nextBtn);
         root.Children.Add(MakeBar());
         Content = root;
 
@@ -98,16 +94,6 @@ class Overlay : Window
     {
         var b = new Button { Content = t, Template = (ControlTemplate)XamlReader.Parse(Tpl), Foreground = Brushes.White, Margin = new Thickness(3, 0, 3, 0), Cursor = Cursors.Hand };
         b.Click += (_, _) => a();
-        return b;
-    }
-
-    Button Arrow(string glyph, HorizontalAlignment side, Action a)
-    {
-        var b = Btn(glyph, a);
-        b.FontSize = 30; b.Width = 52; b.Height = 90;
-        b.HorizontalAlignment = side; b.VerticalAlignment = VerticalAlignment.Center;
-        b.Margin = new Thickness(24, 60, 24, 0);       // centré sur la galerie
-        b.Visibility = Visibility.Collapsed;
         return b;
     }
 
@@ -201,7 +187,7 @@ class Overlay : Window
             case Key.Right: Go(Sel + 1); break;
             case Key.PageUp: ChangePage(-1); break;
             case Key.PageDown: ChangePage(1); break;
-            case Key.Enter: if (cards.Count > 0) Apply(cards[Sel].It); break;
+            case Key.Enter: if (cards.Count > 0) Pick(cards[Sel]); break;
             default: return;
         }
         e.Handled = true;
@@ -225,31 +211,24 @@ class Overlay : Window
     }
 
     // ---------- Pagination (sources en ligne) ----------
+    // « Page précédente » / « Page suivante » sont des cartes à part, placées tout au début et tout à la fin de la liste.
+    void Pick(Card c) { if (c.It.Nav != 0) ChangePage(c.It.Nav); else Apply(c.It); }
+
     void ChangePage(int dir)
     {
         if (loading || source == "Local") return;                 // pas d'appels multiples pendant un chargement
         int p = page + dir;
         if (p < 1 || (dir > 0 && !hasNext)) return;               // limites : première / dernière page
         page = p;
-        _ = Reload(false);
+        _ = Reload(false, dir);
     }
 
-    void SetLoading(bool on)
-    {
-        loading = on;
-        cv.Opacity = on ? .35 : 1;
-        Busy();
-        bool online = source != "Local";
-        prevBtn.Visibility = online && page > 1 ? Visibility.Visible : Visibility.Collapsed;
-        nextBtn.Visibility = online && hasNext ? Visibility.Visible : Visibility.Collapsed;
-        prevBtn.IsEnabled = nextBtn.IsEnabled = !on;
-        prevBtn.Opacity = nextBtn.Opacity = on ? .4 : 1;
-    }
+    void SetLoading(bool on) { loading = on; cv.Opacity = on ? .35 : 1; Busy(); }
 
     void Busy() => loadingBar.Visibility = loading || applying ? Visibility.Visible : Visibility.Collapsed;
 
     // ---------- Chargement de la liste (le dernier appel gagne, les précédents sont annulés) ----------
-    async Task Reload(bool resetPage = true)
+    async Task Reload(bool resetPage = true, int dir = 0)
     {
         if (resetPage) page = 1;
         listCts?.Cancel();
@@ -306,8 +285,12 @@ class Overlay : Window
 
         hasNext = next;
         cv.Children.Clear(); cards.Clear();
+        bool prev = source != "Local" && page > 1;
+        if (prev) cards.Add(MakeCard(new Item { Nav = -1 }, ct));
         foreach (var it in items) cards.Add(MakeCard(it, ct));
-        pos = target = 0;
+        if (hasNext) cards.Add(MakeCard(new Item { Nav = 1 }, ct));
+        // on arrive sur la première image (page suivante) ou la dernière (page précédente)
+        pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
         SetLoading(false);
         Layout();
         status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : "Page " + page;
@@ -323,8 +306,17 @@ class Overlay : Window
         {
             e.Handled = true;
             int i = cards.IndexOf(c);
-            if (i == Sel) Apply(it); else Go(i);
+            if (it.Nav != 0) ChangePage(it.Nav);      // action directe
+            else if (i == Sel) Apply(it); else Go(i);
         };
+        if (it.Nav != 0)
+        {
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "‹" : "›", FontSize = 56, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "Page précédente" : "Page suivante", FontSize = 15, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0) });
+            c.Box.Background = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255));
+            c.Box.Child = sp; c.Box.ClipToBounds = true;
+        }
         cv.Children.Add(c.Refl);
         cv.Children.Add(c.Box);
         return c;
@@ -476,7 +468,7 @@ class Overlay : Window
     // Seules les miniatures proches de l'écran sont en mémoire.
     async void EnsureLoaded(Card c)
     {
-        if (c.State != 0) return;
+        if (c.State != 0 || c.It.Nav != 0) return;
         c.State = 1;
         try
         {
