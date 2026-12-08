@@ -1,0 +1,174 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Microsoft.Win32;
+
+namespace WallSwitch;
+
+/// <summary>Vraie page d'application : raccourci, dossier local, clés API.</summary>
+class MainWindow : Window
+{
+    static readonly string[] Pages = { "Général", "Fonds d'écran", "Sources en ligne" };
+
+    readonly Config cfg;
+    readonly Func<bool> apply;
+    readonly TextBox hk = new() { IsReadOnly = true };
+    readonly TextBox folder = new();
+    readonly CheckBox startup = new() { Content = "Lancer WallSwitch au démarrage de Windows", Margin = new Thickness(0, 16, 0, 0) };
+    readonly CheckBox accent = new() { Content = "Adapter la couleur d'accent Windows au fond d'écran", Margin = new Thickness(0, 8, 0, 0) };
+    readonly ComboBox style = new() { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220 };
+    readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+    readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+    readonly Dictionary<string, TextBox> keys = new();
+    readonly ContentControl host = new() { Margin = new Thickness(28, 22, 28, 10) };
+    readonly Dictionary<string, UIElement> pages = new();
+
+    static TextBlock H(string t) => new() { Text = t, FontSize = 24, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
+    static TextBlock L(string t) => new() { Text = t, Margin = new Thickness(0, 16, 0, 5), Opacity = .85, TextWrapping = TextWrapping.Wrap };
+    static TextBlock Hint(string t) => new() { Text = t, Opacity = .6, Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap };
+
+    public MainWindow(Config c, Func<bool> onSave, string page)
+    {
+        cfg = c; apply = onSave;
+        ThemeMode = ThemeMode.System;                      // thème Windows clair/sombre (Fluent)
+        Title = "WallSwitch"; Width = 880; Height = 620; MinWidth = 720; MinHeight = 480;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        hk.Text = c.Hotkey; folder.Text = c.Folder;
+        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent;
+        style.ItemsSource = Overlay.StyleNames;
+        style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
+        hk.PreviewKeyDown += CaptureKey;
+        folder.TextChanged += (_, _) => RefreshInfo();
+
+        pages[Pages[0]] = GeneralPage();
+        pages[Pages[1]] = FolderPage();
+        pages[Pages[2]] = SourcesPage();
+
+        var nav = new ListBox { BorderThickness = new Thickness(0), Margin = new Thickness(8), Background = null };
+        foreach (var n in Pages) nav.Items.Add(new ListBoxItem { Content = n, Padding = new Thickness(12, 9, 12, 9), FontSize = 14 });
+        nav.SelectionChanged += (_, _) => { if (nav.SelectedItem is ListBoxItem li) host.Content = pages[(string)li.Content]; };
+
+        var title = new TextBlock { Text = "WallSwitch", FontSize = 20, FontWeight = FontWeights.Bold, Margin = new Thickness(20, 18, 20, 8) };
+        var left = new DockPanel { Width = 210 };
+        DockPanel.SetDock(title, Dock.Top);
+        left.Children.Add(title); left.Children.Add(nav);
+
+        var save = new Button { Content = "Enregistrer", Padding = new Thickness(20, 6, 20, 6) };
+        save.Click += (_, _) => Save();
+        var footer = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(28, 0, 28, 18) };
+        footer.Children.Add(save); footer.Children.Add(msg);
+        var right = new DockPanel();
+        DockPanel.SetDock(footer, Dock.Bottom);
+        right.Children.Add(footer); right.Children.Add(host);
+
+        var root = new DockPanel();
+        DockPanel.SetDock(left, Dock.Left);
+        root.Children.Add(left); root.Children.Add(right);
+        Content = root;
+
+        nav.SelectedIndex = Math.Max(0, Array.IndexOf(Pages, page));
+        RefreshInfo();
+    }
+
+    UIElement GeneralPage()
+    {
+        var sp = new StackPanel();
+        sp.Children.Add(H("Général"));
+        sp.Children.Add(L("Raccourci clavier pour ouvrir la galerie"));
+        sp.Children.Add(hk);
+        sp.Children.Add(Hint("Clique dans le champ, puis appuie sur la combinaison voulue (ex. Ctrl+Alt+W)."));
+        sp.Children.Add(startup);
+        sp.Children.Add(accent);
+        sp.Children.Add(L("Style de galerie"));
+        sp.Children.Add(style);
+        sp.Children.Add(Hint("Dans la galerie, la touche Tab change aussi de style."));
+        return sp;
+    }
+
+    UIElement FolderPage()
+    {
+        var sp = new StackPanel();
+        sp.Children.Add(H("Fonds d'écran locaux"));
+        sp.Children.Add(L("Dossier contenant tes fonds d'écran"));
+        var browse = new Button { Content = "Parcourir…", Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(14, 4, 14, 4) };
+        browse.Click += (_, _) =>
+        {
+            var d = new OpenFolderDialog { Title = "Dossier de fonds d'écran" };
+            if (Directory.Exists(folder.Text)) d.InitialDirectory = folder.Text;
+            if (d.ShowDialog(this) == true) folder.Text = d.FolderName;
+        };
+        var row = new DockPanel();
+        DockPanel.SetDock(browse, Dock.Right);
+        row.Children.Add(browse); row.Children.Add(folder);
+        sp.Children.Add(row);
+        sp.Children.Add(info);
+        sp.Children.Add(Hint("Formats pris en charge : jpg, png, bmp, webp. N'oublie pas de cliquer sur « Enregistrer »."));
+        return sp;
+    }
+
+    UIElement SourcesPage()
+    {
+        var sp = new StackPanel();
+        sp.Children.Add(H("Sources en ligne"));
+        sp.Children.Add(new TextBlock { Text = "Colle ici une clé API pour activer une source. Elle apparaîtra ensuite dans le bouton « Source » de la galerie.", TextWrapping = TextWrapping.Wrap, Opacity = .85 });
+        foreach (var s in Core.Sources)
+        {
+            var tb = new TextBox { Text = cfg.GetKey(s.Name) };
+            keys[s.Name] = tb;
+            var get = new Button { Content = "Obtenir une clé", Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(12, 4, 12, 4) };
+            get.Click += (_, _) => Process.Start(new ProcessStartInfo(s.Url) { UseShellExecute = true });
+            var row = new DockPanel();
+            DockPanel.SetDock(get, Dock.Right);
+            row.Children.Add(get); row.Children.Add(tb);
+            var card = new StackPanel { Margin = new Thickness(0, 20, 0, 0) };
+            card.Children.Add(new TextBlock { Text = s.Name, FontSize = 16, FontWeight = FontWeights.SemiBold });
+            card.Children.Add(new TextBlock { Text = s.Desc, Opacity = .7, Margin = new Thickness(0, 2, 0, 6), TextWrapping = TextWrapping.Wrap });
+            card.Children.Add(row);
+            sp.Children.Add(card);
+        }
+        return new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    void CaptureKey(object s, KeyEventArgs e)
+    {
+        e.Handled = true;
+        var k = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (k is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+        var parts = new List<string>();
+        var m = Keyboard.Modifiers;
+        if (m.HasFlag(ModifierKeys.Control)) parts.Add("Ctrl");
+        if (m.HasFlag(ModifierKeys.Alt)) parts.Add("Alt");
+        if (m.HasFlag(ModifierKeys.Shift)) parts.Add("Shift");
+        if (m.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
+        parts.Add(k.ToString());
+        hk.Text = string.Join("+", parts);
+    }
+
+    void RefreshInfo()
+    {
+        var (code, n) = Core.FolderState(folder.Text.Trim());
+        info.Text = code switch
+        {
+            1 => "Aucun dossier choisi. Clique sur « Parcourir… » pour en ajouter un.",
+            2 => "Ce dossier est introuvable.",
+            3 => "Ce dossier ne contient aucune image (jpg, png, bmp, webp).",
+            _ => $"{n} fond(s) d'écran trouvé(s)."
+        };
+    }
+
+    void Save()
+    {
+        cfg.Hotkey = hk.Text; cfg.Folder = folder.Text.Trim();
+        cfg.Style = Math.Max(0, style.SelectedIndex);
+        cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true;
+        foreach (var (name, tb) in keys) cfg.Keys[name] = tb.Text.Trim();
+        cfg.FirstRunDone = true;
+        cfg.Save();
+        try { Core.SetStartup(cfg.Startup); } catch { }
+        msg.Text = apply() ? "✓ Enregistré" : "⚠ Raccourci invalide ou déjà utilisé par une autre application";
+        RefreshInfo();
+    }
+}
