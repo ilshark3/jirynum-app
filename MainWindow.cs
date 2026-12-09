@@ -14,6 +14,8 @@ class MainWindow : Window
 
     readonly Config cfg;
     readonly HotkeyHost host;
+    readonly TextBox weFolder = new();
+    readonly TextBlock weInfo = new() { TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 0) };
     readonly ComboBox blur = new() { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220 };
     readonly TextBox hk = new() { IsReadOnly = true };
     readonly TextBox folder = new();
@@ -23,7 +25,7 @@ class MainWindow : Window
     readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
     readonly Dictionary<string, TextBox> keys = new();
-    readonly ContentControl pageHost = new() { Margin = new Thickness(28, 22, 28, 10) };
+    readonly ContentControl host = new() { Margin = new Thickness(28, 22, 28, 10) };
     readonly Dictionary<string, UIElement> pages = new();
 
     static TextBlock H(string t) => new() { Text = t, FontSize = 24, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
@@ -37,7 +39,8 @@ class MainWindow : Window
         Title = "WallSwitch"; Width = 880; Height = 620; MinWidth = 720; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        hk.Text = c.Hotkey; folder.Text = c.Folder;
+        hk.Text = c.Hotkey; folder.Text = c.Folder; weFolder.Text = c.WeFolder;
+        weFolder.TextChanged += (_, _) => RefreshWe();
         startup.IsChecked = c.Startup; accent.IsChecked = c.Accent;
         style.ItemsSource = Overlay.StyleNames;
         style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
@@ -55,7 +58,7 @@ class MainWindow : Window
 
         var nav = new ListBox { BorderThickness = new Thickness(0), Margin = new Thickness(8), Background = null };
         foreach (var n in Pages) nav.Items.Add(new ListBoxItem { Content = n, Padding = new Thickness(12, 9, 12, 9), FontSize = 14 });
-        nav.SelectionChanged += (_, _) => { if (nav.SelectedItem is ListBoxItem li) pageHost.Content = pages[(string)li.Content]; };
+        nav.SelectionChanged += (_, _) => { if (nav.SelectedItem is ListBoxItem li) host.Content = pages[(string)li.Content]; };
 
         var title = new TextBlock { Text = "WallSwitch", FontSize = 20, FontWeight = FontWeights.Bold, Margin = new Thickness(20, 18, 20, 8) };
         var left = new DockPanel { Width = 210 };
@@ -68,7 +71,7 @@ class MainWindow : Window
         footer.Children.Add(save); footer.Children.Add(msg);
         var right = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
-        right.Children.Add(footer); right.Children.Add(pageHost);
+        right.Children.Add(footer); right.Children.Add(host);
 
         var root = new DockPanel();
         DockPanel.SetDock(left, Dock.Left);
@@ -76,7 +79,7 @@ class MainWindow : Window
         Content = root;
 
         nav.SelectedIndex = Math.Max(0, Array.IndexOf(Pages, page));
-        RefreshInfo();
+        RefreshInfo(); RefreshWe();
     }
 
     UIElement GeneralPage()
@@ -122,6 +125,20 @@ class MainWindow : Window
         var sp = new StackPanel();
         sp.Children.Add(H("Sources en ligne"));
         sp.Children.Add(new TextBlock { Text = "Colle ici une clé API pour activer une source. Elle apparaîtra ensuite dans le bouton « Source » de la galerie.", TextWrapping = TextWrapping.Wrap, Opacity = .85 });
+        var weBrowse = new Button { Content = "Parcourir…", Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(12, 4, 12, 4) };
+        weBrowse.Click += (_, _) =>
+        {
+            var d = new OpenFolderDialog { Title = "Dossier de Wallpaper Engine (contient wallpaper64.exe)" };
+            if (d.ShowDialog(this) == true) weFolder.Text = d.FolderName;
+        };
+        var weRow = new DockPanel();
+        DockPanel.SetDock(weBrowse, Dock.Right);
+        weRow.Children.Add(weBrowse); weRow.Children.Add(weFolder);
+        var weCard = new StackPanel { Margin = new Thickness(0, 20, 0, 0) };
+        weCard.Children.Add(new TextBlock { Text = "Wallpaper Engine", FontSize = 16, FontWeight = FontWeights.SemiBold });
+        weCard.Children.Add(new TextBlock { Text = "Fonds animés (vidéo, scène, web, application) de ta bibliothèque Steam. Détection automatique : le dossier ci-dessous n'est utile que si elle échoue.", Opacity = .7, Margin = new Thickness(0, 2, 0, 6), TextWrapping = TextWrapping.Wrap });
+        weCard.Children.Add(weRow); weCard.Children.Add(weInfo);
+        sp.Children.Add(weCard);
         foreach (var s in Core.Sources)
         {
             var tb = new TextBox { Text = cfg.GetKey(s.Name) };
@@ -164,6 +181,13 @@ class MainWindow : Window
         else msg.Text = "⚠ " + combo + " est invalide ou déjà utilisé par une autre application.";
     }
 
+    void RefreshWe()
+    {
+        var f = Core.FindWE(new Config { WeFolder = weFolder.Text.Trim() });
+        weInfo.Text = f == null ? "Wallpaper Engine introuvable. Indique son dossier d'installation (celui qui contient wallpaper64.exe)."
+                                : "✓ Détecté : " + System.IO.Path.GetDirectoryName(f.Value.Exe);
+    }
+
     void RefreshInfo()
     {
         var (code, n) = Core.FolderState(folder.Text.Trim());
@@ -178,7 +202,7 @@ class MainWindow : Window
 
     void Save()
     {
-        cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex);
+        cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex); cfg.WeFolder = weFolder.Text.Trim();
         cfg.Style = Math.Max(0, style.SelectedIndex);
         cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true;
         foreach (var (name, tb) in keys) cfg.Keys[name] = tb.Text.Trim();

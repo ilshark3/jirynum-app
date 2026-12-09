@@ -183,11 +183,11 @@ class Overlay : Window
 
     void ScheduleSearch()
     {
-        searchTimer.Interval = TimeSpan.FromMilliseconds(source == "Local" ? 250 : 600);   // plus long en ligne : ménage les quotas des API
+        searchTimer.Interval = TimeSpan.FromMilliseconds((source is "Local" or Core.WE) ? 250 : 600);   // plus long en ligne : ménage les quotas des API
         searchTimer.Stop(); searchTimer.Start();
     }
 
-    void UpdateHint() => hint.Text = source == "Local" ? "Filtrer les fichiers du dossier…" : "Rechercher sur " + source + "…";
+    void UpdateHint() => hint.Text = (source is "Local" or Core.WE) ? "Filtrer les fonds…" : "Rechercher sur " + source + "…";
     void ClearSearch() { search.Clear(); searchTimer.Stop(); _ = Reload(); }
 
     // Panneau « vide / erreur » : titre, détail, et un bouton d'action optionnel
@@ -304,6 +304,17 @@ class Overlay : Window
                     }
                 }
             }
+            else if (source == Core.WE)
+            {
+                items = await Task.Run(() => Core.ListWE(cfg, q), ct);
+                if (items.Count == 0)
+                {
+                    bool none = q == "";
+                    title = none ? "Aucun fond Wallpaper Engine trouvé" : "Aucun résultat pour « " + q + " »";
+                    sub = none ? "Abonne-toi à des fonds sur le Workshop Steam, ou indique le dossier de Wallpaper Engine dans les paramètres." : "Essaie un autre mot-clé ou un type : video, scene, web.";
+                    btn = none ? "Ouvrir les paramètres" : "Effacer la recherche"; act = none ? openSettings : ClearSearch;
+                }
+            }
             else
             {
                 (items, next) = await Core.Online(source, q, page, cfg, ct);
@@ -334,9 +345,11 @@ class Overlay : Window
         pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
         SetLoading(false);
         Layout();
-        status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : "Page " + page;
+        status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : source == Core.WE ? items.Count + " fond(s)" : "Page " + page;
         ShowEmpty(title, sub, btn, act);
     }
+
+    static string TypeLabel(string? t) => t switch { "video" => "VIDÉO", "scene" => "SCÈNE", "web" => "WEB", "application" => "APP", _ => (t ?? "").ToUpperInvariant() };
 
     Card MakeCard(Item it, CancellationToken ct)
     {
@@ -357,6 +370,16 @@ class Overlay : Window
             sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "Page précédente" : "Page suivante", FontSize = 15, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0) });
             c.Box.Background = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255));
             c.Box.Child = sp; c.Box.ClipToBounds = true;
+        }
+        if (it.Project != null)      // fond Wallpaper Engine : étiquette « TYPE · titre »
+        {
+            c.Box.Child = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(8),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
+                Child = new TextBlock { Text = TypeLabel(it.Type) + " · " + it.Title, Foreground = Brushes.White, FontSize = 12, MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis }
+            };
+            c.Box.ClipToBounds = true;
         }
         cv.Children.Add(c.Refl);
         cv.Children.Add(c.Box);
@@ -566,14 +589,15 @@ class Overlay : Window
         applying = true; Busy();
         try
         {
-            status.Text = it.Local == null ? "Téléchargement…" : "Application…";
-            var p = it.Local ?? await Core.Download(it, ct);
+            bool we = it.Project != null;      // Wallpaper Engine : c'est lui qui affiche le fond (vidéo, scène, web…)
+            status.Text = we || it.Local != null ? "Application…" : "Téléchargement…";
+            string? p = we ? it.Preview : it.Local ?? await Core.Download(it, ct);     // p : image servant à la couleur d'accent et au flou
             status.Text = "Application…";
-            await Task.Run(() => Core.Apply(p, ct), ct);
+            await Task.Run(() => { if (we) Core.ApplyWE(cfg, it.Project!, ct); else Core.Apply(p!, cfg, ct); }, ct);
             if (v != applyVer) return;
             pendingAccent = p;
             status.Text = "✓ Fond d'écran appliqué";
-            if (cfg.Blur > 0) _ = SwapBackdrop(p);
+            if (cfg.Blur > 0 && p != null) _ = SwapBackdrop(p);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
