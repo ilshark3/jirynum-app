@@ -13,7 +13,7 @@ class MainWindow : Window
     static readonly string[] Pages = { "Général", "Fonds d'écran", "Sources en ligne" };
 
     readonly Config cfg;
-    readonly HotkeyHost host;
+    readonly HotkeyHost hotkeys;
     readonly TextBox weFolder = new();
     readonly TextBlock weInfo = new() { TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 0) };
     readonly ComboBox blur = new() { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220 };
@@ -34,7 +34,7 @@ class MainWindow : Window
 
     public MainWindow(Config c, HotkeyHost h, string page)
     {
-        cfg = c; host = h;
+        cfg = c; hotkeys = h;
         ThemeMode = ThemeMode.System;                      // thème Windows clair/sombre (Fluent)
         Title = "WallSwitch"; Width = 880; Height = 620; MinWidth = 720; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -47,9 +47,9 @@ class MainWindow : Window
         blur.ItemsSource = new[] { "Désactivé", "Léger", "Moyen", "Fort" };
         blur.SelectedIndex = Math.Clamp(c.Blur, 0, 3);
         hk.PreviewKeyDown += CaptureKey;
-        hk.GotKeyboardFocus += (_, _) => { host.Suspend(); hk.Text = "Appuie sur la combinaison…"; };
-        hk.LostKeyboardFocus += (_, _) => { host.Resume(); hk.Text = cfg.Hotkey; };
-        Closed += (_, _) => host.Resume();
+        hk.GotKeyboardFocus += (_, _) => { hotkeys.Suspend(); hk.Text = "Appuie sur la combinaison…"; };
+        hk.LostKeyboardFocus += (_, _) => { hotkeys.Resume(); hk.Text = cfg.Hotkey; };
+        Closed += (_, _) => hotkeys.Resume();
         folder.TextChanged += (_, _) => RefreshInfo();
 
         pages[Pages[0]] = GeneralPage();
@@ -172,7 +172,7 @@ class MainWindow : Window
         if (m.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
         parts.Add(k.ToString());
         var combo = string.Join("+", parts);
-        if (host.Register(combo))
+        if (hotkeys.Register(combo))
         {
             cfg.Hotkey = combo; cfg.Save();
             msg.Text = "✓ Raccourci enregistré : " + combo;
