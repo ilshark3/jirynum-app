@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Rectangle = System.Windows.Shapes.Rectangle;
 
 namespace WallSwitch;
@@ -42,6 +43,19 @@ class Overlay : Window
                        "<Border Background='#33FFFFFF' CornerRadius='10' Padding='14,6'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border></ControlTemplate>";
 
     [System.Runtime.InteropServices.DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+    [System.Runtime.InteropServices.DllImport("kernel32")] static extern uint GetCurrentThreadId();
+
+    // Prend vraiment le premier plan : Windows refuse parfois à une appli en arrière-plan, et la frappe part alors dans l'autre application.
+    static void ForceForeground(IntPtr h)
+    {
+        uint me = GetCurrentThreadId(), other = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+        bool attach = other != 0 && other != me && AttachThreadInput(me, other, true);
+        SetForegroundWindow(h);
+        if (attach) AttachThreadInput(me, other, false);
+    }
 
     readonly Config cfg;
     readonly Action openSettings;
@@ -57,6 +71,7 @@ class Overlay : Window
     Border empty = null!, bar = null!;
     readonly Border bgA = new() { IsHitTestVisible = false }, bgB = new() { IsHitTestVisible = false, Opacity = 0 };   // fond flou + calque de fondu
     string? pendingAccent;
+    readonly DispatcherTimer searchTimer = new();
     Action? emptyAct;
     CancellationTokenSource? listCts, applyCts;
     string source = "Local";
@@ -89,6 +104,11 @@ class Overlay : Window
         MouseLeftButtonDown += (_, e) => { if (!bar.IsMouseOver && !empty.IsMouseOver && !InBand(e.GetPosition(this).Y)) Close(); };
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
         PreviewKeyDown += OnKey;
+        // Alt relâché seul = « menu système » Windows, qui avale la frappe suivante : on l'ignore.
+        PreviewKeyUp += (_, e) => { if (e.Key == Key.System || e.Key is Key.LeftAlt or Key.RightAlt) e.Handled = true; };
+        searchTimer.Tick += (_, _) => { searchTimer.Stop(); _ = Reload(); };
+        Deactivated += (_, _) => { if (!closed) status.Text = "⚠ Fenêtre inactive : clique dessus pour taper"; };
+        Activated += (_, _) => { if (status.Text.StartsWith("⚠")) status.Text = ""; };
         // « Tape pour chercher » : une lettre tapée hors du champ l'y envoie directement.
         PreviewTextInput += (_, e) =>
         {
@@ -96,8 +116,8 @@ class Overlay : Window
             search.Focus(); search.Text += e.Text; search.CaretIndex = search.Text.Length; e.Handled = true;
         };
         // On force le premier plan : sinon la frappe dans la recherche peut partir vers l'application précédente.
-        Loaded += async (_, _) => { SetForegroundWindow(new WindowInteropHelper(this).Handle); Activate(); Focus(); await Reload(); };
-        Closed += (_, _) => { closed = true; listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
+        Loaded += async (_, _) => { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus(); await Reload(); };
+        Closed += (_, _) => { closed = true; searchTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
             var pa = pendingAccent;   // la couleur d'accent change à la fermeture : elle est cachée par la galerie, et la changer pendant l'affichage fait saccader l'interface
             if (cfg.Accent && pa != null) _ = Task.Run(() => Core.Accent(pa));
         };
@@ -122,7 +142,7 @@ class Overlay : Window
     {
         sourceBtn = Btn("Source : " + source, CycleSource);
         styleBtn = Btn("Style : " + Styles[cfg.Style].Name, CycleStyle);
-        search.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = Reload(); };
+        search.KeyDown += (_, e) => { if (e.Key == Key.Enter) { searchTimer.Stop(); _ = Reload(); Keyboard.ClearFocus(); Focus(); } };   // Entrée : cherche puis rend les flèches à la galerie
         UpdateHint();
 
         var clear = Glyph("\uE711", ClearSearch);
@@ -132,6 +152,7 @@ class Overlay : Window
             bool has = search.Text != "";
             hint.Visibility = has ? Visibility.Collapsed : Visibility.Visible;
             clear.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+            ScheduleSearch();                                   // la recherche se lance toute seule après la frappe
         };
         var icon = Glyph("\uE721", () => _ = Reload());
         var field = new Grid();
@@ -139,9 +160,11 @@ class Overlay : Window
         var inner = new DockPanel();
         DockPanel.SetDock(icon, Dock.Left); DockPanel.SetDock(clear, Dock.Right);
         inner.Children.Add(icon); inner.Children.Add(clear); inner.Children.Add(field);
-        var pill = new Border { Width = 320, Margin = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)), Child = inner };
+        var pill = new Border { Width = 320, Margin = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)), BorderThickness = new Thickness(1.5), BorderBrush = Brushes.Transparent, Child = inner };
 
         pill.MouseLeftButtonDown += (_, _) => { if (!IsActive) Activate(); search.Focus(); Keyboard.Focus(search); };
+        search.GotKeyboardFocus += (_, _) => pill.BorderBrush = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255));   // le champ est actif
+        search.LostKeyboardFocus += (_, _) => pill.BorderBrush = Brushes.Transparent;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(sourceBtn); row.Children.Add(pill); row.Children.Add(styleBtn);
         row.Children.Add(Btn("⚙", openSettings)); row.Children.Add(status);
@@ -158,8 +181,14 @@ class Overlay : Window
         return bar;
     }
 
+    void ScheduleSearch()
+    {
+        searchTimer.Interval = TimeSpan.FromMilliseconds(source == "Local" ? 250 : 600);   // plus long en ligne : ménage les quotas des API
+        searchTimer.Stop(); searchTimer.Start();
+    }
+
     void UpdateHint() => hint.Text = source == "Local" ? "Filtrer les fichiers du dossier…" : "Rechercher sur " + source + "…";
-    void ClearSearch() { search.Clear(); _ = Reload(); }
+    void ClearSearch() { search.Clear(); searchTimer.Stop(); _ = Reload(); }
 
     // Panneau « vide / erreur » : titre, détail, et un bouton d'action optionnel
     UIElement MakeEmpty()

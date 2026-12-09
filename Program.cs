@@ -63,6 +63,16 @@ sealed class HotkeyHost : IDisposable
 
 static class Program
 {
+    [DllImport("user32")] static extern short GetAsyncKeyState(int vk);
+
+    // Attend que Ctrl / Alt / Maj / Win du raccourci soient relâchés avant d'ouvrir la galerie (max ~0,8 s).
+    static async Task WaitModifiersUp()
+    {
+        for (int i = 0; i < 40 && (GetAsyncKeyState(0x11) < 0 || GetAsyncKeyState(0x12) < 0 || GetAsyncKeyState(0x10) < 0
+                                   || GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0); i++)
+            await Task.Delay(20);
+    }
+
     [DllImport("kernel32")] static extern bool SetProcessWorkingSetSize(IntPtr h, IntPtr min, IntPtr max);
 
     // Après la fermeture d'une fenêtre : nettoie la mémoire .NET et rend la RAM à Windows (quelques Mo au repos).
@@ -104,13 +114,21 @@ static class Program
             w.Show(); w.Activate();
         }
 
-        void Toggle()
+        bool opening = false;
+        async void Toggle()
         {
             if (ov != null) { ov.Close(); return; }
-            var w = new Overlay(cfg, () => { ov?.Close(); ShowMain("Fonds d'écran"); });
-            ov = w;
-            w.Closed += (_, _) => { ov = null; Trim(); };
-            w.Show(); w.Activate();
+            if (opening) return;
+            opening = true;
+            try
+            {
+                await WaitModifiersUp();
+                var w = new Overlay(cfg, () => { ov?.Close(); ShowMain("Fonds d'écran"); });
+                ov = w;
+                w.Closed += (_, _) => { ov = null; Trim(); };
+                w.Show(); w.Activate();
+            }
+            finally { opening = false; }
         }
 
         hk.Pressed += Toggle;
