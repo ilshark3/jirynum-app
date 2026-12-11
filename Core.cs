@@ -299,6 +299,7 @@ public static class Core
                 }
                 catch { }       // project.json illisible : on l'ignore
             }
+        Log.Write("Wallpaper Engine : " + list.Count + " fond(s), programme " + (we.Value.Exe ?? "absent"));
         return list.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).Take(1000).ToList();   // plafond : évite des milliers de cartes en mémoire
     }
 

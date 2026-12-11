@@ -10,7 +10,13 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <TieredPGO>false</TieredPGO>
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Le ramasse-miettes privilégie une mémoire basse (un peu plus de CPU, négligeable pour cette application) -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+  </ItemGroup>
   <ItemGroup>
     <!-- Évite les ambiguïtés WPF / WinForms (Button, TextBox, Brush, KeyEventArgs…) -->
     <Using Remove="System.Windows.Forms" />

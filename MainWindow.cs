@@ -96,6 +96,9 @@ class MainWindow : Window
         sp.Children.Add(Hint("Dans la galerie, la touche Tab change aussi de style."));
         sp.Children.Add(L("Flou de l'arrière-plan à l'ouverture de la galerie"));
         sp.Children.Add(blur);
+        var log = new Button { Content = "Ouvrir le journal de diagnostic", Margin = new Thickness(0, 22, 0, 0), Padding = new Thickness(14, 5, 14, 5), HorizontalAlignment = HorizontalAlignment.Left };
+        log.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(Log.FilePath) { UseShellExecute = true }); } catch { msg.Text = "Aucun journal pour l'instant."; } };
+        sp.Children.Add(log);
         return sp;
     }
 

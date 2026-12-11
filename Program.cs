@@ -90,8 +90,11 @@ static class Program
         if (!first) { show.Set(); return; }   // 2e lancement : ouvre la page de l'app déjà active
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        app.DispatcherUnhandledException += (_, e) => e.Handled = true;
+        app.DispatcherUnhandledException += (_, e) => { Log.Ex("Erreur interface", e.Exception); e.Handled = true; };   // l'appli continue, mais l'erreur est notée
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Erreur fatale : " + e.ExceptionObject);
+        TaskScheduler.UnobservedTaskException += (_, e) => { Log.Ex("Tâche", e.Exception); e.SetObserved(); };
         var cfg = Config.Load();
+        Log.Write("Démarrage de WallSwitch");
         var hk = new HotkeyHost();
         var tray = new Forms.NotifyIcon { Icon = System.Drawing.SystemIcons.Application, Visible = true, Text = "WallSwitch" };
         Overlay? ov = null;
@@ -100,6 +103,7 @@ static class Program
         bool Bind(bool quiet = false)
         {
             bool ok = hk.Register(cfg.Hotkey);
+            Log.Write("Raccourci " + cfg.Hotkey + (ok ? " enregistré" : " REFUSÉ (déjà utilisé ?)"));
             if (!ok && !quiet)
                 tray.ShowBalloonTip(3000, "WallSwitch", "Raccourci invalide ou déjà utilisé : " + cfg.Hotkey, Forms.ToolTipIcon.Warning);
             return ok;
@@ -128,13 +132,18 @@ static class Program
                 w.Closed += (_, _) => { ov = null; Trim(); };
                 w.Show(); w.Activate();
             }
+            catch (Exception ex) { Log.Ex("Ouverture de la galerie", ex); ov = null; }
             finally { opening = false; }
         }
 
         hk.Pressed += Toggle;
         Bind();
-        Live.Failed += msg => tray.ShowBalloonTip(4000, "WallSwitch", msg, Forms.ToolTipIcon.Warning);
+        Live.Failed += msg => { Log.Write(msg); tray.ShowBalloonTip(4000, "WallSwitch", msg, Forms.ToolTipIcon.Warning); };
         _ = app.Dispatcher.InvokeAsync(() => Live.RestoreAsync(cfg));       // relance le fond vidéo d'avant
+        // Au repos (ni galerie ni paramètres ouverts), on rend régulièrement la mémoire inutilisée à Windows.
+        var idle = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
+        idle.Tick += (_, _) => { if (ov == null && main == null) Trim(); };
+        idle.Start();
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Ouvrir la galerie", null, (_, _) => Toggle());

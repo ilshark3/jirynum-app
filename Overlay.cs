@@ -39,14 +39,20 @@ class Overlay : Window
 
     static readonly Brush Placeholder = new SolidColorBrush(Color.FromRgb(38, 38, 52));
     static readonly Brush Edge = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255));
-    const string Tpl = "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'>" +
-                       "<Border Background='#33FFFFFF' CornerRadius='10' Padding='14,6'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border></ControlTemplate>";
+    const string Tpl = "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>" +
+                       "<Border x:Name='b' Background='#33FFFFFF' CornerRadius='10' Padding='14,6'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+                       "<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#55FFFFFF'/></Trigger>" +
+                       "<Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Background' Value='#77FFFFFF'/></Trigger></ControlTemplate.Triggers></ControlTemplate>";
 
     [System.Runtime.InteropServices.DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
     [System.Runtime.InteropServices.DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [System.Runtime.InteropServices.DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [System.Runtime.InteropServices.DllImport("user32")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
     [System.Runtime.InteropServices.DllImport("kernel32")] static extern uint GetCurrentThreadId();
+    [System.Runtime.InteropServices.DllImport("user32")] static extern IntPtr GetDC(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("user32")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [System.Runtime.InteropServices.DllImport("gdi32")] static extern int SetStretchBltMode(IntPtr dc, int mode);
+    [System.Runtime.InteropServices.DllImport("gdi32")] static extern bool StretchBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, int sw, int sh, uint rop);
 
     // Prend vraiment le premier plan : Windows refuse parfois à une appli en arrière-plan, et la frappe part alors dans l'autre application.
     static void ForceForeground(IntPtr h)
@@ -71,6 +77,8 @@ class Overlay : Window
     Border empty = null!, bar = null!;
     readonly Border bgA = new() { IsHitTestVisible = false }, bgB = new() { IsHitTestVisible = false, Opacity = 0 };   // fond flou + calque de fondu
     string? pendingAccent;
+    readonly TextBlock caption = new() { Foreground = Brushes.White, FontSize = 20, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 900 };
+    int capSel = -1, capCount = -1;
     readonly DispatcherTimer searchTimer = new();
     Action? emptyAct;
     CancellationTokenSource? listCts, applyCts;
@@ -98,6 +106,7 @@ class Overlay : Window
         root.Children.Add(bgA); root.Children.Add(bgB);
         root.Children.Add(cv);
         root.Children.Add(MakeEmpty());
+        root.Children.Add(MakeFoot());
         root.Children.Add(MakeBar());
         Content = root;
 
@@ -107,7 +116,7 @@ class Overlay : Window
         // Alt relâché seul = « menu système » Windows, qui avale la frappe suivante : on l'ignore.
         PreviewKeyUp += (_, e) => { if (e.Key == Key.System || e.Key is Key.LeftAlt or Key.RightAlt) e.Handled = true; };
         searchTimer.Tick += (_, _) => { searchTimer.Stop(); _ = Reload(); };
-        Deactivated += (_, _) => { if (!closed) status.Text = "⚠ Fenêtre inactive : clique dessus pour taper"; };
+        Deactivated += (_, _) => { if (!closed) { status.Text = "⚠ Fenêtre inactive : clique dessus pour taper"; Log.Write("Galerie désactivée"); } };
         Activated += (_, _) => { if (status.Text.StartsWith("⚠")) status.Text = ""; };
         // « Tape pour chercher » : une lettre tapée hors du champ l'y envoie directement.
         PreviewTextInput += (_, e) =>
@@ -116,7 +125,10 @@ class Overlay : Window
             search.Focus(); search.Text += e.Text; search.CaretIndex = search.Text.Length; e.Handled = true;
         };
         // On force le premier plan : sinon la frappe dans la recherche peut partir vers l'application précédente.
-        Loaded += async (_, _) => { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus(); await Reload(); };
+        Loaded += async (_, _) => { BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));   // ouverture en fondu
+            ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus();
+            Log.Write("Galerie ouverte (fenêtre active : " + IsActive + ")");
+            await Reload(); };
         Closed += (_, _) => { closed = true; searchTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
             var pa = pendingAccent;   // la couleur d'accent change à la fermeture : elle est cachée par la galerie, et la changer pendant l'affichage fait saccader l'interface
             if (cfg.Accent && pa != null) _ = Task.Run(() => Core.Accent(pa));
@@ -176,7 +188,7 @@ class Overlay : Window
         bar = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(150, 16, 16, 24)),
-            CornerRadius = new CornerRadius(14), Padding = new Thickness(8), Child = col,
+            CornerRadius = new CornerRadius(14), Padding = new Thickness(8), Child = col, BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)), BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 40, 0, 0)
         };
@@ -224,6 +236,7 @@ class Overlay : Window
         if (e.Key == Key.Escape) { Close(); e.Handled = true; return; }
         if (e.Key == Key.Tab) { CycleStyle(); e.Handled = true; return; }
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { search.Focus(); e.Handled = true; return; }
+        if (e.Key == Key.R && Keyboard.Modifiers == ModifierKeys.Control) { RandomPick(); e.Handled = true; return; }
         if (Keyboard.FocusedElement is TextBox) return;
         switch (e.Key)
         {
@@ -235,6 +248,40 @@ class Overlay : Window
             default: return;
         }
         e.Handled = true;
+    }
+
+    // Pied de page : nom du fond sélectionné + rappel des raccourcis
+    UIElement MakeFoot()
+    {
+        var sp = new StackPanel();
+        sp.Children.Add(caption);
+        sp.Children.Add(new TextBlock { Text = "← → ou molette : parcourir · Entrée : appliquer · Ctrl+R : aléatoire · Tab : style · Ctrl+F : chercher · Échap : fermer",
+            Foreground = Brushes.White, Opacity = .55, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextAlignment = TextAlignment.Center });
+        return new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(150, 16, 16, 24)), CornerRadius = new CornerRadius(12), Padding = new Thickness(18, 10, 18, 10), Child = sp,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 36), IsHitTestVisible = false
+        };
+    }
+
+    void UpdateCaption()
+    {
+        if (cards.Count == 0) { caption.Text = ""; return; }
+        var it = cards[Math.Clamp(Sel, 0, cards.Count - 1)].It;
+        string name = it.Nav < 0 ? "Page précédente" : it.Nav > 0 ? "Page suivante"
+            : it.Project != null ? TypeLabel(it.Type) + (it.Video == null ? " (WE)" : "") + " · " + it.Title
+            : it.Local != null ? System.IO.Path.GetFileNameWithoutExtension(it.Local) : it.Id;
+        caption.Text = name + "   " + (Sel + 1) + " / " + cards.Count;
+    }
+
+    // Ctrl+R : choisit et applique un fond au hasard dans la liste affichée
+    void RandomPick()
+    {
+        var real = cards.Where(c => c.It.Nav == 0).ToList();
+        if (real.Count == 0) return;
+        var pick = real[Random.Shared.Next(real.Count)];
+        Go(cards.IndexOf(pick));
+        Apply(pick.It);
     }
 
     void CycleStyle()
@@ -334,6 +381,7 @@ class Overlay : Window
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }   // remplacé par un appel plus récent
         catch (Exception ex)
         {
+            Log.Ex("Chargement " + source, ex);
             title = "Impossible de charger " + source;
             sub = ex is OperationCanceledException ? "Délai dépassé." : ex.Message;
             btn = "Réessayer"; act = () => _ = Reload(false);
@@ -416,6 +464,7 @@ class Overlay : Window
     void Layout()
     {
         var s = Styles[cfg.Style];
+        if (Sel != capSel || cards.Count != capCount) { capSel = Sel; capCount = cards.Count; UpdateCaption(); }
         double k = Width / 1920.0, cx = Width / 2, cy = Height / 2 + 30;
         double W0 = s.W0 * k, H0 = s.H0 * k, SW = s.SW * k, SH = s.SH * k, Gap = s.Gap * k;
         for (int i = 0; i < cards.Count; i++)
@@ -469,13 +518,16 @@ class Overlay : Window
             int div = level == 1 ? 3 : level == 2 ? 4 : 6, rad = level == 1 ? 1 : level == 2 ? 2 : 3;
             int sw = Math.Max(1, b.Width / div), sh = Math.Max(1, b.Height / div);
             var fmt = System.Drawing.Imaging.PixelFormat.Format32bppArgb;
-            using var full = new System.Drawing.Bitmap(b.Width, b.Height, fmt);
-            using (var g = System.Drawing.Graphics.FromImage(full)) g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
             using var small = new System.Drawing.Bitmap(sw, sh, fmt);
             using (var g = System.Drawing.Graphics.FromImage(small))
             {
-                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                g.DrawImage(full, 0, 0, sw, sh);
+                // réduction directe écran -> petite image (GDI « halftone ») : aucune grande image intermédiaire en mémoire
+                var dst = g.GetHdc();
+                var src = GetDC(IntPtr.Zero);
+                SetStretchBltMode(dst, 4);
+                StretchBlt(dst, 0, 0, sw, sh, src, b.Left, b.Top, b.Width, b.Height, 0x00CC0020);
+                ReleaseDC(IntPtr.Zero, src);
+                g.ReleaseHdc(dst);
             }
             var data = small.LockBits(new System.Drawing.Rectangle(0, 0, sw, sh), System.Drawing.Imaging.ImageLockMode.ReadOnly, fmt);
             int stride = data.Stride;
@@ -619,6 +671,7 @@ class Overlay : Window
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
+            Log.Ex("Application du fond", ex);
             if (v == applyVer) status.Text = "Erreur : " + (ex is OperationCanceledException ? "délai dépassé" : ex.Message);
         }
         finally { if (v == applyVer) { applying = false; Busy(); } }

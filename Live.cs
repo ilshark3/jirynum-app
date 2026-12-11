@@ -58,7 +58,7 @@ static class Live
             var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Background = Brushes.Black, Content = me };
             var h = new WindowInteropHelper(w).EnsureHandle();
             var parent = FindDesktopParent();
-            if (parent == IntPtr.Zero) { w.Close(); error = "Impossible d'intégrer le fond au bureau Windows."; return false; }
+            if (parent == IntPtr.Zero) { w.Close(); error = "Impossible d'intégrer le fond au bureau Windows."; Log.Write(error); return false; }
 
             int st = GetWindowLong(h, -16);                                                   // GWL_STYLE : popup -> enfant du bureau
             SetWindowLong(h, -16, unchecked((int)(((uint)st & ~0x80000000u) | 0x40000000u)));
@@ -69,6 +69,7 @@ static class Live
             SetWindowPos(h, new IntPtr(1), b.Left - pr.L, b.Top - pr.T, b.Width, b.Height, 0x0010 | 0x0040);   // derrière les icônes, sans prendre le focus
             me.Play();
 
+            Log.Write("Fond vidéo lancé : " + video + " (parent bureau " + parent + ")");
             win = w; media = me;
             watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             watch.Tick += (_, _) =>
@@ -80,7 +81,7 @@ static class Live
             watch.Start();
             return true;
         }
-        catch (Exception ex) { error = ex.Message; Stop(); return false; }
+        catch (Exception ex) { error = ex.Message; Log.Ex("Fond vidéo", ex); Stop(); return false; }
     }
 
     public static void Stop()
