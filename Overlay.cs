@@ -31,7 +31,7 @@ class Overlay : Window
 {
     internal static readonly St[] Styles =
     {
-        new("Arc",     640, 360, 200, 340,  16, -9,  0, 14, false),
+        new("Arc",     640, 360, 300, 320,  16, -9,  0, 14, false),
         new("Bandes",  560, 320,  60, 320,  10,  0,  0,  6, false),
         new("Cartes",  600, 338, 420, 236, -90,  0, 50, 22, true),
     };
@@ -654,7 +654,9 @@ class Overlay : Window
             {
                 await Task.Run(() => Core.StopWE(cfg), ct);
                 ct.ThrowIfCancellationRequested();
-                if (!Live.Start(it.Video, out var err)) throw new Exception(err);
+                status.Text = "Chargement de la vidéo…";
+                var (ok, err) = await Live.StartAsync(it.Video);      // attend que la vidéo s'ouvre vraiment
+                if (!ok) throw new Exception(err);
                 cfg.LiveVideo = it.Video;
             }
             else
@@ -672,7 +674,11 @@ class Overlay : Window
         catch (Exception ex)
         {
             Log.Ex("Application du fond", ex);
-            if (v == applyVer) status.Text = "Erreur : " + (ex is OperationCanceledException ? "délai dépassé" : ex.Message);
+            if (v == applyVer)
+            {
+                status.Text = "Erreur";
+                ShowEmpty("Impossible d'appliquer ce fond", ex is OperationCanceledException ? "Délai dépassé." : ex.Message, "OK", () => ShowEmpty(null, null, null, null));
+            }
         }
         finally { if (v == applyVer) { applying = false; Busy(); } }
     }

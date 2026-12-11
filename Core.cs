@@ -315,9 +315,14 @@ public static class Core
         }
     }
 
-    static void RunWE(string exe, string args) =>
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args)
-        { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = System.IO.Path.GetDirectoryName(exe)! })?.Dispose();
+    static void RunWE(string exe, string args)
+    {
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args)
+        { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = System.IO.Path.GetDirectoryName(exe)! });
+        if (p == null) { Log.Write("Wallpaper Engine : lancement impossible (" + exe + ")"); return; }
+        p.WaitForExit(2000);
+        Log.Write("Wallpaper Engine " + args + " -> " + (p.HasExited ? "code " + p.ExitCode : "toujours en cours"));
+    }
 
     // Si Wallpaper Engine tourne, on arrête son fond (il couvrirait sinon notre image ou notre fenêtre vidéo).
     public static void StopWE(Config cfg)

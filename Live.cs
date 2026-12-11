@@ -26,6 +26,7 @@ static class Live
     [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32")] static extern int GetWindowLong(IntPtr h, int i);
     [DllImport("user32")] static extern int SetWindowLong(IntPtr h, int i, int v);
 
@@ -37,28 +38,38 @@ static class Live
     /// <summary>Avertit d'un échec de lecture survenu après le démarrage (codec manquant, fichier illisible…).</summary>
     public static event Action<string>? Failed;
 
-    public static bool Start(string video, out string error)
+    /// <summary>Lance la vidéo et ATTEND qu'elle s'ouvre vraiment (sinon un codec manquant échouait sans que personne ne le voie).</summary>
+    public static async Task<(bool Ok, string Error)> StartAsync(string video)
     {
         Stop();
-        error = "";
         try
         {
+            var name = System.IO.Path.GetFileName(video);
+            var opened = new TaskCompletionSource<string?>();      // null = ouverture réussie, sinon message d'erreur
             var me = new MediaElement
             {
                 LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Manual,
                 IsMuted = true, Volume = 0, Stretch = Stretch.UniformToFill, Source = new Uri(video)
             };
+            me.MediaOpened += (_, _) => opened.TrySetResult(null);
             me.MediaEnded += (_, _) => { me.Position = TimeSpan.Zero; me.Play(); };     // lecture en boucle
-            me.MediaFailed += (_, e) =>
+            me.MediaFailed += (_, ev) =>
             {
-                Stop();
-                Failed?.Invoke("Impossible de lire « " + System.IO.Path.GetFileName(video) + " » (codec non pris en charge ?) : " + e.ErrorException.Message);
+                var msg = "Impossible de lire « " + name + " » : " + ev.ErrorException.Message + " (codec manquant ? Installe les extensions vidéo VP9, AV1 et HEVC du Microsoft Store.)";
+                Log.Write(msg);
+                if (!opened.TrySetResult(msg) && ReferenceEquals(media, me)) { Stop(); Failed?.Invoke(msg); }   // échec survenu après le démarrage
             };
 
             var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Background = Brushes.Black, Content = me };
             var h = new WindowInteropHelper(w).EnsureHandle();
             var parent = FindDesktopParent();
-            if (parent == IntPtr.Zero) { w.Close(); error = "Impossible d'intégrer le fond au bureau Windows."; Log.Write(error); return false; }
+            if (parent == IntPtr.Zero)
+            {
+                w.Close();
+                const string noDesk = "Impossible d'intégrer le fond au bureau Windows.";
+                Log.Write(noDesk);
+                return (false, noDesk);
+            }
 
             int st = GetWindowLong(h, -16);                                                   // GWL_STYLE : popup -> enfant du bureau
             SetWindowLong(h, -16, unchecked((int)(((uint)st & ~0x80000000u) | 0x40000000u)));
@@ -69,7 +80,6 @@ static class Live
             SetWindowPos(h, new IntPtr(1), b.Left - pr.L, b.Top - pr.T, b.Width, b.Height, 0x0010 | 0x0040);   // derrière les icônes, sans prendre le focus
             me.Play();
 
-            Log.Write("Fond vidéo lancé : " + video + " (parent bureau " + parent + ")");
             win = w; media = me;
             watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             watch.Tick += (_, _) =>
@@ -79,9 +89,22 @@ static class Live
                 else if (!hidden && paused) { me.Play(); paused = false; }
             };
             watch.Start();
-            return true;
+
+            var cls = new StringBuilder(64);
+            GetClassName(parent, cls, 64);
+            Log.Write("Fond vidéo : " + name + " | parent " + cls + " " + parent + " | fenêtre visible : " + IsWindowVisible(h) + " | zone " + pr.L + "," + pr.T + "," + pr.R + "," + pr.B);
+
+            var done = await Task.WhenAny(opened.Task, Task.Delay(8000));
+            string? failure = done == opened.Task ? opened.Task.Result : "Délai dépassé : la vidéo ne s'ouvre pas (codec non pris en charge ?)";
+            if (failure != null)
+            {
+                if (ReferenceEquals(media, me)) Stop();     // si un autre fond a pris la place entre-temps, on n'y touche pas
+                return (false, failure);
+            }
+            Log.Write("Fond vidéo ouvert : " + name);
+            return (true, "");
         }
-        catch (Exception ex) { error = ex.Message; Log.Ex("Fond vidéo", ex); Stop(); return false; }
+        catch (Exception ex) { Log.Ex("Fond vidéo", ex); Stop(); return (false, ex.Message); }
     }
 
     public static void Stop()
@@ -98,7 +121,7 @@ static class Live
         for (int i = 0; i < 8; i++)
         {
             await Task.Delay(2500);
-            if (Start(cfg.LiveVideo, out _)) return;
+            if ((await StartAsync(cfg.LiveVideo)).Ok) return;
         }
     }
 
