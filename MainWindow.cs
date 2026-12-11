@@ -14,7 +14,6 @@ class MainWindow : Window
 
     readonly Config cfg;
     readonly HotkeyHost hotkeys;
-    readonly CheckBox weUse = new() { Content = new TextBlock { Text = "Utiliser aussi Wallpaper Engine pour les scènes, pages web et applications (il devra être lancé)", TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 10, 0, 0) };
     readonly TextBox weFolder = new();
     readonly TextBlock weInfo = new() { TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 0) };
     readonly ComboBox blur = new() { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220 };
@@ -40,7 +39,7 @@ class MainWindow : Window
         Title = "WallSwitch"; Width = 880; Height = 620; MinWidth = 720; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        hk.Text = c.Hotkey; folder.Text = c.Folder; weFolder.Text = c.WeFolder; weUse.IsChecked = c.UseWE;
+        hk.Text = c.Hotkey; folder.Text = c.Folder; weFolder.Text = c.WeFolder;
         weFolder.TextChanged += (_, _) => RefreshWe();
         startup.IsChecked = c.Startup; accent.IsChecked = c.Accent;
         style.ItemsSource = Overlay.StyleNames;
@@ -137,8 +136,10 @@ class MainWindow : Window
         weRow.Children.Add(weBrowse); weRow.Children.Add(weFolder);
         var weCard = new StackPanel { Margin = new Thickness(0, 20, 0, 0) };
         weCard.Children.Add(new TextBlock { Text = "Wallpaper Engine", FontSize = 16, FontWeight = FontWeights.SemiBold });
-        weCard.Children.Add(new TextBlock { Text = "Fonds de ta bibliothèque Steam. Les vidéos sont lues par WallSwitch lui-même (sans Wallpaper Engine) ; les scènes, pages web et applications nécessitent Wallpaper Engine. Détection automatique : le dossier ci-dessous n'est utile que si elle échoue.", Opacity = .7, Margin = new Thickness(0, 2, 0, 6), TextWrapping = TextWrapping.Wrap });
-        weCard.Children.Add(weRow); weCard.Children.Add(weInfo); weCard.Children.Add(weUse);
+        weCard.Children.Add(new TextBlock { Text = "Tous tes fonds installés apparaissent dans la galerie. Les vidéos sont lues par WallSwitch lui-même ; les scènes, pages web et applications sont affichées par Wallpaper Engine (lancé automatiquement). Choisir une image d'une autre source ferme Wallpaper Engine. Détection automatique : le dossier ci-dessous n'est utile que si elle échoue.", Opacity = .7, Margin = new Thickness(0, 2, 0, 6), TextWrapping = TextWrapping.Wrap });
+        var weStore = new Button { Content = "Ouvrir la boutique Wallpaper Engine", Margin = new Thickness(0, 10, 0, 0), Padding = new Thickness(14, 5, 14, 5), HorizontalAlignment = HorizontalAlignment.Left };
+        weStore.Click += (_, _) => { try { Core.OpenStore(); } catch (Exception ex) { msg.Text = "⚠ " + ex.Message; } };
+        weCard.Children.Add(weRow); weCard.Children.Add(weInfo); weCard.Children.Add(weStore);
         sp.Children.Add(weCard);
         foreach (var s in Core.Sources)
         {
@@ -204,7 +205,7 @@ class MainWindow : Window
 
     void Save()
     {
-        cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex); cfg.WeFolder = weFolder.Text.Trim(); cfg.UseWE = weUse.IsChecked == true;
+        cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex); cfg.WeFolder = weFolder.Text.Trim();
         cfg.Style = Math.Max(0, style.SelectedIndex);
         cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true;
         foreach (var (name, tb) in keys) cfg.Keys[name] = tb.Text.Trim();

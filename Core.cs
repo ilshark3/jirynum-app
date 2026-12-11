@@ -19,7 +19,6 @@ public class Config
     public bool Accent { get; set; } = true;
     public bool Startup { get; set; }
     public string LiveVideo { get; set; } = "";      // fond vidéo en cours (lu par l'application elle-même), relancé au démarrage
-    public bool UseWE { get; set; }                  // autorise Wallpaper Engine pour les fonds non vidéo (scènes, web, applications)
     public string WeFolder { get; set; } = "";       // dossier de Wallpaper Engine (vide = détection automatique via Steam)
     public int Blur { get; set; } = 1;                // flou de l'arrière-plan : 0 aucun, 1 léger, 2 moyen, 3 fort
     public bool FirstRunDone { get; set; }
@@ -110,7 +109,7 @@ public static class Core
         lock (Gate)
         {
             ct.ThrowIfCancellationRequested();
-            StopWE(cfg);          // sinon un fond animé reste affiché par-dessus l'image
+            QuitWE(cfg);          // fond ne venant pas de Wallpaper Engine : on le ferme, sinon son fond animé resterait affiché par-dessus
             SetWallpaper(path);
         }
     }
@@ -274,12 +273,11 @@ public static class Core
         catch { return null; }
     }
 
-    public static (List<Item> Items, int Hidden) ListWE(Config cfg, string q)
+    public static List<Item> ListWE(Config cfg, string q)
     {
         var list = new List<Item>();
-        int hidden = 0;      // fonds non vidéo masqués (Wallpaper Engine requis)
         var we = FindWE(cfg);
-        if (we == null) return (list, 0);
+        if (we == null) return list;
         foreach (var root in we.Value.Roots)
             foreach (var dir in Directory.EnumerateDirectories(root))
             {
@@ -297,18 +295,18 @@ public static class Core
                     if (q != "" && !(title + " " + type).Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
                     var file = r.TryGetProperty("file", out var f) ? f.GetString() : null;
                     var video = type == "video" && file != null && File.Exists(J(dir, file)) ? J(dir, file) : null;   // lisible sans Wallpaper Engine
-                    if (video == null && !cfg.UseWE) { hidden++; continue; }
                     list.Add(new Item { Id = "we-" + System.IO.Path.GetFileName(dir), Project = pj, Preview = prev, Title = title, Type = type, Video = video });
                 }
                 catch { }       // project.json illisible : on l'ignore
             }
-        return (list.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).Take(1000).ToList(), hidden);   // plafond : évite des milliers de cartes en mémoire
+        return list.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).Take(1000).ToList();   // plafond : évite des milliers de cartes en mémoire
     }
 
     // Scènes, pages web et applications : seul Wallpaper Engine sait les afficher, on lui demande donc de les ouvrir.
     public static void ApplyWE(Config cfg, string project, CancellationToken ct)
     {
         var exe = FindWE(cfg)?.Exe ?? throw new Exception("Ce type de fond (scène, web, application) nécessite Wallpaper Engine, introuvable ici");
+        EnsureWE(ct);
         lock (Gate)
         {
             ct.ThrowIfCancellationRequested();
@@ -323,13 +321,59 @@ public static class Core
     // Si Wallpaper Engine tourne, on arrête son fond (il couvrirait sinon notre image ou notre fenêtre vidéo).
     public static void StopWE(Config cfg)
     {
-        bool on = false;
-        foreach (var n in new[] { "wallpaper64", "wallpaper32" })
-            foreach (var p in System.Diagnostics.Process.GetProcessesByName(n)) { on = true; p.Dispose(); }
-        var exe = on ? FindWE(cfg)?.Exe : null;
+        var exe = WeRunning() ? FindWE(cfg)?.Exe : null;
         if (exe == null) return;
         RunWE(exe, "-control stop");
         Thread.Sleep(400);      // laisse à Wallpaper Engine le temps de rendre la main au bureau
+    }
+
+    static bool WeRunning()
+    {
+        bool on = false;
+        foreach (var n in new[] { "wallpaper64", "wallpaper32" })
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName(n)) { on = true; p.Dispose(); }
+        return on;
+    }
+
+    static void OpenUri(string uri) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
+
+    // Lance Wallpaper Engine (via Steam) s'il ne tourne pas, et attend (20 s max) qu'il soit prêt à recevoir des commandes.
+    static void EnsureWE(CancellationToken ct)
+    {
+        if (WeRunning()) return;
+        OpenUri("steam://rungameid/431960");
+        for (int i = 0; i < 40 && !WeRunning(); i++) { ct.ThrowIfCancellationRequested(); Thread.Sleep(500); }
+        Thread.Sleep(2000);
+    }
+
+    /// <summary>Bouton « Boutique » : lance Wallpaper Engine s'il ne tourne pas, puis ouvre le Workshop Steam
+    /// (les fonds auxquels on s'abonne s'installent tout seuls dans Wallpaper Engine).</summary>
+    public static void OpenStore()
+    {
+        if (!WeRunning()) OpenUri("steam://rungameid/431960");
+        OpenUri("steam://url/SteamWorkshopPage/431960");
+    }
+
+    // Ferme Wallpaper Engine (moteur, interface, rendu web) pour qu'il ne couvre plus le bureau.
+    public static void QuitWE(Config cfg)
+    {
+        var exe = FindWE(cfg)?.Exe;
+        var dir = exe == null ? null : System.IO.Path.GetDirectoryName(exe);
+        bool any = false;
+        foreach (var n in new[] { "wallpaper64", "wallpaper32", "webwallpaper32", "webwallpaper64", "ui32", "ui64", "launcher" })
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName(n))
+            {
+                try
+                {
+                    // « launcher » est un nom trop générique : on vérifie qu'il vient bien du dossier de Wallpaper Engine
+                    if (n == "launcher" && (dir == null || !(p.MainModule?.FileName ?? "").StartsWith(dir, StringComparison.OrdinalIgnoreCase))) continue;
+                    p.Kill(true); p.WaitForExit(1500); any = true;
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+        if (any) Thread.Sleep(300);
     }
 
     // ---------- Sources en ligne ----------

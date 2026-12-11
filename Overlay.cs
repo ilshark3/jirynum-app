@@ -67,11 +67,10 @@ class Overlay : Window
     readonly ProgressBar loadingBar = new() { IsIndeterminate = true, Height = 3, Margin = new Thickness(4, 8, 4, 0), Foreground = Brushes.White, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
     readonly TextBlock emptyTitle = new() { Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock emptySub = new() { Foreground = Brushes.White, Opacity = .8, FontSize = 14, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!;
+    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, storeBtn = null!;
     Border empty = null!, bar = null!;
     readonly Border bgA = new() { IsHitTestVisible = false }, bgB = new() { IsHitTestVisible = false, Opacity = 0 };   // fond flou + calque de fondu
     string? pendingAccent;
-    string weNote = "";
     readonly DispatcherTimer searchTimer = new();
     Action? emptyAct;
     CancellationTokenSource? listCts, applyCts;
@@ -143,6 +142,8 @@ class Overlay : Window
     {
         sourceBtn = Btn("Source : " + source, CycleSource);
         styleBtn = Btn("Style : " + Styles[cfg.Style].Name, CycleStyle);
+        storeBtn = Btn("Boutique", OpenStore);
+        storeBtn.Visibility = Visibility.Collapsed;      // visible seulement avec la source Wallpaper Engine
         search.KeyDown += (_, e) => { if (e.Key == Key.Enter) { searchTimer.Stop(); _ = Reload(); Keyboard.ClearFocus(); Focus(); } };   // Entrée : cherche puis rend les flèches à la galerie
         UpdateHint();
 
@@ -167,7 +168,7 @@ class Overlay : Window
         search.GotKeyboardFocus += (_, _) => pill.BorderBrush = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255));   // le champ est actif
         search.LostKeyboardFocus += (_, _) => pill.BorderBrush = Brushes.Transparent;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(sourceBtn); row.Children.Add(pill); row.Children.Add(styleBtn);
+        row.Children.Add(sourceBtn); row.Children.Add(pill); row.Children.Add(styleBtn); row.Children.Add(storeBtn);
         row.Children.Add(Btn("⚙", openSettings)); row.Children.Add(status);
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
@@ -189,6 +190,7 @@ class Overlay : Window
     }
 
     void UpdateHint() => hint.Text = (source is "Local" or Core.WE) ? "Filtrer les fonds…" : "Rechercher sur " + source + "…";
+    void OpenStore() { try { Core.OpenStore(); Close(); } catch (Exception ex) { status.Text = "Erreur : " + ex.Message; } }   // la galerie se ferme pour laisser voir Steam
     void ClearSearch() { search.Clear(); searchTimer.Stop(); _ = Reload(); }
 
     // Panneau « vide / erreur » : titre, détail, et un bouton d'action optionnel
@@ -248,6 +250,7 @@ class Overlay : Window
         var l = Core.ActiveSources(cfg);
         source = l[(l.IndexOf(source) + 1) % l.Count];
         sourceBtn.Content = "Source : " + source;
+        storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;
         UpdateHint();
         _ = Reload();
     }
@@ -307,17 +310,14 @@ class Overlay : Window
             }
             else if (source == Core.WE)
             {
-                int hidden;
-                (items, hidden) = await Task.Run(() => Core.ListWE(cfg, q), ct);
-                weNote = hidden > 0 ? " · " + hidden + " masqué(s) : scènes/web, Wallpaper Engine requis" : "";
+                items = await Task.Run(() => Core.ListWE(cfg, q), ct);      // tous les fonds installés : vidéo, scène, web, application
                 if (items.Count == 0)
                 {
                     bool none = q == "";
-                    title = !none ? "Aucun résultat pour « " + q + " »" : hidden > 0 ? "Aucun fond vidéo trouvé" : "Aucun fond Wallpaper Engine trouvé";
-                    sub = !none ? "Essaie un autre mot-clé."
-                        : hidden > 0 ? hidden + " fond(s) sont des scènes, pages web ou applications : seul Wallpaper Engine sait les afficher. Active-le dans les paramètres pour les utiliser."
-                        : "Abonne-toi à des fonds sur le Workshop Steam, ou indique le dossier de Wallpaper Engine dans les paramètres.";
-                    btn = none ? "Ouvrir les paramètres" : "Effacer la recherche"; act = none ? openSettings : ClearSearch;
+                    title = none ? "Aucun fond Wallpaper Engine trouvé" : "Aucun résultat pour « " + q + " »";
+                    sub = none ? "Ouvre la boutique pour t'abonner à des fonds, ou indique le dossier de Wallpaper Engine dans les paramètres."
+                               : "Essaie un autre mot-clé ou un type : video, scene, web.";
+                    btn = none ? "Ouvrir la boutique" : "Effacer la recherche"; act = none ? OpenStore : ClearSearch;
                 }
             }
             else
@@ -350,7 +350,7 @@ class Overlay : Window
         pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
         SetLoading(false);
         Layout();
-        status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : source == Core.WE ? items.Count + (cfg.UseWE ? " fond(s)" : " vidéo(s)") + weNote : "Page " + page;
+        status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : source == Core.WE ? items.Count + " fond(s)" : "Page " + page;
         ShowEmpty(title, sub, btn, act);
     }
 
