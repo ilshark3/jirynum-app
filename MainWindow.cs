@@ -14,6 +14,7 @@ class MainWindow : Window
 
     readonly Config cfg;
     readonly HotkeyHost hotkeys;
+    readonly CheckBox weUse = new() { Content = new TextBlock { Text = "Utiliser aussi Wallpaper Engine pour les scènes, pages web et applications (il devra être lancé)", TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 10, 0, 0) };
     readonly TextBox weFolder = new();
     readonly TextBlock weInfo = new() { TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 0) };
     readonly ComboBox blur = new() { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220 };
@@ -39,7 +40,7 @@ class MainWindow : Window
         Title = "WallSwitch"; Width = 880; Height = 620; MinWidth = 720; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        hk.Text = c.Hotkey; folder.Text = c.Folder; weFolder.Text = c.WeFolder;
+        hk.Text = c.Hotkey; folder.Text = c.Folder; weFolder.Text = c.WeFolder; weUse.IsChecked = c.UseWE;
         weFolder.TextChanged += (_, _) => RefreshWe();
         startup.IsChecked = c.Startup; accent.IsChecked = c.Accent;
         style.ItemsSource = Overlay.StyleNames;
@@ -136,8 +137,8 @@ class MainWindow : Window
         weRow.Children.Add(weBrowse); weRow.Children.Add(weFolder);
         var weCard = new StackPanel { Margin = new Thickness(0, 20, 0, 0) };
         weCard.Children.Add(new TextBlock { Text = "Wallpaper Engine", FontSize = 16, FontWeight = FontWeights.SemiBold });
-        weCard.Children.Add(new TextBlock { Text = "Fonds animés (vidéo, scène, web, application) de ta bibliothèque Steam. Détection automatique : le dossier ci-dessous n'est utile que si elle échoue.", Opacity = .7, Margin = new Thickness(0, 2, 0, 6), TextWrapping = TextWrapping.Wrap });
-        weCard.Children.Add(weRow); weCard.Children.Add(weInfo);
+        weCard.Children.Add(new TextBlock { Text = "Fonds de ta bibliothèque Steam. Les vidéos sont lues par WallSwitch lui-même (sans Wallpaper Engine) ; les scènes, pages web et applications nécessitent Wallpaper Engine. Détection automatique : le dossier ci-dessous n'est utile que si elle échoue.", Opacity = .7, Margin = new Thickness(0, 2, 0, 6), TextWrapping = TextWrapping.Wrap });
+        weCard.Children.Add(weRow); weCard.Children.Add(weInfo); weCard.Children.Add(weUse);
         sp.Children.Add(weCard);
         foreach (var s in Core.Sources)
         {
@@ -184,8 +185,9 @@ class MainWindow : Window
     void RefreshWe()
     {
         var f = Core.FindWE(new Config { WeFolder = weFolder.Text.Trim() });
-        weInfo.Text = f == null ? "Wallpaper Engine introuvable. Indique son dossier d'installation (celui qui contient wallpaper64.exe)."
-                                : "✓ Détecté : " + System.IO.Path.GetDirectoryName(f.Value.Exe);
+        weInfo.Text = f == null ? "Aucun fond trouvé. Installe des fonds via le Workshop Steam, ou indique le dossier de Wallpaper Engine (celui qui contient wallpaper64.exe)."
+                    : f.Value.Exe == null ? "✓ Fonds du Workshop trouvés. Wallpaper Engine est absent : seuls les fonds vidéo seront lus."
+                    : "✓ Détecté : " + System.IO.Path.GetDirectoryName(f.Value.Exe);
     }
 
     void RefreshInfo()
@@ -202,7 +204,7 @@ class MainWindow : Window
 
     void Save()
     {
-        cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex); cfg.WeFolder = weFolder.Text.Trim();
+        cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex); cfg.WeFolder = weFolder.Text.Trim(); cfg.UseWE = weUse.IsChecked == true;
         cfg.Style = Math.Max(0, style.SelectedIndex);
         cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true;
         foreach (var (name, tb) in keys) cfg.Keys[name] = tb.Text.Trim();

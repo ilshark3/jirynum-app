@@ -18,6 +18,8 @@ public class Config
     public int Style { get; set; }
     public bool Accent { get; set; } = true;
     public bool Startup { get; set; }
+    public string LiveVideo { get; set; } = "";      // fond vidéo en cours (lu par l'application elle-même), relancé au démarrage
+    public bool UseWE { get; set; }                  // autorise Wallpaper Engine pour les fonds non vidéo (scènes, web, applications)
     public string WeFolder { get; set; } = "";       // dossier de Wallpaper Engine (vide = détection automatique via Steam)
     public int Blur { get; set; } = 1;                // flou de l'arrière-plan : 0 aucun, 1 léger, 2 moyen, 3 fort
     public bool FirstRunDone { get; set; }
@@ -41,7 +43,7 @@ public class Config
 public class Item
 {
     public string? Local, ThumbUrl, FullUrl;
-    public string? Project, Preview, Title, Type;   // Wallpaper Engine : project.json, image d'aperçu, titre, type (video / scene / web / application)
+    public string? Project, Preview, Title, Type, Video;   // Wallpaper Engine : project.json, image d'aperçu, titre, type (video / scene / web / application)
     public string Id = "";
     public int Nav;   // 0 = fond d'écran, -1 = carte « page précédente », 1 = carte « page suivante »
 }
@@ -242,7 +244,9 @@ public static class Core
     public const string WE = "Wallpaper Engine";
     static string J(params string[] p) => System.IO.Path.Combine(p);
 
-    public static (string Exe, List<string> Roots)? FindWE(Config cfg)
+    /// <summary>Roots : dossiers des fonds (Workshop Steam, projets Wallpaper Engine). Exe : programme Wallpaper Engine, null s'il n'est pas installé
+    /// (les fonds vidéo restent alors lisibles par l'application elle-même).</summary>
+    public static (string? Exe, List<string> Roots)? FindWE(Config cfg)
     {
         try
         {
@@ -260,20 +264,22 @@ public static class Core
             if (!string.IsNullOrWhiteSpace(cfg.WeFolder)) installs.Add(cfg.WeFolder);
             installs.AddRange(libs.Select(l => J(l, "common", "wallpaper_engine")));
             var dir = installs.FirstOrDefault(d => File.Exists(J(d, "wallpaper64.exe")) || File.Exists(J(d, "wallpaper32.exe")));
-            if (dir == null) return null;
-            var exe = File.Exists(J(dir, "wallpaper64.exe")) ? J(dir, "wallpaper64.exe") : J(dir, "wallpaper32.exe");
-            var roots = new List<string> { J(dir, "projects", "myprojects"), J(dir, "projects", "defaultprojects") };
+            string? exe = dir == null ? null : File.Exists(J(dir, "wallpaper64.exe")) ? J(dir, "wallpaper64.exe") : J(dir, "wallpaper32.exe");
+            var roots = new List<string>();
+            if (dir != null) { roots.Add(J(dir, "projects", "myprojects")); roots.Add(J(dir, "projects", "defaultprojects")); }
             roots.AddRange(libs.Select(l => J(l, "workshop", "content", "431960")));      // 431960 = Wallpaper Engine
-            return (exe, roots.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+            roots = roots.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return roots.Count == 0 ? null : (exe, roots);
         }
         catch { return null; }
     }
 
-    public static List<Item> ListWE(Config cfg, string q)
+    public static (List<Item> Items, int Hidden) ListWE(Config cfg, string q)
     {
         var list = new List<Item>();
+        int hidden = 0;      // fonds non vidéo masqués (Wallpaper Engine requis)
         var we = FindWE(cfg);
-        if (we == null) return list;
+        if (we == null) return (list, 0);
         foreach (var root in we.Value.Roots)
             foreach (var dir in Directory.EnumerateDirectories(root))
             {
@@ -289,20 +295,24 @@ public static class Core
                     if (prev == null || !File.Exists(prev)) prev = Directory.EnumerateFiles(dir, "preview.*").FirstOrDefault();
                     if (title == "") title = System.IO.Path.GetFileName(dir);
                     if (q != "" && !(title + " " + type).Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
-                    list.Add(new Item { Id = "we-" + System.IO.Path.GetFileName(dir), Project = pj, Preview = prev, Title = title, Type = type });
+                    var file = r.TryGetProperty("file", out var f) ? f.GetString() : null;
+                    var video = type == "video" && file != null && File.Exists(J(dir, file)) ? J(dir, file) : null;   // lisible sans Wallpaper Engine
+                    if (video == null && !cfg.UseWE) { hidden++; continue; }
+                    list.Add(new Item { Id = "we-" + System.IO.Path.GetFileName(dir), Project = pj, Preview = prev, Title = title, Type = type, Video = video });
                 }
                 catch { }       // project.json illisible : on l'ignore
             }
-        return list.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).Take(1000).ToList();   // plafond : évite des milliers de cartes en mémoire
+        return (list.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).Take(1000).ToList(), hidden);   // plafond : évite des milliers de cartes en mémoire
     }
 
+    // Scènes, pages web et applications : seul Wallpaper Engine sait les afficher, on lui demande donc de les ouvrir.
     public static void ApplyWE(Config cfg, string project, CancellationToken ct)
     {
-        var we = FindWE(cfg) ?? throw new Exception("Wallpaper Engine introuvable (indique son dossier dans les paramètres)");
+        var exe = FindWE(cfg)?.Exe ?? throw new Exception("Ce type de fond (scène, web, application) nécessite Wallpaper Engine, introuvable ici");
         lock (Gate)
         {
             ct.ThrowIfCancellationRequested();
-            RunWE(we.Exe, $"-control openWallpaper -file \"{project}\"");
+            RunWE(exe, $"-control openWallpaper -file \"{project}\"");
         }
     }
 
@@ -310,15 +320,15 @@ public static class Core
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args)
         { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = System.IO.Path.GetDirectoryName(exe)! })?.Dispose();
 
-    // Si Wallpaper Engine tourne, on arrête son fond avant d'appliquer une image classique.
-    static void StopWE(Config cfg)
+    // Si Wallpaper Engine tourne, on arrête son fond (il couvrirait sinon notre image ou notre fenêtre vidéo).
+    public static void StopWE(Config cfg)
     {
         bool on = false;
         foreach (var n in new[] { "wallpaper64", "wallpaper32" })
             foreach (var p in System.Diagnostics.Process.GetProcessesByName(n)) { on = true; p.Dispose(); }
-        var we = on ? FindWE(cfg) : null;
-        if (we == null) return;
-        RunWE(we.Value.Exe, "-control stop");
+        var exe = on ? FindWE(cfg)?.Exe : null;
+        if (exe == null) return;
+        RunWE(exe, "-control stop");
         Thread.Sleep(400);      // laisse à Wallpaper Engine le temps de rendre la main au bureau
     }
 

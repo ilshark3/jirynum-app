@@ -133,11 +133,13 @@ static class Program
 
         hk.Pressed += Toggle;
         Bind();
+        Live.Failed += msg => tray.ShowBalloonTip(4000, "WallSwitch", msg, Forms.ToolTipIcon.Warning);
+        _ = app.Dispatcher.InvokeAsync(() => Live.RestoreAsync(cfg));       // relance le fond vidéo d'avant
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Ouvrir la galerie", null, (_, _) => Toggle());
         menu.Items.Add("Paramètres", null, (_, _) => ShowMain());
-        menu.Items.Add("Quitter", null, (_, _) => { tray.Visible = false; hk.Dispose(); app.Shutdown(); });
+        menu.Items.Add("Quitter", null, (_, _) => { Live.Stop(); tray.Visible = false; hk.Dispose(); app.Shutdown(); });
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (_, _) => ShowMain();
 

@@ -71,6 +71,7 @@ class Overlay : Window
     Border empty = null!, bar = null!;
     readonly Border bgA = new() { IsHitTestVisible = false }, bgB = new() { IsHitTestVisible = false, Opacity = 0 };   // fond flou + calque de fondu
     string? pendingAccent;
+    string weNote = "";
     readonly DispatcherTimer searchTimer = new();
     Action? emptyAct;
     CancellationTokenSource? listCts, applyCts;
@@ -306,12 +307,16 @@ class Overlay : Window
             }
             else if (source == Core.WE)
             {
-                items = await Task.Run(() => Core.ListWE(cfg, q), ct);
+                int hidden;
+                (items, hidden) = await Task.Run(() => Core.ListWE(cfg, q), ct);
+                weNote = hidden > 0 ? " · " + hidden + " masqué(s) : scènes/web, Wallpaper Engine requis" : "";
                 if (items.Count == 0)
                 {
                     bool none = q == "";
-                    title = none ? "Aucun fond Wallpaper Engine trouvé" : "Aucun résultat pour « " + q + " »";
-                    sub = none ? "Abonne-toi à des fonds sur le Workshop Steam, ou indique le dossier de Wallpaper Engine dans les paramètres." : "Essaie un autre mot-clé ou un type : video, scene, web.";
+                    title = !none ? "Aucun résultat pour « " + q + " »" : hidden > 0 ? "Aucun fond vidéo trouvé" : "Aucun fond Wallpaper Engine trouvé";
+                    sub = !none ? "Essaie un autre mot-clé."
+                        : hidden > 0 ? hidden + " fond(s) sont des scènes, pages web ou applications : seul Wallpaper Engine sait les afficher. Active-le dans les paramètres pour les utiliser."
+                        : "Abonne-toi à des fonds sur le Workshop Steam, ou indique le dossier de Wallpaper Engine dans les paramètres.";
                     btn = none ? "Ouvrir les paramètres" : "Effacer la recherche"; act = none ? openSettings : ClearSearch;
                 }
             }
@@ -345,7 +350,7 @@ class Overlay : Window
         pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
         SetLoading(false);
         Layout();
-        status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : source == Core.WE ? items.Count + " fond(s)" : "Page " + page;
+        status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : source == Core.WE ? items.Count + (cfg.UseWE ? " fond(s)" : " vidéo(s)") + weNote : "Page " + page;
         ShowEmpty(title, sub, btn, act);
     }
 
@@ -377,7 +382,7 @@ class Overlay : Window
             {
                 Background = new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(8),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
-                Child = new TextBlock { Text = TypeLabel(it.Type) + " · " + it.Title, Foreground = Brushes.White, FontSize = 12, MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis }
+                Child = new TextBlock { Text = TypeLabel(it.Type) + (it.Video == null ? " (WE)" : "") + " · " + it.Title, Foreground = Brushes.White, FontSize = 12, MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis }
             };
             c.Box.ClipToBounds = true;
         }
@@ -593,7 +598,19 @@ class Overlay : Window
             status.Text = we || it.Local != null ? "Application…" : "Téléchargement…";
             string? p = we ? it.Preview : it.Local ?? await Core.Download(it, ct);     // p : image servant à la couleur d'accent et au flou
             status.Text = "Application…";
-            await Task.Run(() => { if (we) Core.ApplyWE(cfg, it.Project!, ct); else Core.Apply(p!, cfg, ct); }, ct);
+            if (it.Video != null)      // vidéo : lue par WallSwitch lui-même, sans Wallpaper Engine
+            {
+                await Task.Run(() => Core.StopWE(cfg), ct);
+                ct.ThrowIfCancellationRequested();
+                if (!Live.Start(it.Video, out var err)) throw new Exception(err);
+                cfg.LiveVideo = it.Video;
+            }
+            else
+            {
+                Live.Stop(); cfg.LiveVideo = "";
+                await Task.Run(() => { if (we) Core.ApplyWE(cfg, it.Project!, ct); else Core.Apply(p!, cfg, ct); }, ct);
+            }
+            try { cfg.Save(); } catch { }
             if (v != applyVer) return;
             pendingAccent = p;
             status.Text = "✓ Fond d'écran appliqué";
