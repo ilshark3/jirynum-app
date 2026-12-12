@@ -553,7 +553,7 @@ public static class Core
     public static void ApplyWE(Config cfg, string project, CancellationToken ct)
     {
         var exe = FindWE(cfg)?.Exe ?? throw new Exception("Ce type de fond (scène, web, application) nécessite Wallpaper Engine, introuvable ici");
-        EnsureWE(ct);
+        EnsureWE(exe, ct);
         lock (Gate)
         {
             ct.ThrowIfCancellationRequested();
@@ -579,7 +579,7 @@ public static class Core
         Thread.Sleep(400);      // laisse à Wallpaper Engine le temps de rendre la main au bureau
     }
 
-    static bool WeRunning()
+    public static bool WeRunning()
     {
         bool on = false;
         foreach (var n in new[] { "wallpaper64", "wallpaper32" })
@@ -590,11 +590,12 @@ public static class Core
     static void OpenUri(string uri) =>
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
 
-    // Lance Wallpaper Engine (via Steam) s'il ne tourne pas, et attend (20 s max) qu'il soit prêt à recevoir des commandes.
-    static void EnsureWE(CancellationToken ct)
+    // Lance Wallpaper Engine s'il ne tourne pas, et attend (20 s max) qu'il soit prêt à recevoir des commandes.
+    // Le programme est lancé directement : « steam://rungameid » ouvre la fenêtre de choix de lancement de Steam.
+    static void EnsureWE(string exe, CancellationToken ct)
     {
         if (WeRunning()) return;
-        OpenUri("steam://rungameid/431960");
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = System.IO.Path.GetDirectoryName(exe)! })?.Dispose();
         for (int i = 0; i < 40 && !WeRunning(); i++) { ct.ThrowIfCancellationRequested(); Thread.Sleep(500); }
         Thread.Sleep(2000);
     }
@@ -611,6 +612,8 @@ public static class Core
     public static void QuitWE(Config cfg)
     {
         var exe = FindWE(cfg)?.Exe;
+        // Fermeture propre : tué de force, Wallpaper Engine croit avoir planté et affiche « Démarrage en sécurité » au lancement suivant
+        if (exe != null && WeRunning()) { RunWE(exe, "-control closeWallpaper"); Thread.Sleep(400); return; }
         var dir = exe == null ? null : System.IO.Path.GetDirectoryName(exe);
         bool any = false;
         foreach (var n in new[] { "wallpaper64", "wallpaper32", "webwallpaper32", "webwallpaper64", "ui32", "ui64", "launcher" })
@@ -684,6 +687,7 @@ public static class Core
                 var items = d.RootElement.GetProperty("data").EnumerateArray().Select(x => new Item
                 {
                     Id = "wh-" + x.GetProperty("id").GetString(),
+                    Title = "Wallhaven" + (x.TryGetProperty("category", out var cat) ? cat.GetString() switch { "anime" => " · Anime", "people" => " · Personnes", "general" => " · Général", _ => "" } : ""),
                     FullUrl = x.GetProperty("path").GetString(),
                     ThumbUrl = x.GetProperty("thumbs").GetProperty("large").GetString(),
                     W = x.TryGetProperty("dimension_x", out var dx) ? dx.GetInt32() : 0,
@@ -704,6 +708,7 @@ public static class Core
                 var items = d.RootElement.GetProperty("photos").EnumerateArray().Select(x => new Item
                 {
                     Id = "px-" + x.GetProperty("id").GetInt64(),
+                    Title = x.TryGetProperty("photographer", out var ph) ? "Pexels · photo de " + ph.GetString() : "Pexels",
                     FullUrl = x.GetProperty("src").GetProperty("original").GetString(),
                     ThumbUrl = x.GetProperty("src").GetProperty("large").GetString(),
                     W = x.TryGetProperty("width", out var w) ? w.GetInt32() : 0,
@@ -725,6 +730,7 @@ public static class Core
                 var items = arr.EnumerateArray().Select(x => new Item
                 {
                     Id = "us-" + x.GetProperty("id").GetString(),
+                    Title = x.TryGetProperty("user", out var u) && u.TryGetProperty("name", out var un) ? "Unsplash · photo de " + un.GetString() : "Unsplash",
                     FullUrl = x.GetProperty("urls").GetProperty("full").GetString(),
                     ThumbUrl = x.GetProperty("urls").GetProperty("small").GetString(),
                     W = x.TryGetProperty("width", out var w) ? w.GetInt32() : 0,

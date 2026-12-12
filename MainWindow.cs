@@ -194,6 +194,8 @@ class MainWindow : Window
         DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(msg, (_, _) => ShowMsgBox());
 
         pages = BuildPages();
+        foreach (var it in pages.SelectMany(p => p.Sections).SelectMany(s => s.Items))      // nom lu par les lecteurs d'écran = titre du réglage
+            if (it.Ctrl != null && it.Title != "" && AutomationProperties.GetName(it.Ctrl) == "") AutomationProperties.SetName(it.Ctrl, it.Title);
         current = Math.Max(0, Array.FindIndex(pages, p => p.Name == page));
         FillThemes(look.Name);
         LoadLook();
@@ -550,6 +552,7 @@ class MainWindow : Window
         static SolidColorBrush B(Color c) => new(c);
         var bg = Color.FromRgb(t.Background.R, t.Background.G, t.Background.B);        // la fenêtre n'est pas transparente
         var panel = Theme.Over(t.Panel, bg);
+        if (Theme.Contrast(t.Accent, bg) < 1.6) t.Accent = t.Text;     // accent ≈ fond : titres, boutons et interrupteurs deviendraient invisibles
         var on = Theme.Contrast(Colors.White, t.Accent) >= Theme.Contrast(Colors.Black, t.Accent) ? Colors.White : Colors.Black;
 
         Background = B(bg); Foreground = B(t.Text);
@@ -605,6 +608,7 @@ class MainWindow : Window
     }
 
     /// <summary>Une ligne : texte à gauche et contrôle à droite, ou contrôle sous le texte.</summary>
+    const double FlexMax = 560;
     static Grid Line(UIElement? text, FrameworkElement? c, bool right, Thickness margin)
     {
         var g = new Grid { Margin = margin };
@@ -613,6 +617,7 @@ class MainWindow : Window
         if (right)
         {
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            if (c.MaxWidth == FlexMax) c.Width = double.NaN;      // largeur donnée par l'autre design
             c.Margin = new Thickness(24, 0, 0, 0); c.VerticalAlignment = VerticalAlignment.Center; c.HorizontalAlignment = HorizontalAlignment.Right;
             Grid.SetColumn(c, 1);
         }
@@ -620,7 +625,13 @@ class MainWindow : Window
         {
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             c.Margin = new Thickness(0, text == null ? 0 : 10, 0, 0); c.VerticalAlignment = VerticalAlignment.Top;
-            c.HorizontalAlignment = c is Button || c is CheckBox || !double.IsNaN(c.Width) ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            // Liste ou champ sous son titre : largeur de la tuile, mais 560 px au plus (fenêtre agrandie : une liste de 2000 px ne se lit pas)
+            if (c is ComboBox || c is TextBox && (double.IsNaN(c.Width) || c.MaxWidth == FlexMax))
+            {
+                c.MaxWidth = FlexMax;
+                g.SizeChanged += (_, e) => c.Width = Math.Min(FlexMax, e.NewSize.Width);
+            }
+            c.HorizontalAlignment = c is Button || c is CheckBox || !double.IsNaN(c.Width) || c.MaxWidth == FlexMax ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
             Grid.SetRow(c, 1);
         }
         g.Children.Add(c);
@@ -700,7 +711,8 @@ class MainWindow : Window
         header.SetResourceReference(Border.BorderBrushProperty, "WsBorder");
 
         double gap = compact ? 6 : 10, inner = compact ? 14 : 20;
-        var wrap = new WrapPanel { Margin = new Thickness(16) };
+        var wrap = new StackPanel { Margin = new Thickness(16) };
+        var tiles = new List<Border>();
         foreach (var s in pages[current].Sections)
         {
             var sp = new StackPanel();
@@ -718,15 +730,45 @@ class MainWindow : Window
             var tile = Res(new Border { Padding = new Thickness(inner), Margin = new Thickness(8), BorderThickness = new Thickness(1), Child = sp, Tag = s.Items.Any(i => i.Wide) }, Border.BackgroundProperty, "WsPanel");
             tile.SetResourceReference(Border.BorderBrushProperty, "WsBorder");
             tile.SetResourceReference(Border.CornerRadiusProperty, "WsPanelRadius");
-            wrap.Children.Add(tile);
+            tiles.Add(tile);
         }
-        // 2 colonnes si la place le permet ; les tuiles avec un champ large prennent toute la largeur
+        // 2 colonnes si la place le permet. Les tuiles avec un champ large, ou seules entre deux larges, prennent toute la largeur ;
+        // les autres vont dans la colonne la plus courte (pas de trou sous une petite tuile).
+        bool? twoCols = null;
         wrap.SizeChanged += (_, _) =>
         {
             double w = wrap.ActualWidth;
             bool two = w >= 820;
-            foreach (FrameworkElement t in wrap.Children) t.Width = Math.Max(200, !two || (bool)t.Tag ? w - 16 : Math.Floor(w / 2) - 17);
+            if (twoCols == two) return;
+            twoCols = two;
+            foreach (Panel p in wrap.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<Panel>())) p.Children.Clear();
+            wrap.Children.Clear();
+            var run = new List<Border>();
+            void Flush()
+            {
+                if (run.Count < 2 || !two) foreach (var t in run) wrap.Children.Add(t);
+                else
+                {
+                    var g = new Grid();
+                    g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition());
+                    var cols = new[] { new StackPanel(), new StackPanel() };
+                    var h = new double[2];
+                    foreach (var t in run)
+                    {
+                        t.Measure(new Size(w / 2, double.PositiveInfinity));
+                        int c = h[0] <= h[1] ? 0 : 1;
+                        cols[c].Children.Add(t); h[c] += t.DesiredSize.Height;
+                    }
+                    Grid.SetColumn(cols[1], 1);
+                    g.Children.Add(cols[0]); g.Children.Add(cols[1]);
+                    wrap.Children.Add(g);
+                }
+                run.Clear();
+            }
+            foreach (var t in tiles) { if ((bool)t.Tag) { Flush(); wrap.Children.Add(t); } else run.Add(t); }
+            Flush();
         };
+        foreach (var t in tiles) wrap.Children.Add(t);      // premier affichage, réarrangé dès que la largeur est connue
         var scroll = new ScrollViewer { Content = wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
 
         var status = MsgBox(new Thickness(24, 0, 24, 16));

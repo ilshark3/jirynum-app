@@ -96,6 +96,8 @@ class Overlay : Window
     {
         cfg = c; this.openSettings = openSettings;
         T = Theme.Resolve(c);
+        var pan = Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B);       // texte illisible sur les panneaux (thème perso mal réglé) : blanc ou noir à la place
+        if (Theme.Contrast(T.Text, pan) < 3) T.Text = Theme.Contrast(Colors.White, pan) >= Theme.Contrast(Colors.Black, pan) ? Colors.White : Colors.Black;
         tpl = T.ButtonXaml();
         Placeholder = new SolidColorBrush(T.Dark ? Color.FromRgb(38, 38, 52) : Color.FromRgb(222, 224, 232));
         Edge = new SolidColorBrush(T.Edge);                        // contour de la carte sélectionnée (accent par défaut)
@@ -199,7 +201,7 @@ class Overlay : Window
         colorBtn.Visibility = Visibility.Collapsed;      // visible seulement avec les sources en ligne
         screenBtn = IconBtn("", "Tous les écrans", "Écran sur lequel appliquer l'image", CycleScreen);
         screenBtn.Visibility = monitors.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        search.KeyDown += (_, e) => { if (e.Key == Key.Enter) { searchTimer.Stop(); _ = Reload(); Keyboard.ClearFocus(); Focus(); } };   // Entrée : cherche puis rend les flèches à la galerie
+        search.KeyDown += (_, e) => { if (e.Key == Key.Enter) { searchTimer.Stop(); _ = Reload(); FocusManager.SetFocusedElement(this, null); Keyboard.ClearFocus(); Focus(); } };   // sans SetFocusedElement, Focus() rendait le clavier au champ   // Entrée : cherche puis rend les flèches à la galerie
         UpdateHint();
 
         var clear = Glyph("\uE711", ClearSearch);
@@ -344,7 +346,7 @@ class Overlay : Window
         var it = cards[Math.Clamp(Sel, 0, cards.Count - 1)].It;
         string name = it.Nav < 0 ? "Page précédente" : it.Nav > 0 ? "Page suivante"
             : it.Project != null ? TypeLabel(it.Type) + (it.Video == null ? " (WE)" : "") + " · " + it.Title
-            : it.Local != null ? System.IO.Path.GetFileNameWithoutExtension(it.Local) : it.Id;
+            : it.Title ?? (it.Local != null ? System.IO.Path.GetFileNameWithoutExtension(it.Local) : it.Id);
         if (it.W > 0) name += "  ·  " + it.W + " × " + it.H;
         caption.Text = (it.Nav == 0 && Library.IsFavorite(it.Key) ? "★ " : "") + name + "   " + (Sel + 1) + " / " + cards.Count;
     }
@@ -567,6 +569,7 @@ class Overlay : Window
             title = "Impossible de charger " + source;
             sub = ex is OperationCanceledException ? "Délai dépassé." : ex.Message;
             btn = "Réessayer"; act = () => _ = Reload(false);
+            if (ex.Message.Contains("clé API")) { sub = "Clé API invalide ou refusée : vérifie-la dans Paramètres › Sources en ligne."; btn = "Ouvrir les paramètres"; act = openSettings; }   // réessayer ne changerait rien
         }
         if (closed || v != reqVer) return;
 
@@ -880,6 +883,7 @@ class Overlay : Window
             var p = await Walls.ApplyAsync(e, cfg, ct, t => status.Text = t);     // p : image servant à la couleur d'accent et au flou
             if (v != applyVer) return;
             pendingAccent = p;
+            if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
             status.Text = "✓ Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
             if (cfg.Blur > 0 && p != null) _ = SwapBackdrop(p);
         }

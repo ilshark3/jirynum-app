@@ -269,6 +269,7 @@ static class Walls
         else if (e.Project != null)
         {
             Live.Stop(); cfg.LiveVideo = "";
+            if (!Core.WeRunning()) status?.Invoke("Démarrage de Wallpaper Engine…");     // lancement par Steam : jusqu'à ~20 s
             await Task.Run(() => Core.ApplyWE(cfg, e.Project, ct), ct);
         }
         else

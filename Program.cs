@@ -227,7 +227,7 @@ static class Program
             fav.Enabled = cur != null;
             fav.Text = cur != null && Library.IsFavorite(cur.Key) ? "Retirer le fond actuel des favoris" : "Ajouter le fond actuel aux favoris";
             rotItem.Checked = cfg.RotateOn;
-            rotItem.Text = cfg.RotateOn ? $"Rotation automatique (toutes les {cfg.RotateMinutes} min)" : "Rotation automatique";
+            rotItem.Text = cfg.RotateOn ? (cfg.RotateMinutes <= 1 ? "Rotation automatique (chaque minute)" : $"Rotation automatique (toutes les {cfg.RotateMinutes} min)") : "Rotation automatique";
         };
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (_, _) => ShowMain();
