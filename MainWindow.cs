@@ -340,12 +340,25 @@ class MainWindow : Window
             var tb = new TextBox { Text = cfg.GetKey(s.Name) };
             AutomationProperties.SetName(tb, "Clé " + s.Name);
             keys[s.Name] = tb;
-            var get = Btn("Obtenir une clé");
+            bool set = tb.Text != "";
+            // clé déjà renseignée : champ bloqué, « Modifier » le débloque ; le lien vers la clé devient une petite icône
+            var get = set ? new Button { Content = "", FontFamily = new FontFamily(Icons), Padding = new Thickness(9, 5, 9, 5), ToolTip = L.T("Obtenir une clé") } : Btn("Obtenir une clé");
+            AutomationProperties.SetName(get, L.T("Obtenir une clé"));
             get.Margin = new Thickness(8, 0, 0, 0);
             get.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(s.Url) { UseShellExecute = true })?.Dispose(); } catch (Exception ex) { msg.Text = "⚠ " + ex.Message; } };
             var row = new DockPanel();
             DockPanel.SetDock(get, Dock.Right);
-            row.Children.Add(get); row.Children.Add(tb);
+            row.Children.Add(get);
+            if (set)
+            {
+                tb.IsEnabled = false;
+                var edit = Btn("Modifier");
+                edit.Margin = new Thickness(8, 0, 0, 0);
+                edit.Click += (_, _) => { tb.IsEnabled = true; tb.Focus(); tb.SelectAll(); edit.Visibility = Visibility.Collapsed; };
+                DockPanel.SetDock(edit, Dock.Right);
+                row.Children.Add(edit);
+            }
+            row.Children.Add(tb);
             apiItems.Add(new Item(s.Name, s.Desc, row, true));
         }
         var sources = new PageDef("Sources en ligne", "", new[]

@@ -125,7 +125,7 @@ static class L
         ("Ils apparaissent tous dans la galerie. Les vidéos sont lues par WallSwitch lui-même ; les scènes, pages web et applications sont affichées par Wallpaper Engine (lancé automatiquement). Choisir une image d'une autre source ferme Wallpaper Engine.",
          "They all appear in the gallery. Videos are played by WallSwitch itself; scenes, web pages and apps are shown by Wallpaper Engine (started automatically). Choosing an image from another source closes Wallpaper Engine."),
         ("Dossier de Wallpaper Engine", "Wallpaper Engine folder"), ("Détection automatique : le dossier n'est utile que si elle échoue.", "Automatic detection: the folder is only needed if it fails."),
-        ("Ouvrir la boutique", "Open the store"), ("Clés API", "API keys"), ("Obtenir une clé", "Get a key"),
+        ("Ouvrir la boutique", "Open the store"), ("Clés API", "API keys"), ("Obtenir une clé", "Get a key"), ("Modifier", "Edit"),
         ("Colle une clé API pour activer une source : elle apparaîtra ensuite dans le bouton « Source » de la galerie. Les clés sont chiffrées pour ton compte Windows.",
          "Paste an API key to turn on a source: it then appears in the gallery's “Source” button. Keys are encrypted for your Windows account."),
         ("Aucune clé requise : fonctionne déjà. Une clé est optionnelle.", "No key required: it already works. A key is optional."),
