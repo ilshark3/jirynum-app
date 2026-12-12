@@ -97,8 +97,8 @@ class Overlay : Window
         T = Theme.Resolve(c);
         tpl = T.ButtonXaml();
         Placeholder = new SolidColorBrush(T.Dark ? Color.FromRgb(38, 38, 52) : Color.FromRgb(222, 224, 232));
-        Edge = new SolidColorBrush(T.Accent);                      // contour de la carte sélectionnée : couleur d'accent de Windows
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        Edge = new SolidColorBrush(T.Edge);                        // contour de la carte sélectionnée (accent par défaut)
+        FontFamily = T.Font; FontSize = T.FontSize;
         var txt = new SolidColorBrush(T.Text);
         status.Foreground = txt; search.Foreground = txt; search.CaretBrush = txt; hint.Foreground = txt;
         emptyTitle.Foreground = txt; emptySub.Foreground = txt; caption.Foreground = txt;
@@ -118,10 +118,11 @@ class Overlay : Window
         root.Children.Add(bgA); root.Children.Add(bgB);
         root.Children.Add(cv);
         // Barre, pied de page et panneau central grandissent avec l'écran, comme les cartes (base : 1920 px de large)
-        var zoom = new ScaleTransform(Math.Max(1, Width / 1920.0), Math.Max(1, Width / 1920.0));
+        double z = Math.Max(1, Width / 1920.0);
         foreach (var e in new[] { (FrameworkElement)MakeEmpty(), (FrameworkElement)MakeFoot(), (FrameworkElement)MakeBar() })
         {
-            e.LayoutTransform = zoom;
+            double s = e == bar ? z * T.BarScale : z;      // la barre a sa propre taille (Apparence)
+            e.LayoutTransform = new ScaleTransform(s, s);
             root.Children.Add(e);
         }
         Content = root;
@@ -311,7 +312,7 @@ class Overlay : Window
         foreach (var (k, what) in new[] { ("← →", "parcourir"), ("Entrée", "appliquer"), ("Ctrl+D", "favori"), ("Ctrl+R", "aléatoire"),
                                            ("Ctrl+E", "Explorateur"), ("Suppr", "corbeille"), ("Tab", "style"), ("Échap", "fermer") })
             keys.Children.Add(Keycap(k, what));
-        sp.Children.Add(keys);
+        if (T.ShowFooter) sp.Children.Add(keys);
         return new Border
         {
             Background = new SolidColorBrush(T.Panel), CornerRadius = new CornerRadius(T.Radius), Padding = new Thickness(22, 12, 22, 12), Child = sp,
@@ -679,12 +680,12 @@ class Overlay : Window
             Transform tr = s.Skew == 0 ? Transform.Identity : new SkewTransform(s.Skew, 0);
 
             Place(c.Box, x, y, w, h, op);
-            c.Box.CornerRadius = new CornerRadius(s.Radius * k);
-            c.Box.BorderThickness = new Thickness(2 * (1 - t));
+            c.Box.CornerRadius = new CornerRadius((T.CardRadius >= 0 ? T.CardRadius : s.Radius) * k);
+            c.Box.BorderThickness = new Thickness(T.EdgeWidth * (1 - t));
             c.Box.RenderTransform = tr;
             Panel.SetZIndex(c.Box, 100 - (int)(ad * 10));
 
-            if (s.Refl) Place(c.Refl, x, y + h + 8, w, h * .5, op);
+            if (s.Refl && T.Reflections) Place(c.Refl, x, y + h + 8, w, h * .5, op);
             else c.Refl.Visibility = Visibility.Collapsed;
             EnsureLoaded(c);
         }
@@ -696,7 +697,7 @@ class Overlay : Window
         var s = Styles[cfg.Style];
         double k = Width / 1920.0, mh = Math.Max(s.H0 * 1.25, s.SH) * k, cy = Height / 2 + 30;
         double top = cy - mh / 2 - s.Rise * k - 30;
-        double bot = cy + mh / 2 + (s.Refl ? mh * .5 + 8 : 0) + 30;
+        double bot = cy + mh / 2 + (s.Refl && T.Reflections ? mh * .5 + 8 : 0) + 30;
         return y >= top && y <= bot;
     }
 

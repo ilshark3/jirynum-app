@@ -50,6 +50,12 @@ public class Config
 
     public int CacheMB { get; set; } = 500;            // taille max du cache (miniatures + téléchargements)
 
+    // Apparence (null = préréglage « Theme ») et fenêtre des paramètres
+    public Look? Look { get; set; }
+    public List<Look> MyThemes { get; set; } = new();  // thèmes perso nommés
+    public int SettingsDesign { get; set; }            // 0 Colonne, 1 Tuiles
+    public bool Compact { get; set; }
+
     // Clés API : chiffrées pour l'utilisateur Windows (DPAPI) dans config.json. « Keys » n'est lu que pour migrer les anciens fichiers.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? Keys { get; set; }
     public string SecretKeys { get; set; } = "";
