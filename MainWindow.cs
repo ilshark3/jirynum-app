@@ -624,14 +624,24 @@ class MainWindow : Window
             dots.Children.Add(d);
         }
         info.Children.Add(dots);
-        // Changer le fond : explorateur ouvert sur le dossier de fonds ; ou un fond au hasard de ce dossier
-        var pick = Btn("Changer le fond…");
-        pick.Click += (_, _) =>
+        // Aperçu cliquable : au survol il s'assombrit et montre « Changer » ; un clic ouvre l'explorateur sur le dossier de fonds
+        var veil = Res(new Border { Opacity = 0, IsHitTestVisible = false, Background = new SolidColorBrush(Color.FromArgb(110, 0, 0, 0)) }, Border.CornerRadiusProperty, "WsPanelRadius");
+        var vl = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var pen = Glyph("\uE70F", 15); pen.Foreground = Brushes.White;
+        vl.Children.Add(pen);
+        vl.Children.Add(new TextBlock { Text = L.T("Changer"), Foreground = Brushes.White, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        veil.Child = vl;
+        var thumb = new Grid { Cursor = Cursors.Hand, ToolTip = L.T("Changer le fond…") };
+        thumb.Children.Add(img); thumb.Children.Add(veil);
+        thumb.MouseEnter += (_, _) => Motion.Run(veil, UIElement.OpacityProperty, veil.Opacity, 1, 140);
+        thumb.MouseLeave += (_, _) => Motion.Run(veil, UIElement.OpacityProperty, veil.Opacity, 0, 140);
+        thumb.MouseLeftButtonUp += (_, _) =>
         {
             var d = new Microsoft.Win32.OpenFileDialog { Title = L.T("Changer le fond…"), Filter = L.T("Images") + "|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
             if (Directory.Exists(cfg.Folder)) d.InitialDirectory = cfg.Folder;
             if (d.ShowDialog(this) == true) _ = SetWallpaper(new WallSwitch.Item { Local = d.FileName });
         };
+        AutomationProperties.SetName(thumb, L.T("Changer le fond…"));
         var rnd = Btn("Au hasard");
         rnd.Click += async (_, _) =>
         {
@@ -640,13 +650,12 @@ class MainWindow : Window
             if (l.Count == 0) { msg.Text = "⚠ Aucune image dans le dossier de fonds d'écran."; return; }
             await SetWallpaper(l[Random.Shared.Next(l.Count)]);
         };
-        rnd.Margin = new Thickness(8, 0, 0, 0);
-        var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        acts.Children.Add(pick); acts.Children.Add(rnd);
+        rnd.Margin = new Thickness(12, 0, 0, 0); rnd.VerticalAlignment = VerticalAlignment.Center;
+        var acts = rnd;
         var g = new Grid { Margin = new Thickness(0, 0, 0, 20) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(info, 1); Grid.SetColumn(acts, 2);
-        g.Children.Add(img); g.Children.Add(info); g.Children.Add(acts);
+        g.Children.Add(thumb); g.Children.Add(info); g.Children.Add(acts);
         return g;
     }
 
