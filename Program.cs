@@ -6,12 +6,14 @@ using Forms = System.Windows.Forms;
 
 namespace WallSwitch;
 
+/// <summary>Raccourcis clavier globaux. Identifiants : 1 galerie, 2 fond suivant, 3 fond précédent.</summary>
 sealed class HotkeyHost : IDisposable
 {
+    public const int Gallery = 1, Next = 2, Prev = 3;
     readonly HwndSource src = new(0, 0, 0, 0, 0, "WallSwitchHK", IntPtr.Zero);
-    string current = "";
+    readonly Dictionary<int, string> current = new();
     bool suspended;
-    public event Action? Pressed;
+    public event Action<int>? Pressed;
     public HotkeyHost() { src.AddHook(Hook); }
 
     [DllImport("user32")] static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
@@ -19,7 +21,7 @@ sealed class HotkeyHost : IDisposable
 
     IntPtr Hook(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
     {
-        if (m == 0x0312 && w.ToInt32() == 1) { Pressed?.Invoke(); handled = true; }
+        if (m == 0x0312 && current.ContainsKey(w.ToInt32())) { Pressed?.Invoke(w.ToInt32()); handled = true; }
         return IntPtr.Zero;
     }
 
@@ -42,23 +44,28 @@ sealed class HotkeyHost : IDisposable
         return vk != 0;
     }
 
-    bool Apply(string s) => Parse(s, out var m, out var v) && RegisterHotKey(src.Handle, 1, m, v);
+    bool Apply(int id, string s) => Parse(s, out var m, out var v) && RegisterHotKey(src.Handle, id, m, v);
 
-    /// <summary>Enregistre un nouveau raccourci. En cas d'échec, l'ancien reste actif.</summary>
-    public bool Register(string s)
+    /// <summary>Enregistre un raccourci (vide = désactivé). En cas d'échec, l'ancien reste actif.</summary>
+    public bool Register(int id, string s)
     {
-        UnregisterHotKey(src.Handle, 1);
-        if (Apply(s)) { current = s; suspended = false; return true; }
-        if (!suspended && current != "") Apply(current);
+        UnregisterHotKey(src.Handle, id);
+        if (s == "") { current.Remove(id); return true; }
+        if (suspended ? Parse(s, out _, out _) && Apply(id, s) && UnregisterHotKey(src.Handle, id) : Apply(id, s)) { current[id] = s; return true; }
+        if (!suspended && current.TryGetValue(id, out var old)) Apply(id, old);
         return false;
     }
 
-    // Pendant la saisie d'un nouveau raccourci, on libère l'ancien : sinon Windows le "mange"
+    // Pendant la saisie d'un nouveau raccourci, on libère tous les raccourcis : sinon Windows les "mange"
     // et le champ de saisie ne reçoit jamais la combinaison.
-    public void Suspend() { suspended = true; UnregisterHotKey(src.Handle, 1); }
-    public void Resume() { suspended = false; UnregisterHotKey(src.Handle, 1); if (current != "") Apply(current); }
+    public void Suspend() { suspended = true; foreach (var id in current.Keys) UnregisterHotKey(src.Handle, id); }
+    public void Resume()
+    {
+        suspended = false;
+        foreach (var (id, s) in current) { UnregisterHotKey(src.Handle, id); Apply(id, s); }
+    }
 
-    public void Dispose() { UnregisterHotKey(src.Handle, 1); src.Dispose(); }
+    public void Dispose() { foreach (var id in current.Keys) UnregisterHotKey(src.Handle, id); src.Dispose(); }
 }
 
 static class Program
@@ -82,6 +89,39 @@ static class Program
         SetProcessWorkingSetSize(System.Diagnostics.Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1));
     }
 
+    /// <summary>Icône de la zone de notification, dessinée au démarrage (paysage stylisé sur un carré arrondi aux couleurs d'accent).</summary>
+    static System.Drawing.Icon MakeIcon()
+    {
+        try
+        {
+            using var bmp = new System.Drawing.Bitmap(32, 32);
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using var path = new System.Drawing.Drawing2D.GraphicsPath();
+                int r = 8;
+                path.AddArc(1, 1, r * 2, r * 2, 180, 90); path.AddArc(31 - r * 2, 1, r * 2, r * 2, 270, 90);
+                path.AddArc(31 - r * 2, 31 - r * 2, r * 2, r * 2, 0, 90); path.AddArc(1, 31 - r * 2, r * 2, r * 2, 90, 90);
+                path.CloseFigure();
+                using var bg = new System.Drawing.Drawing2D.LinearGradientBrush(new System.Drawing.Point(0, 0), new System.Drawing.Point(0, 32),
+                    System.Drawing.Color.FromArgb(255, 70, 130, 235), System.Drawing.Color.FromArgb(255, 150, 80, 220));
+                g.FillPath(bg, path);
+                g.SetClip(path);
+                using var hill = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(235, 255, 255, 255));
+                g.FillPolygon(hill, new[] { new System.Drawing.Point(0, 30), new System.Drawing.Point(11, 14), new System.Drawing.Point(18, 22), new System.Drawing.Point(23, 17), new System.Drawing.Point(32, 28), new System.Drawing.Point(32, 32), new System.Drawing.Point(0, 32) });
+                using var sun = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(255, 255, 214, 90));
+                g.FillEllipse(sun, 20, 5, 7, 7);
+            }
+            var h = bmp.GetHicon();
+            var ico = (System.Drawing.Icon)System.Drawing.Icon.FromHandle(h).Clone();
+            DestroyIcon(h);
+            return ico;
+        }
+        catch { return System.Drawing.SystemIcons.Application; }
+    }
+
+    [DllImport("user32")] static extern bool DestroyIcon(IntPtr h);
+
     [STAThread]
     static void Main()
     {
@@ -97,23 +137,26 @@ static class Program
         Log.Write("Démarrage de WallSwitch");
         Core.EnsureFolder(cfg);       // dossier de fonds par défaut : C:\Users\<nom>\wallpapers
         var hk = new HotkeyHost();
-        var tray = new Forms.NotifyIcon { Icon = System.Drawing.SystemIcons.Application, Visible = true, Text = "WallSwitch" };
+        var tray = new Forms.NotifyIcon { Icon = MakeIcon(), Visible = true, Text = "WallSwitch" };
+        var rot = new Rotation(cfg);
         Overlay? ov = null;
         MainWindow? main = null;
 
-        bool Bind(bool quiet = false)
+        void Bind()
         {
-            bool ok = hk.Register(cfg.Hotkey);
-            Log.Write("Raccourci " + cfg.Hotkey + (ok ? " enregistré" : " REFUSÉ (déjà utilisé ?)"));
-            if (!ok && !quiet)
-                tray.ShowBalloonTip(3000, "WallSwitch", "Raccourci invalide ou déjà utilisé : " + cfg.Hotkey, Forms.ToolTipIcon.Warning);
-            return ok;
+            foreach (var (id, combo) in new[] { (HotkeyHost.Gallery, cfg.Hotkey), (HotkeyHost.Next, cfg.HotkeyNext), (HotkeyHost.Prev, cfg.HotkeyPrev) })
+            {
+                bool ok = hk.Register(id, combo);
+                Log.Write("Raccourci " + combo + (ok ? " enregistré" : " REFUSÉ (déjà utilisé ?)"));
+                if (!ok && id == HotkeyHost.Gallery)
+                    tray.ShowBalloonTip(3000, "WallSwitch", "Raccourci invalide ou déjà utilisé : " + combo, Forms.ToolTipIcon.Warning);
+            }
         }
 
         void ShowMain(string page = "Général")
         {
             if (main != null) { main.Activate(); return; }
-            var w = new MainWindow(cfg, hk, page);
+            var w = new MainWindow(cfg, hk, rot, page);
             main = w;
             w.Closed += (_, _) => { main = null; Trim(); };
             w.Show(); w.Activate();
@@ -137,8 +180,21 @@ static class Program
             finally { opening = false; }
         }
 
-        hk.Pressed += Toggle;
+        hk.Pressed += id =>
+        {
+            if (id == HotkeyHost.Gallery) Toggle();
+            else if (ov == null) _ = id == HotkeyHost.Next ? rot.Next() : rot.Previous();     // galerie ouverte : elle a ses propres touches
+        };
         Bind();
+        rot.Notify += msg => tray.ShowBalloonTip(3000, "WallSwitch", msg, Forms.ToolTipIcon.Info);
+        rot.Applied += path => { if (cfg.Accent && path != null) _ = Task.Run(() => Core.Accent(path)); };
+        // Cache : réduit en arrière-plan au démarrage (favoris et derniers fonds gardés)
+        var keep = Library.Protected();
+        _ = Task.Run(() =>
+        {
+            try { var (n, b) = Walls.TrimCache(Math.Max(50, cfg.CacheMB) * 1048576L, keep); if (n > 0) Log.Write($"Cache réduit : {n} fichier(s), {Walls.Mo(b)}"); }
+            catch (Exception ex) { Log.Ex("Nettoyage du cache", ex); }
+        });
         Live.Failed += msg => { Log.Write(msg); tray.ShowBalloonTip(4000, "WallSwitch", msg, Forms.ToolTipIcon.Warning); };
         _ = app.Dispatcher.InvokeAsync(() => Live.RestoreAsync(cfg));       // relance le fond vidéo d'avant
         // Au repos (ni galerie ni paramètres ouverts), on rend régulièrement la mémoire inutilisée à Windows.
@@ -148,8 +204,31 @@ static class Program
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Ouvrir la galerie", null, (_, _) => Toggle());
+        menu.Items.Add("Fond suivant", null, (_, _) => _ = rot.Next());
+        menu.Items.Add("Fond précédent", null, (_, _) => _ = rot.Previous());
+        var fav = new Forms.ToolStripMenuItem("Ajouter le fond actuel aux favoris");
+        fav.Click += (_, _) =>
+        {
+            var cur = Library.Current;
+            if (cur == null) return;
+            if (Library.IsFavorite(cur.Key)) Library.RemoveFavorite(cur.Key);
+            else Library.AddFavorite(new Entry { Key = cur.Key, Image = cur.Image, Project = cur.Project, Preview = cur.Preview, Title = cur.Title, Type = cur.Type, Video = cur.Video, When = DateTime.Now });
+        };
+        menu.Items.Add(fav);
+        var rotItem = new Forms.ToolStripMenuItem("Rotation automatique");
+        rotItem.Click += (_, _) => { cfg.RotateOn = !cfg.RotateOn; rot.Restart(); try { cfg.Save(); } catch { } };
+        menu.Items.Add(rotItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Paramètres", null, (_, _) => ShowMain());
         menu.Items.Add("Quitter", null, (_, _) => { Live.Stop(); tray.Visible = false; hk.Dispose(); app.Shutdown(); });
+        menu.Opening += (_, _) =>
+        {
+            var cur = Library.Current;
+            fav.Enabled = cur != null;
+            fav.Text = cur != null && Library.IsFavorite(cur.Key) ? "Retirer le fond actuel des favoris" : "Ajouter le fond actuel aux favoris";
+            rotItem.Checked = cfg.RotateOn;
+            rotItem.Text = cfg.RotateOn ? $"Rotation automatique (toutes les {cfg.RotateMinutes} min)" : "Rotation automatique";
+        };
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (_, _) => ShowMain();
 

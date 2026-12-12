@@ -9,7 +9,8 @@ class PackWindow : Window
     readonly Config cfg;
     readonly CheckBox[] boxes;
     readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0), MinHeight = 20 };
-    readonly ProgressBar bar = new() { IsIndeterminate = true, Height = 4, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
+    readonly ProgressBar bar = new() { Minimum = 0, Maximum = 100, Height = 6, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
+    readonly TextBlock detail = new() { Opacity = .75, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
     readonly Button go = new() { Content = "Télécharger", Padding = new Thickness(20, 6, 20, 6), Margin = new Thickness(0, 0, 8, 0) };
     readonly Button later = new() { Content = "Plus tard", Padding = new Thickness(20, 6, 20, 6) };
     CancellationTokenSource? cts;
@@ -38,7 +39,7 @@ class PackWindow : Window
         }).ToArray();
         sp.Children.Add(new TextBlock { Text = "Destination : " + cfg.Folder, Opacity = .6, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap });
         sp.Children.Add(new TextBlock { Text = "La taille n'est pas connue à l'avance et peut atteindre plusieurs centaines de Mo. Les images appartiennent à leurs auteurs : vérifie les conditions de chaque dépôt.", Opacity = .6, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
-        sp.Children.Add(info); sp.Children.Add(bar);
+        sp.Children.Add(info); sp.Children.Add(bar); sp.Children.Add(detail);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
         row.Children.Add(go); row.Children.Add(later);
         sp.Children.Add(row);
@@ -56,18 +57,57 @@ class PackWindow : Window
         var chosen = Core.Packs.Where((_, i) => boxes[i].IsChecked == true).ToList();
         if (chosen.Count == 0) { Close(); return; }
         working = true; go.IsEnabled = false; foreach (var b in boxes) b.IsEnabled = false;
-        bar.Visibility = Visibility.Visible;
+        bar.Visibility = Visibility.Visible; detail.Visibility = Visibility.Visible;
         later.Content = "Annuler";
         cts = new CancellationTokenSource();
         int total = 0; var errors = new List<string>();
-        foreach (var repo in chosen)
+        for (int i = 0; i < chosen.Count; i++)
         {
-            try { total += await Core.DownloadPack(repo, cfg.Folder, s => Dispatcher.Invoke(() => info.Text = s), cts.Token); }
+            var repo = chosen[i];
+            string step = chosen.Count > 1 ? $"Collection {i + 1} / {chosen.Count} · " : "";
+            var progress = new Progress<Core.PackProgress>(pp => Show(step, pp));      // reçu sur le thread de l'interface
+            try { total += await Core.DownloadPack(repo, cfg.Folder, ((IProgress<Core.PackProgress>)progress).Report, cts.Token); }
             catch (OperationCanceledException) { info.Text = "Annulé."; break; }
             catch (Exception ex) { Log.Ex("Collection " + repo, ex); errors.Add(repo + " : " + ex.Message); }
         }
-        bar.Visibility = Visibility.Collapsed;
+        bar.Visibility = Visibility.Collapsed; detail.Visibility = Visibility.Collapsed;
         info.Text = errors.Count > 0 ? "Terminé avec des erreurs :\n" + string.Join("\n", errors) : cts.IsCancellationRequested ? "Annulé." : total + " image(s) ajoutée(s). Ouvre la galerie pour les voir.";
         working = false; later.Content = "Fermer";
+    }
+
+    static string Size(double b) => b >= 1 << 30 ? (b / (1 << 30)).ToString("0.00") + " Go" : (b / 1048576).ToString("0.0") + " Mo";
+
+    /// <summary>Barre de progression + vitesse + temps restant. Si la taille est inconnue, la barre défile en continu.</summary>
+    void Show(string step, Core.PackProgress p)
+    {
+        if (!working) return;
+        if (p.Extracting)
+        {
+            info.Text = step + p.Name + " : extraction des images…";
+            bar.IsIndeterminate = p.Total <= 0;
+            bar.Value = p.Total > 0 ? 100.0 * p.Done / p.Total : 0;
+            detail.Text = p.Total > 0 ? $"{p.Done} / {p.Total} images" : "";
+            return;
+        }
+        info.Text = step + p.Name + " : téléchargement…";
+        if (p.Total > 0)
+        {
+            bar.IsIndeterminate = false;
+            bar.Value = Math.Min(99.5, 100.0 * p.Done / p.Total);
+        }
+        else bar.IsIndeterminate = true;
+        var parts = new List<string> { Size(p.Done) + (p.Total > 0 ? " / " + (p.Estimated ? "≈ " : "") + Size(p.Total) : "") };
+        if (p.Total > 0) parts.Add((100.0 * p.Done / p.Total).ToString("0") + " %");
+        if (p.BytesPerSec > 0)
+        {
+            parts.Add(Size(p.BytesPerSec) + "/s");
+            if (p.Total > p.Done)
+            {
+                var left = TimeSpan.FromSeconds((p.Total - p.Done) / p.BytesPerSec);
+                parts.Add("reste " + (left.TotalHours >= 1 ? $"{(int)left.TotalHours} h {left.Minutes:00}" : left.TotalMinutes >= 1 ? $"{(int)left.TotalMinutes} min {left.Seconds:00} s" : $"{left.Seconds} s"));
+            }
+        }
+        else if (p.Done == 0) parts[0] = "Connexion à GitHub…";
+        detail.Text = string.Join("  ·  ", parts);
     }
 }

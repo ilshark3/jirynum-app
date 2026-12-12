@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -16,6 +17,8 @@ namespace WallSwitch;
 public class Config
 {
     public string Hotkey { get; set; } = "Ctrl+Alt+W";
+    public string HotkeyNext { get; set; } = "Ctrl+Alt+N";     // fond suivant (sans ouvrir la galerie)
+    public string HotkeyPrev { get; set; } = "Ctrl+Alt+B";     // fond précédent (historique)
     public string Folder { get; set; } = "";          // vide = pas encore de dossier
     public int Style { get; set; }
     public bool Accent { get; set; } = true;
@@ -26,20 +29,113 @@ public class Config
     public int Blur { get; set; } = 1;                // flou de l'arrière-plan : 0 aucun, 1 léger, 2 moyen, 3 fort
     public bool FirstRunDone { get; set; }
     public bool PacksAsked { get; set; }               // la proposition de collections GitHub a déjà été faite
-    public Dictionary<string, string> Keys { get; set; } = new();   // clés API par source
+    public int Fit { get; set; }                       // ajustement de l'image : index dans Walls.FitNames (0 = remplir)
 
-    public string GetKey(string source) => Keys.TryGetValue(source, out var k) ? k : "";
+    // Rotation automatique
+    public bool RotateOn { get; set; }
+    public int RotateMinutes { get; set; } = 30;
+    public int RotateSource { get; set; }              // 0 dossier de fonds, 1 favoris
+    public bool RotateShuffle { get; set; } = true;
+    public bool RotatePerMonitor { get; set; }         // une image différente sur chaque écran
+    // Jour / nuit : remplace la source de la rotation par un dossier selon l'heure (et change le fond au passage jour <-> nuit)
+    public bool DayNightOn { get; set; }
+    public string DayFolder { get; set; } = "";
+    public string NightFolder { get; set; } = "";
+    public string DayStart { get; set; } = "07:00";
+    public string NightStart { get; set; } = "20:00";
+
+    // Filtres des sources en ligne
+    public int MinRes { get; set; }                    // index dans Core.Resolutions (0 = aucune)
+    public int Orientation { get; set; }               // 0 paysage, 1 portrait, 2 toutes
+
+    public int CacheMB { get; set; } = 500;            // taille max du cache (miniatures + téléchargements)
+
+    // Clés API : chiffrées pour l'utilisateur Windows (DPAPI) dans config.json. « Keys » n'est lu que pour migrer les anciens fichiers.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? Keys { get; set; }
+    public string SecretKeys { get; set; } = "";
+    Dictionary<string, string> keys = new();
+
+    public string GetKey(string source) => keys.TryGetValue(source, out var k) ? k : "";
+    public void SetKey(string source, string value) { if (value == "") keys.Remove(source); else keys[source] = value; }
 
     static string FilePath => System.IO.Path.Combine(Core.AppDir, "config.json");
+    static readonly object SaveGate = new();
     public static Config Load()
     {
-        try { return JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath)) ?? new(); }
-        catch { return new(); }
+        Config c;
+        try { c = JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath)) ?? new(); }
+        catch (FileNotFoundException) { c = new(); }
+        catch (DirectoryNotFoundException) { c = new(); }
+        catch (Exception ex)
+        {
+            // Fichier abîmé : on le garde de côté au lieu de l'écraser (les réglages et clés ne sont pas perdus en silence)
+            Log.Ex("Lecture de config.json (copie gardée dans config.bad.json)", ex);
+            try { File.Copy(FilePath, FilePath.Replace("config.json", "config.bad.json"), true); } catch { }
+            c = new();
+        }
+        c.keys = Secret.Unprotect(c.SecretKeys);
+        if (c.Keys != null) foreach (var (k, v) in c.Keys) if (v != "") c.keys[k] = v;      // ancien format en clair
+        if (c.Keys != null) { c.Keys = null; try { c.Save(); } catch { } }
+        return c;
     }
+    /// <summary>Écriture atomique (fichier temporaire puis remplacement) : une coupure pendant l'écriture ne vide plus la configuration.</summary>
     public void Save()
     {
-        Directory.CreateDirectory(Core.AppDir);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        lock (SaveGate)
+        {
+            Directory.CreateDirectory(Core.AppDir);
+            SecretKeys = Secret.Protect(keys);
+            Keys = SecretKeys == "" && keys.Count > 0 ? new(keys) : null;      // chiffrement indisponible : on garde les clés plutôt que de les perdre
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, FilePath, true);
+        }
+    }
+}
+
+/// <summary>Chiffrement DPAPI (lié au compte Windows) pour les clés API, sans dépendance externe.</summary>
+static class Secret
+{
+    [StructLayout(LayoutKind.Sequential)] struct Blob { public int Size; public IntPtr Data; }
+    [DllImport("crypt32", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CryptProtectData(ref Blob input, string? desc, IntPtr entropy, IntPtr reserved, IntPtr prompt, int flags, out Blob output);
+    [DllImport("crypt32", SetLastError = true)]
+    static extern bool CryptUnprotectData(ref Blob input, IntPtr desc, IntPtr entropy, IntPtr reserved, IntPtr prompt, int flags, out Blob output);
+    [DllImport("kernel32")] static extern IntPtr LocalFree(IntPtr p);
+
+    static byte[]? Run(byte[] data, bool protect)
+    {
+        var h = GCHandle.Alloc(data, GCHandleType.Pinned);
+        try
+        {
+            var inp = new Blob { Size = data.Length, Data = h.AddrOfPinnedObject() };
+            bool ok = protect ? CryptProtectData(ref inp, "WallSwitch", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1, out var o)
+                              : CryptUnprotectData(ref inp, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1, out o);   // 1 = pas d'interface
+            if (!ok) return null;
+            var res = new byte[o.Size];
+            Marshal.Copy(o.Data, res, 0, o.Size);
+            LocalFree(o.Data);
+            return res;
+        }
+        finally { h.Free(); }
+    }
+
+    public static string Protect(Dictionary<string, string> d)
+    {
+        if (d.Count == 0) return "";
+        var enc = Run(JsonSerializer.SerializeToUtf8Bytes(d), true);
+        return enc == null ? "" : Convert.ToBase64String(enc);
+    }
+
+    public static Dictionary<string, string> Unprotect(string s)
+    {
+        try
+        {
+            if (s == "") return new();
+            var raw = Run(Convert.FromBase64String(s), false);
+            return raw == null ? new() : JsonSerializer.Deserialize<Dictionary<string, string>>(raw) ?? new();
+        }
+        catch { return new(); }
     }
 }
 
@@ -49,6 +145,11 @@ public class Item
     public string? Project, Preview, Title, Type, Video;   // Wallpaper Engine : project.json, image d'aperçu, titre, type (video / scene / web / application)
     public string Id = "";
     public int Nav;   // 0 = fond d'écran, -1 = carte « page précédente », 1 = carte « page suivante »
+    public int W, H;  // dimensions annoncées par la source en ligne (0 = inconnues)
+    public string? DownloadPing;   // Unsplash : adresse à signaler lors d'un téléchargement (exigé par leur API)
+    public string? OrigKey;        // fond venant des favoris / de l'historique : identité d'origine (ex. « wh-xxxx » pour une image Wallhaven)
+    /// <summary>Identité stable du fond (favoris, historique) : projet Wallpaper Engine, fichier local ou identifiant en ligne.</summary>
+    public string Key => OrigKey ?? Project ?? Local ?? Id;
 }
 
 public static class Core
@@ -77,33 +178,53 @@ public static class Core
     }
 
     [DllImport("user32", CharSet = CharSet.Unicode)]
-    static extern bool SystemParametersInfo(int a, int b, string c, int d);
-    [DllImport("user32", CharSet = CharSet.Unicode)]
     static extern IntPtr SendMessageTimeout(IntPtr h, uint m, UIntPtr w, string l, uint f, uint t, out UIntPtr r);
 
     // ---------- Dossier local ----------
-    public static List<Item> ListImages(string folder) =>
-        Directory.Exists(folder)
-            ? Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
-                .Where(p => Ext.Contains(System.IO.Path.GetExtension(p).ToLowerInvariant()))
-                .OrderBy(p => p).Select(p => new Item { Local = p }).ToList()
-            : new();
+    public static bool IsImage(string p) => Ext.Contains(System.IO.Path.GetExtension(p).ToLowerInvariant());
 
-    /// <summary>Code : 0 ok, 1 aucun dossier configuré, 2 dossier introuvable, 3 dossier vide.</summary>
+    static IEnumerable<string> ImageFiles(string folder) =>
+        Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Where(IsImage);
+
+    public static List<string> ImagePaths(string folder)
+    {
+        try { return Directory.Exists(folder) ? ImageFiles(folder).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList() : new(); }
+        catch (Exception ex) { Log.Ex("Lecture du dossier " + folder, ex); return new(); }
+    }
+
+    public static List<Item> ListImages(string folder) => ImagePaths(folder).Select(p => new Item { Local = p }).ToList();
+
+    /// <summary>Code : 0 ok, 1 aucun dossier configuré, 2 dossier introuvable, 3 dossier vide. Un seul parcours du dossier.</summary>
     public static (int Code, int Count) FolderState(string f)
     {
         if (string.IsNullOrWhiteSpace(f)) return (1, 0);
         if (!Directory.Exists(f)) return (2, 0);
-        int n = ListImages(f).Count;
+        int n;
+        try { n = ImageFiles(f).Count(); } catch { n = 0; }
         return (n == 0 ? 3 : 0, n);
     }
 
     // ---------- Collections de fonds d'écran (dépôts GitHub) ----------
     public static readonly string[] Packs = { "dharmx/walls", "vyrx-dev/Wallpapers" };
 
+    /// <summary>État d'un téléchargement de collection, pour la barre de progression.</summary>
+    public record PackProgress(string Name, bool Extracting, long Done, long Total, bool Estimated, double BytesPerSec);
+
+    /// <summary>Taille approximative du dépôt (API GitHub, en octets) : codeload n'annonce souvent pas la taille de l'archive.</summary>
+    static async Task<long> RepoSize(string repo, CancellationToken ct)
+    {
+        try
+        {
+            using var d = await Json($"https://api.github.com/repos/{repo}", ct);
+            return d.RootElement.TryGetProperty("size", out var sz) ? sz.GetInt64() * 1024 : -1;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch { return -1; }
+    }
+
     /// <summary>Télécharge l'archive du dépôt (branche par défaut) en flux, puis n'extrait QUE les images dans destRoot\nom-du-dépôt.
-    /// Relançable : les fichiers déjà présents et de même taille sont conservés. Retourne le nombre d'images.</summary>
-    public static async Task<int> DownloadPack(string repo, string destRoot, Action<string> report, CancellationToken ct)
+    /// Relançable : les fichiers déjà présents et identiques sont conservés. Retourne le nombre d'images.</summary>
+    public static async Task<int> DownloadPack(string repo, string destRoot, Action<PackProgress> report, CancellationToken ct)
     {
         var name = repo.Split('/')[1];
         var dest = System.IO.Path.Combine(destRoot, name);
@@ -112,46 +233,61 @@ public static class Core
         var tmp = System.IO.Path.Combine(AppDir, name + ".zip.part");
         try
         {
+            report(new(name, false, 0, -1, false, 0));
+            var estimate = RepoSize(repo, ct);
             using (var res = await Big.GetAsync($"https://codeload.github.com/{repo}/zip/HEAD", HttpCompletionOption.ResponseHeadersRead, ct))
             {
                 res.EnsureSuccessStatusCode();
                 long total = res.Content.Headers.ContentLength ?? -1;
+                bool estimated = false;
+                if (total <= 0) { total = await estimate; estimated = total > 0; }
                 await using var src = await res.Content.ReadAsStreamAsync(ct);
                 await using var fs = File.Create(tmp);
                 var buf = new byte[81920];
                 long done = 0, last = 0; int n;
                 var sw = Stopwatch.StartNew();
+                var samples = new Queue<(long T, long B)>();     // vitesse sur les ~3 dernières secondes
+                samples.Enqueue((0, 0));
                 while ((n = await src.ReadAsync(buf, ct)) > 0)
                 {
                     await fs.WriteAsync(buf.AsMemory(0, n), ct);
                     done += n;
-                    if (sw.ElapsedMilliseconds - last > 400)
+                    long now = sw.ElapsedMilliseconds;
+                    if (now - last > 250)
                     {
-                        last = sw.ElapsedMilliseconds;
-                        report($"{name} : téléchargement {done / 1048576} Mo" + (total > 0 ? $" / {total / 1048576} Mo" : ""));
+                        last = now;
+                        samples.Enqueue((now, done));
+                        while (samples.Count > 2 && now - samples.Peek().T > 3000) samples.Dequeue();
+                        var (t0, b0) = samples.Peek();
+                        double speed = now > t0 ? (done - b0) * 1000.0 / (now - t0) : 0;
+                        if (estimated && done > total) total = (long)(done * 1.05);      // estimation dépassée : on la repousse
+                        report(new(name, false, done, total, estimated, speed));
                     }
                 }
             }
-            report(name + " : extraction des images…");
             return await Task.Run(() =>
             {
                 using var zip = ZipFile.OpenRead(tmp);
+                var entries = zip.Entries.Where(e => e.Name != "" && IsImage(e.Name)).ToList();
                 int count = 0;
-                foreach (var e in zip.Entries)
+                var sw = Stopwatch.StartNew();
+                long last = -1000;
+                foreach (var e in entries)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (e.Name == "" || !Ext.Contains(System.IO.Path.GetExtension(e.Name).ToLowerInvariant())) continue;
+                    if (sw.ElapsedMilliseconds - last > 200) { last = sw.ElapsedMilliseconds; report(new(name, true, count, entries.Count, false, 0)); }
                     var file = string.Concat(e.Name.Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));   // jamais de chemin issu de l'archive
                     var target = System.IO.Path.Combine(dest, file);
-                    if (File.Exists(target))
+                    if (File.Exists(target) && new FileInfo(target).Length != e.Length)
                     {
-                        if (new FileInfo(target).Length == e.Length) { count++; continue; }     // déjà là
                         var parent = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(e.FullName.Replace('/', '\\')) ?? "");
                         target = System.IO.Path.Combine(dest, parent + "_" + file);              // même nom dans un autre dossier du dépôt
                     }
-                    e.ExtractToFile(target, true);
                     count++;
+                    if (File.Exists(target) && new FileInfo(target).Length == e.Length) continue;     // déjà là (relance)
+                    e.ExtractToFile(target, true);
                 }
+                report(new(name, true, count, entries.Count, false, 0));
                 return count;
             }, ct);
         }
@@ -179,9 +315,15 @@ public static class Core
         catch (Exception ex) { Log.Ex("Ouverture du dossier", ex); }
     }
 
+    public const string Fav = "Favoris", Recent = "Récents";
+    /// <summary>Sources sans pagination ni appel réseau (filtrage instantané).</summary>
+    public static bool IsOffline(string src) => src is "Local" or WE or Fav or Recent;
+
     public static List<string> ActiveSources(Config c)
     {
         var l = new List<string> { "Local" };
+        if (Library.Favorites.Count > 0) l.Add(Fav);
+        if (Library.History.Count > 0) l.Add(Recent);
         if (FindWE(c) != null) l.Add(WE);
         l.Add("Wallhaven");
         foreach (var s in new[] { "Pexels", "Unsplash" })
@@ -190,18 +332,18 @@ public static class Core
     }
 
     // ---------- Windows ----------
-    public static void SetWallpaper(string path) => SystemParametersInfo(20, 0, path, 3);
-
     static readonly object Gate = new();
 
-    /// <summary>Applique le fond d'écran. Un seul changement à la fois ; si le choix a été annulé entre-temps, rien n'est fait.</summary>
-    public static void Apply(string path, Config cfg, CancellationToken ct)
+    /// <summary>Applique le fond d'écran (monitor : identifiant d'écran, null = tous). Un seul changement à la fois ;
+    /// si le choix a été annulé entre-temps, rien n'est fait.</summary>
+    public static void Apply(string path, Config cfg, string? monitor, CancellationToken ct)
     {
+        var file = Walls.Compatible(path);      // webp & co : converti en jpg si Windows ne sait pas l'afficher
         lock (Gate)
         {
             ct.ThrowIfCancellationRequested();
             QuitWE(cfg);          // fond ne venant pas de Wallpaper Engine : on le ferme, sinon son fond animé resterait affiché par-dessus
-            SetWallpaper(path);
+            Walls.SetWallpaper(file, monitor, cfg.Fit);
         }
     }
 
@@ -306,8 +448,15 @@ public static class Core
         var file = it.Local ?? it.Preview;
         if (file == null)
         {
-            var data = Http.GetByteArrayAsync(it.ThumbUrl, ct).GetAwaiter().GetResult();
-            img = Decode(b => b.StreamSource = new MemoryStream(data));
+            // miniature en ligne : gardée sur le disque (moins de requêtes et de données en repassant sur une page)
+            var cache = System.IO.Path.Combine(ThumbDir, "u" + Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(it.ThumbUrl!))) + ".jpg");
+            if (File.Exists(cache)) img = Decode(b => b.UriSource = new Uri(cache));
+            else
+            {
+                var data = Http.GetByteArrayAsync(it.ThumbUrl, ct).GetAwaiter().GetResult();
+                img = Decode(b => b.StreamSource = new MemoryStream(data));
+                try { Directory.CreateDirectory(ThumbDir); File.WriteAllBytes(cache, data); } catch { }
+            }
         }
         else
         {
@@ -493,52 +642,90 @@ public static class Core
     }
 
     /// <summary>Une page de résultats + indique s'il existe une page suivante (selon les infos de chaque API).</summary>
-    public static async Task<(List<Item> Items, bool HasNext)> Online(string src, string q, int page, Config cfg, CancellationToken ct)
+    // Filtres : résolution minimale et orientation (réglages), couleur (bouton de la galerie)
+    public static readonly (string Name, int W, int H)[] Resolutions = { ("Aucune", 0, 0), ("1920 × 1080", 1920, 1080), ("2560 × 1440", 2560, 1440), ("3840 × 2160 (4K)", 3840, 2160) };
+    public static readonly string[] Orientations = { "Paysage", "Portrait", "Toutes" };
+    //                                    nom affiché,  Wallhaven (palette imposée), Pexels,     Unsplash
+    public static readonly (string Name, string Wh, string Px, string Us)[] Colors =
+    {
+        ("Toutes", "", "", ""),
+        ("Rouge", "cc0000", "red", "red"), ("Orange", "ff9900", "orange", "orange"), ("Jaune", "ffff00", "yellow", "yellow"),
+        ("Vert", "669900", "green", "green"), ("Turquoise", "66cccc", "turquoise", "teal"), ("Bleu", "0066cc", "blue", "blue"),
+        ("Violet", "663399", "violet", "purple"), ("Rose", "ea4c88", "pink", "magenta"), ("Noir", "000000", "black", "black"),
+        ("Blanc", "ffffff", "white", "white"),
+    };
+
+    public static async Task<(List<Item> Items, bool HasNext)> Online(string src, string q, int page, int color, Config cfg, CancellationToken ct)
     {
         var key = cfg.GetKey(src);
         var e = Uri.EscapeDataString(q);
+        var (_, minW, minH) = Resolutions[Math.Clamp(cfg.MinRes, 0, Resolutions.Length - 1)];
+        int orient = Math.Clamp(cfg.Orientation, 0, 2);
+        if (orient == 1) (minW, minH) = (minH, minW);              // portrait : la plus grande dimension en hauteur
+        var col = Colors[Math.Clamp(color, 0, Colors.Length - 1)];
+        bool Fits(Item i) => i.W == 0 || (i.W >= minW && i.H >= minH && (orient == 2 || (orient == 0) == (i.W >= i.H)));
+        bool filtered = color > 0 || minW > 0;
         switch (src)
         {
             case "Wallhaven":
             {
-                var url = $"https://wallhaven.cc/api/v1/search?q={e}&sorting={(q == "" ? "toplist" : "relevance")}&purity=100&page={page}"
-                          + (key == "" ? "" : $"&apikey={key}");
+                var url = $"https://wallhaven.cc/api/v1/search?q={e}&sorting={(q == "" && color == 0 ? "toplist" : "relevance")}&purity=100&page={page}"
+                          + (orient == 2 ? "" : orient == 0 ? "&ratios=landscape" : "&ratios=portrait")
+                          + (minW > 0 ? $"&atleast={minW}x{minH}" : "")
+                          + (col.Wh != "" ? "&colors=" + col.Wh : "")
+                          + (key == "" ? "" : $"&apikey={Uri.EscapeDataString(key)}");
                 using var d = await Json(url, ct);
                 var items = d.RootElement.GetProperty("data").EnumerateArray().Select(x => new Item
                 {
                     Id = "wh-" + x.GetProperty("id").GetString(),
                     FullUrl = x.GetProperty("path").GetString(),
-                    ThumbUrl = x.GetProperty("thumbs").GetProperty("large").GetString()
+                    ThumbUrl = x.GetProperty("thumbs").GetProperty("large").GetString(),
+                    W = x.TryGetProperty("dimension_x", out var dx) ? dx.GetInt32() : 0,
+                    H = x.TryGetProperty("dimension_y", out var dy) ? dy.GetInt32() : 0,
                 }).ToList();
                 int last = d.RootElement.TryGetProperty("meta", out var m) && m.TryGetProperty("last_page", out var lp) ? lp.GetInt32() : page;
                 return (items, page < last);
             }
             case "Pexels":
             {
-                var url = (q == "" ? $"https://api.pexels.com/v1/curated?per_page={PerPage}"
-                                   : $"https://api.pexels.com/v1/search?query={e}&per_page={PerPage}&orientation=landscape") + $"&page={page}";
+                // « curated » n'accepte aucun filtre : avec un filtre et sans mot-clé, on cherche « wallpaper »
+                var query = q != "" ? e : filtered || orient != 2 ? "wallpaper" : "";
+                var url = (query == "" ? $"https://api.pexels.com/v1/curated?per_page={PerPage}"
+                                       : $"https://api.pexels.com/v1/search?query={query}&per_page={PerPage}"
+                                         + (orient == 2 ? "" : orient == 0 ? "&orientation=landscape" : "&orientation=portrait")
+                                         + (col.Px != "" ? "&color=" + col.Px : "")) + $"&page={page}";
                 using var d = await Json(url, ct, key);
                 var items = d.RootElement.GetProperty("photos").EnumerateArray().Select(x => new Item
                 {
                     Id = "px-" + x.GetProperty("id").GetInt64(),
                     FullUrl = x.GetProperty("src").GetProperty("original").GetString(),
-                    ThumbUrl = x.GetProperty("src").GetProperty("large").GetString()
-                }).ToList();
+                    ThumbUrl = x.GetProperty("src").GetProperty("large").GetString(),
+                    W = x.TryGetProperty("width", out var w) ? w.GetInt32() : 0,
+                    H = x.TryGetProperty("height", out var h) ? h.GetInt32() : 0,
+                }).Where(Fits).ToList();
                 return (items, d.RootElement.TryGetProperty("next_page", out _));
             }
             case "Unsplash":
             {
-                var url = (q == "" ? $"https://api.unsplash.com/photos?per_page={PerPage}&client_id={key}"
-                                   : $"https://api.unsplash.com/search/photos?query={e}&per_page={PerPage}&orientation=landscape&client_id={key}") + $"&page={page}";
+                var query = q != "" ? e : filtered || orient != 2 ? "wallpaper" : "";
+                var k = Uri.EscapeDataString(key);
+                var url = (query == "" ? $"https://api.unsplash.com/photos?per_page={PerPage}&client_id={k}"
+                                       : $"https://api.unsplash.com/search/photos?query={query}&per_page={PerPage}&client_id={k}"
+                                         + (orient == 2 ? "" : orient == 0 ? "&orientation=landscape" : "&orientation=portrait")
+                                         + (col.Us != "" ? "&color=" + col.Us : "")) + $"&page={page}";
                 using var d = await Json(url, ct);
-                var arr = q == "" ? d.RootElement : d.RootElement.GetProperty("results");
+                var arr = query == "" ? d.RootElement : d.RootElement.GetProperty("results");
+                int raw = arr.GetArrayLength();
                 var items = arr.EnumerateArray().Select(x => new Item
                 {
                     Id = "us-" + x.GetProperty("id").GetString(),
                     FullUrl = x.GetProperty("urls").GetProperty("full").GetString(),
-                    ThumbUrl = x.GetProperty("urls").GetProperty("small").GetString()
-                }).ToList();
-                bool next = d.RootElement.TryGetProperty("total_pages", out var tp) ? page < tp.GetInt32() : items.Count == PerPage;
+                    ThumbUrl = x.GetProperty("urls").GetProperty("small").GetString(),
+                    W = x.TryGetProperty("width", out var w) ? w.GetInt32() : 0,
+                    H = x.TryGetProperty("height", out var h) ? h.GetInt32() : 0,
+                    DownloadPing = x.TryGetProperty("links", out var ln) && ln.TryGetProperty("download_location", out var dl) ? dl.GetString() + (dl.GetString()!.Contains('?') ? "&" : "?") + "client_id=" + k : null,
+                }).Where(Fits).ToList();
+                bool next = d.RootElement.TryGetProperty("total_pages", out var tp) ? page < tp.GetInt32() : raw == PerPage;
                 return (items, next);
             }
             default: return (new List<Item>(), false);
@@ -553,6 +740,7 @@ public static class Core
         var dest = System.IO.Path.Combine(DlDir, it.Id + ext);
         if (File.Exists(dest)) return dest;
         Directory.CreateDirectory(DlDir);
+        if (it.DownloadPing != null) _ = Http.GetAsync(it.DownloadPing).ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); });
         var tmp = dest + ".part";
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromMinutes(2));

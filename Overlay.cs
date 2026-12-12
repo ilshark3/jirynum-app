@@ -72,7 +72,10 @@ class Overlay : Window
     readonly ProgressBar loadingBar = new() { IsIndeterminate = true, Height = 3, Margin = new Thickness(4, 8, 4, 0), Foreground = Brushes.White, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
     readonly TextBlock emptyTitle = new() { Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock emptySub = new() { Foreground = Brushes.White, Opacity = .8, FontSize = 14, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, storeBtn = null!;
+    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, storeBtn = null!, colorBtn = null!, screenBtn = null!;
+    readonly List<(string Id, Walls.RECT Rect)> monitors = Walls.Monitors();
+    int screen = -1, color;          // écran ciblé (-1 = tous), filtre de couleur (sources en ligne)
+    Action? confirmAct;              // Suppr : confirmation en attente
     Border empty = null!, bar = null!;
     readonly Border bgA = new() { IsHitTestVisible = false }, bgB = new() { IsHitTestVisible = false, Opacity = 0 };   // fond flou + calque de fondu
     string? pendingAccent;
@@ -165,6 +168,10 @@ class Overlay : Window
         styleBtn = Btn("Style : " + Styles[cfg.Style].Name, CycleStyle);
         storeBtn = Btn("Boutique", OpenStore);
         storeBtn.Visibility = Visibility.Collapsed;      // visible seulement avec la source Wallpaper Engine
+        colorBtn = Btn("Couleur : " + Core.Colors[0].Name, CycleColor);
+        colorBtn.Visibility = Visibility.Collapsed;      // visible seulement avec les sources en ligne
+        screenBtn = Btn("Écran : tous", CycleScreen);
+        screenBtn.Visibility = monitors.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         search.KeyDown += (_, e) => { if (e.Key == Key.Enter) { searchTimer.Stop(); _ = Reload(); Keyboard.ClearFocus(); Focus(); } };   // Entrée : cherche puis rend les flèches à la galerie
         UpdateHint();
 
@@ -189,7 +196,7 @@ class Overlay : Window
         search.GotKeyboardFocus += (_, _) => pill.BorderBrush = new SolidColorBrush(T.Accent);   // le champ est actif
         search.LostKeyboardFocus += (_, _) => pill.BorderBrush = Brushes.Transparent;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(sourceBtn); row.Children.Add(pill); row.Children.Add(styleBtn); row.Children.Add(storeBtn);
+        row.Children.Add(sourceBtn); row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(styleBtn); row.Children.Add(screenBtn); row.Children.Add(storeBtn);
         row.Children.Add(Btn("⚙", openSettings)); row.Children.Add(status);
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
@@ -206,11 +213,11 @@ class Overlay : Window
 
     void ScheduleSearch()
     {
-        searchTimer.Interval = TimeSpan.FromMilliseconds((source is "Local" or Core.WE) ? 250 : 600);   // plus long en ligne : ménage les quotas des API
+        searchTimer.Interval = TimeSpan.FromMilliseconds(Core.IsOffline(source) ? 250 : 600);   // plus long en ligne : ménage les quotas des API
         searchTimer.Stop(); searchTimer.Start();
     }
 
-    void UpdateHint() => hint.Text = (source is "Local" or Core.WE) ? "Filtrer les fonds…" : "Rechercher sur " + source + "…";
+    void UpdateHint() => hint.Text = Core.IsOffline(source) ? "Filtrer les fonds…" : "Rechercher sur " + source + "…";
     void OpenStore() { try { Core.OpenStore(); Close(); } catch (Exception ex) { status.Text = "Erreur : " + ex.Message; } }   // la galerie se ferme pour laisser voir Steam
     void ClearSearch() { search.Clear(); searchTimer.Stop(); _ = Reload(); }
 
@@ -242,13 +249,22 @@ class Overlay : Window
 
     void OnKey(object s, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { Close(); e.Handled = true; return; }
+        if (e.Key == Key.Escape)
+        {
+            if (confirmAct != null || empty.Visibility == Visibility.Visible && cards.Count > 0) { confirmAct = null; ShowEmpty(null, null, null, null); }   // ferme d'abord la question
+            else Close();
+            e.Handled = true; return;
+        }
         if (e.Key == Key.Tab) { CycleStyle(); e.Handled = true; return; }
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { search.Focus(); e.Handled = true; return; }
-        if (e.Key == Key.R && Keyboard.Modifiers == ModifierKeys.Control) { RandomPick(); e.Handled = true; return; }
+        bool ctrl = Keyboard.Modifiers == ModifierKeys.Control;
+        if (e.Key == Key.F && ctrl) { search.Focus(); e.Handled = true; return; }
+        if (e.Key == Key.R && ctrl) { RandomPick(); e.Handled = true; return; }
+        if (e.Key == Key.D && ctrl) { ToggleFavorite(); e.Handled = true; return; }
+        if (e.Key == Key.E && ctrl) { RevealSelected(); e.Handled = true; return; }
         if (Keyboard.FocusedElement is TextBox) return;
         switch (e.Key)
         {
+            case Key.Delete: AskDelete(); break;
             case Key.Left: Go(Sel - 1); break;
             case Key.Right: Go(Sel + 1); break;
             case Key.PageUp: ChangePage(-1); break;
@@ -264,7 +280,7 @@ class Overlay : Window
     {
         var sp = new StackPanel();
         sp.Children.Add(caption);
-        sp.Children.Add(new TextBlock { Text = "← → ou molette : parcourir · Entrée : appliquer · Ctrl+R : aléatoire · Tab : style · Ctrl+F : chercher · Échap : fermer",
+        sp.Children.Add(new TextBlock { Text = "← → ou molette : parcourir · Entrée : appliquer · Ctrl+D : favori · Ctrl+R : aléatoire · Ctrl+E : dans l'Explorateur · Suppr : corbeille · Tab : style · Échap : fermer",
             Foreground = new SolidColorBrush(T.Text), Opacity = .55, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextAlignment = TextAlignment.Center });
         return new Border
         {
@@ -280,7 +296,8 @@ class Overlay : Window
         string name = it.Nav < 0 ? "Page précédente" : it.Nav > 0 ? "Page suivante"
             : it.Project != null ? TypeLabel(it.Type) + (it.Video == null ? " (WE)" : "") + " · " + it.Title
             : it.Local != null ? System.IO.Path.GetFileNameWithoutExtension(it.Local) : it.Id;
-        caption.Text = name + "   " + (Sel + 1) + " / " + cards.Count;
+        if (it.W > 0) name += "  ·  " + it.W + " × " + it.H;
+        caption.Text = (it.Nav == 0 && Library.IsFavorite(it.Key) ? "★ " : "") + name + "   " + (Sel + 1) + " / " + cards.Count;
     }
 
     // Ctrl+R : choisit et applique un fond au hasard dans la liste affichée
@@ -307,8 +324,93 @@ class Overlay : Window
         source = l[(l.IndexOf(source) + 1) % l.Count];
         sourceBtn.Content = "Source : " + source;
         storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;
+        colorBtn.Visibility = Core.IsOffline(source) ? Visibility.Collapsed : Visibility.Visible;
         UpdateHint();
         _ = Reload();
+    }
+
+    void CycleColor()
+    {
+        color = (color + 1) % Core.Colors.Length;
+        colorBtn.Content = "Couleur : " + Core.Colors[color].Name;
+        _ = Reload();
+    }
+
+    // Écran ciblé par « Entrée » (images seulement : Wallpaper Engine et les vidéos gèrent l'écran eux-mêmes)
+    void CycleScreen()
+    {
+        screen = screen + 1 >= monitors.Count ? -1 : screen + 1;
+        screenBtn.Content = screen < 0 ? "Écran : tous" : "Écran : " + (screen + 1);
+    }
+
+    Card? Current() => cards.Count == 0 ? null : cards[Math.Clamp(Sel, 0, cards.Count - 1)] is { It.Nav: 0 } c ? c : null;
+
+    // Ctrl+D : favori. Une image en ligne est d'abord téléchargée puis copiée dans <dossier>\Favoris, pour la garder même si le cache est vidé.
+    async void ToggleFavorite()
+    {
+        var c = Current();
+        if (c == null) return;
+        var it = c.It;
+        if (Library.IsFavorite(it.Key))
+        {
+            Library.RemoveFavorite(it.Key);
+            status.Text = "Retiré des favoris";
+            capSel = -1; Layout();
+            if (source == Core.Fav) _ = Reload(false);
+            return;
+        }
+        try
+        {
+            string? image = it.Local;
+            bool inCache = image != null && image.StartsWith(Core.AppDir, StringComparison.OrdinalIgnoreCase);     // image en ligne déjà téléchargée (source Récents)
+            if (it.Project == null && (image == null || inCache))
+            {
+                status.Text = "Téléchargement…";
+                var dl = image ?? await Core.Download(it, CancellationToken.None);
+                var dir = System.IO.Path.Combine(cfg.Folder, "Favoris");
+                System.IO.Directory.CreateDirectory(dir);
+                image = System.IO.Path.Combine(dir, System.IO.Path.GetFileName(dl));
+                if (!System.IO.File.Exists(image)) System.IO.File.Copy(dl, image);
+            }
+            Library.AddFavorite(Entry.From(it, image));
+            status.Text = "★ Ajouté aux favoris";
+            capSel = -1; Layout();
+        }
+        catch (Exception ex) { Log.Ex("Favori", ex); status.Text = "Erreur : " + ex.Message; }
+    }
+
+    // Ctrl+E : montre le fichier dans l'Explorateur (galerie fermée pour le laisser voir)
+    void RevealSelected()
+    {
+        var it = Current()?.It;
+        var f = it?.Local ?? it?.Project;
+        if (f == null) { status.Text = "Ce fond n'est pas encore sur le disque."; return; }
+        Walls.Reveal(f);
+        Close();
+    }
+
+    // Suppr : met l'image locale à la corbeille, après confirmation
+    void AskDelete()
+    {
+        var c = Current();
+        var f = c?.It.Local;
+        if (c == null || f == null || c.It.Project != null) { status.Text = "Seules les images locales peuvent être supprimées."; return; }
+        confirmAct = () =>
+        {
+            confirmAct = null;
+            ShowEmpty(null, null, null, null);
+            if (!Walls.Recycle(new[] { f })) { status.Text = "Suppression impossible (fichier utilisé ?)"; return; }
+            Library.Forget(f);
+            int i = cards.IndexOf(c);
+            cv.Children.Remove(c.Box); cv.Children.Remove(c.Refl);
+            cards.Remove(c);
+            wArr = Array.Empty<double>();
+            if (cards.Count == 0) { _ = Reload(); return; }
+            pos = target = Math.Clamp(i, 0, cards.Count - 1);
+            capSel = -1; Layout();
+            status.Text = "Mis à la corbeille";
+        };
+        ShowEmpty("Mettre cette image à la corbeille ?", System.IO.Path.GetFileName(f) + "\nTu pourras la récupérer depuis la corbeille de Windows. Échap pour annuler.", "Mettre à la corbeille", confirmAct);
     }
 
     // ---------- Pagination (sources en ligne) ----------
@@ -317,7 +419,7 @@ class Overlay : Window
 
     void ChangePage(int dir)
     {
-        if (loading || source == "Local") return;                 // pas d'appels multiples pendant un chargement
+        if (loading || Core.IsOffline(source)) return;            // pas d'appels multiples pendant un chargement
         int p = page + dir;
         if (p < 1 || (dir > 0 && !hasNext)) return;               // limites : première / dernière page
         page = p;
@@ -348,8 +450,14 @@ class Overlay : Window
         {
             if (source == "Local")
             {
-                var (code, _) = Core.FolderState(cfg.Folder);
-                if (code == 0) items = Core.ListImages(cfg.Folder);
+                var folder = cfg.Folder;
+                int code;
+                (code, items) = await Task.Run(() =>      // hors du thread de l'interface : un gros dossier ne fige plus la galerie
+                {
+                    var l = Core.ListImages(folder);
+                    int c = string.IsNullOrWhiteSpace(folder) ? 1 : !System.IO.Directory.Exists(folder) ? 2 : l.Count == 0 ? 3 : 0;
+                    return (c, l);
+                }, ct);
                 if (q != "")
                     items = items.Where(i => System.IO.Path.GetFileName(i.Local!).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (items.Count == 0)
@@ -368,6 +476,18 @@ class Overlay : Window
                     }
                 }
             }
+            else if (source is Core.Fav or Core.Recent)
+            {
+                var src = source == Core.Fav ? Library.Favorites.ToList() : Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key).ToList();
+                items = await Task.Run(() => src.Where(e => e.Exists).Select(e => e.ToItem())
+                    .Where(i => q == "" || (i.Title ?? System.IO.Path.GetFileName(i.Local ?? "")).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList(), ct);
+                if (items.Count == 0)
+                {
+                    title = q != "" ? "Aucun résultat pour « " + q + " »" : source == Core.Fav ? "Aucun favori" : "Aucun fond récent";
+                    sub = source == Core.Fav ? "Dans la galerie, Ctrl+D ajoute le fond sélectionné aux favoris." : "Les fonds appliqués apparaîtront ici.";
+                    if (q != "") { btn = "Effacer la recherche"; act = ClearSearch; }
+                }
+            }
             else if (source == Core.WE)
             {
                 items = await Task.Run(() => Core.ListWE(cfg, q), ct);      // tous les fonds installés : vidéo, scène, web, application
@@ -382,11 +502,11 @@ class Overlay : Window
             }
             else
             {
-                (items, next) = await Core.Online(source, q, page, cfg, ct);
+                (items, next) = await Core.Online(source, q, page, color, cfg, ct);
                 if (items.Count == 0)
                 {
                     title = q == "" ? "Rien à afficher" : "Aucun résultat pour « " + q + " »";
-                    sub = "Essaie un autre mot-clé.";
+                    sub = color > 0 || cfg.MinRes > 0 ? "Essaie un autre mot-clé, une autre couleur ou une résolution minimale plus basse (paramètres)." : "Essaie un autre mot-clé.";
                     if (q != "") { btn = "Effacer la recherche"; act = ClearSearch; }
                 }
             }
@@ -403,7 +523,7 @@ class Overlay : Window
 
         hasNext = next;
         cv.Children.Clear(); cards.Clear();
-        bool prev = source != "Local" && page > 1;
+        bool prev = !Core.IsOffline(source) && page > 1;
         if (prev) cards.Add(MakeCard(new Item { Nav = -1 }, ct));
         foreach (var it in items) cards.Add(MakeCard(it, ct));
         if (hasNext) cards.Add(MakeCard(new Item { Nav = 1 }, ct));
@@ -411,7 +531,7 @@ class Overlay : Window
         pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
         SetLoading(false);
         Layout();
-        status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : source == Core.WE ? items.Count + " fond(s)" : "Page " + page;
+        status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : Core.IsOffline(source) ? items.Count + " fond(s)" : "Page " + page;
         ShowEmpty(title, sub, btn, act);
     }
 
@@ -676,26 +796,14 @@ class Overlay : Window
         {
             bool we = it.Project != null;      // Wallpaper Engine : c'est lui qui affiche le fond (vidéo, scène, web…)
             status.Text = we || it.Local != null ? "Application…" : "Téléchargement…";
-            string? p = we ? it.Preview : it.Local ?? await Core.Download(it, ct);     // p : image servant à la couleur d'accent et au flou
+            string? image = we ? null : it.Local ?? await Core.Download(it, ct);
             status.Text = "Application…";
-            if (it.Video != null)      // vidéo : lue par WallSwitch lui-même, sans Wallpaper Engine
-            {
-                await Task.Run(() => Core.StopWE(cfg), ct);
-                ct.ThrowIfCancellationRequested();
-                status.Text = "Chargement de la vidéo…";
-                var (ok, err) = await Live.StartAsync(it.Video);      // attend que la vidéo s'ouvre vraiment
-                if (!ok) throw new Exception(err);
-                cfg.LiveVideo = it.Video;
-            }
-            else
-            {
-                Live.Stop(); cfg.LiveVideo = "";
-                await Task.Run(() => { if (we) Core.ApplyWE(cfg, it.Project!, ct); else Core.Apply(p!, cfg, ct); }, ct);
-            }
-            try { cfg.Save(); } catch { }
+            var e = Entry.From(it, image);
+            if (!we && screen >= 0 && screen < monitors.Count) e.Monitor = monitors[screen].Id;
+            var p = await Walls.ApplyAsync(e, cfg, ct, t => status.Text = t);     // p : image servant à la couleur d'accent et au flou
             if (v != applyVer) return;
             pendingAccent = p;
-            status.Text = "✓ Fond d'écran appliqué";
+            status.Text = "✓ Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
             if (cfg.Blur > 0 && p != null) _ = SwapBackdrop(p);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
