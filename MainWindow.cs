@@ -111,7 +111,8 @@ class MainWindow : Window
             if (i > 0) sp.Children.Add(Res(new Border { Height = 1 }, Border.BackgroundProperty, "DividerStrokeColorDefaultBrush"));
             sp.Children.Add(rows[i]);
         }
-        var card = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = sp };
+        var card = new Border { BorderThickness = new Thickness(1), Child = sp };
+        card.SetResourceReference(Border.CornerRadiusProperty, "WsCardRadius");      // suit le thème choisi
         card.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
         card.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
         var outer = new StackPanel { Margin = new Thickness(0, 0, 0, 22) };
@@ -126,7 +127,7 @@ class MainWindow : Window
     public MainWindow(Config c, HotkeyHost h, Rotation r, string page)
     {
         cfg = c; hotkeys = h; rot = r;
-        ThemeMode = c.Theme == 0 ? ThemeMode.System : Theme.Resolve(c).Dark ? ThemeMode.Dark : ThemeMode.Light;                      // thème Windows clair/sombre (Fluent)
+        ApplyTheme(c.Theme);
         UseAccent(Theme.AccentColor());
         Title = "WallSwitch"; Width = 1000; Height = 720; MinWidth = 760; MinHeight = 500;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -139,6 +140,7 @@ class MainWindow : Window
         blur.SelectedIndex = Math.Clamp(c.Blur, 0, 3);
         theme.ItemsSource = Theme.Names;
         theme.SelectedIndex = Math.Clamp(c.Theme, 0, Theme.Names.Length - 1);
+        theme.SelectionChanged += (_, _) => ApplyTheme(theme.SelectedIndex);      // aperçu immédiat dans cette fenêtre
         fit.ItemsSource = Walls.FitNames;
         fit.SelectedIndex = Math.Clamp(c.Fit, 0, Walls.Fits.Length - 1);
         rotOn.IsChecked = c.RotateOn; rotShuffle.IsChecked = c.RotateShuffle; rotPerScreen.IsChecked = c.RotatePerMonitor;
@@ -228,6 +230,27 @@ class MainWindow : Window
         Resources["AccentControlElevationBorderBrush"] = Brushes.Transparent;
     }
 
+    // Couleurs et arrondis du thème graphique (Theme.cs, comme la galerie) imposés aux éléments Fluent de la fenêtre.
+    // « Windows (auto) » garde le style Fluent d'origine.
+    static readonly string[] Palette = { "CardBackgroundFillColorDefaultBrush", "CardStrokeColorDefaultBrush", "DividerStrokeColorDefaultBrush", "ControlStrokeColorDefaultBrush",
+        "ControlFillColorDefaultBrush", "ControlFillColorSecondaryBrush", "ControlFillColorTertiaryBrush", "TextFillColorPrimaryBrush", "TextFillColorSecondaryBrush" };
+    void ApplyTheme(int i)
+    {
+        var t = Theme.Resolve(new Config { Theme = i });
+        ThemeMode = i == 0 ? ThemeMode.System : t.Dark ? ThemeMode.Dark : ThemeMode.Light;
+        Resources["WsCardRadius"] = new CornerRadius(i == 0 ? 8 : Math.Min(t.Radius, 12));
+        if (i == 0) { foreach (var k in Palette) Resources.Remove(k); ClearValue(BackgroundProperty); ClearValue(ForegroundProperty); return; }
+        static SolidColorBrush B(Color c) => new(c);
+        Background = B(Color.FromRgb(t.Panel.R, t.Panel.G, t.Panel.B));       // opaque : la fenêtre n'est pas transparente
+        Foreground = B(t.Text);
+        Resources["CardBackgroundFillColorDefaultBrush"] = Resources["ControlFillColorDefaultBrush"] = B(t.Field);
+        Resources["ControlFillColorSecondaryBrush"] = B(t.FieldHover);
+        Resources["ControlFillColorTertiaryBrush"] = B(t.FieldPress);
+        Resources["CardStrokeColorDefaultBrush"] = Resources["DividerStrokeColorDefaultBrush"] = Resources["ControlStrokeColorDefaultBrush"] = B(t.Border);
+        Resources["TextFillColorPrimaryBrush"] = B(t.Text);
+        Resources["TextFillColorSecondaryBrush"] = B(Color.FromArgb(170, t.Text.R, t.Text.G, t.Text.B));
+    }
+
     static string Every(int m) => m < 60 ? $"Toutes les {m} minutes" : m == 60 ? "Toutes les heures" : m < 1440 ? $"Toutes les {m / 60} heures" : "Une fois par jour";
 
     // ---------- Raccourcis ----------
@@ -281,7 +304,7 @@ class MainWindow : Window
             Note("Clique dans un champ, puis appuie sur la combinaison (avec Ctrl, Alt, Maj ou Win). Elle est appliquée tout de suite ; Échap annule, Suppr désactive (suivant / précédent).")));
 
         sp.Children.Add(Group("Apparence",
-            Row("Thème graphique", "Appliqué à la prochaine ouverture de la galerie et de cette fenêtre", theme),
+            Row("Thème graphique", "Change cette fenêtre tout de suite ; la galerie à sa prochaine ouverture", theme),
             Row("Style de galerie", "Dans la galerie, la touche Tab change aussi de style", style),
             Row("Flou de l'arrière-plan", "Derrière la galerie, à son ouverture", blur),
             Row("Adapter la couleur d'accent", "La couleur d'accent de Windows suit le fond d'écran choisi", accent)));
