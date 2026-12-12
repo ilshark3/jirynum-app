@@ -24,7 +24,7 @@ class Card
     public ImageBrush R = new() { Stretch = Stretch.UniformToFill };
     public CancellationToken Ct;   // annulé quand la liste est remplacée (page suivante, nouvelle recherche…)
     public int State;              // 0 vide, 1 chargement, 2 chargé, 3 erreur
-    public bool Near;
+    public bool Near, Hd;          // Hd : image pleine définition demandée (carte sélectionnée)
     public double Aspect = 16.0 / 9;      // largeur / hauteur de l'image : forme « entière » de la carte quand elle est sélectionnée
 }
 
@@ -83,12 +83,13 @@ class Overlay : Window
     int capSel = -1, capCount = -1;
     double[] wArr = Array.Empty<double>(), hArr = Array.Empty<double>(), xArr = Array.Empty<double>();
     readonly DispatcherTimer searchTimer = new();
+    readonly DispatcherTimer hdTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };     // on reste un instant sur une carte : version nette
     Action? emptyAct;
     CancellationTokenSource? listCts, applyCts;
     string source = "Local";
     int page = 1, reqVer, applyVer, bgVer;
     double pos, target;
-    bool ticking, closed, loading, applying, hasNext;
+    bool ticking, closed, loading, applying, hasNext, relayout;
     int Sel => (int)Math.Round(target);
 
     public Overlay(Config c, Action openSettings)
@@ -133,6 +134,7 @@ class Overlay : Window
         // Alt relâché seul = « menu système » Windows, qui avale la frappe suivante : on l'ignore.
         PreviewKeyUp += (_, e) => { if (e.Key == Key.System || e.Key is Key.LeftAlt or Key.RightAlt) e.Handled = true; };
         searchTimer.Tick += (_, _) => { searchTimer.Stop(); _ = Reload(); };
+        hdTimer.Tick += (_, _) => { hdTimer.Stop(); if (cards.Count > 0) LoadHd(cards[Math.Clamp(Sel, 0, cards.Count - 1)]); };
         Deactivated += (_, _) => { if (!closed) { status.Text = "⚠ Fenêtre inactive : clique dessus pour taper"; Log.Write("Galerie désactivée"); } };
         Activated += (_, _) => { if (status.Text.StartsWith("⚠")) status.Text = ""; };
         // « Tape pour chercher » : une lettre tapée hors du champ l'y envoie directement.
@@ -146,7 +148,7 @@ class Overlay : Window
             ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus();
             Log.Write("Galerie ouverte (fenêtre active : " + IsActive + ")");
             await Reload(); };
-        Closed += (_, _) => { closed = true; searchTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
+        Closed += (_, _) => { closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
             var pa = pendingAccent;   // la couleur d'accent change à la fermeture : elle est cachée par la galerie, et la changer pendant l'affichage fait saccader l'interface
             if (cfg.Accent && pa != null) _ = Task.Run(() => Core.Accent(pa));
         };
@@ -169,6 +171,7 @@ class Overlay : Window
         sp.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(label == "" ? 0 : 8, 0, 0, 0) });
         var b = Btn("", a);
         b.Content = sp; b.ToolTip = tip;
+        System.Windows.Automation.AutomationProperties.SetName(b, tip);      // lecteurs d'écran (le bouton ⚙ n'a pas de texte)
         return b;
     }
 
@@ -581,7 +584,7 @@ class Overlay : Window
         ShowEmpty(title, sub, btn, act);
     }
 
-    static string TypeLabel(string? t) => t switch { "video" => "VIDÉO", "scene" => "SCÈNE", "web" => "WEB", "application" => "APP", _ => (t ?? "").ToUpperInvariant() };
+    static string TypeLabel(string? t) => t switch { "video" => "VIDÉO", "scene" => "SCÈNE", "web" => "WEB", "application" => "APP", null or "" => "FOND", _ => t.ToUpperInvariant() };
 
     Card MakeCard(Item it, CancellationToken ct)
     {
@@ -643,7 +646,7 @@ class Overlay : Window
     // Les positions sont cumulées : l'espacement reste juste quelle que soit la forme des cartes.
     void Layout()
     {
-        if (Sel != capSel || cards.Count != capCount) { capSel = Sel; capCount = cards.Count; UpdateCaption(); }
+        if (Sel != capSel || cards.Count != capCount) { capSel = Sel; capCount = cards.Count; UpdateCaption(); hdTimer.Stop(); hdTimer.Start(); }
         int n = cards.Count;
         if (n == 0) return;
         var s = Styles[cfg.Style];
@@ -815,15 +818,43 @@ class Overlay : Window
             var (img, refl) = await Task.Run(() => Core.Thumb(c.It, c.Ct), c.Ct);
             if (closed || !c.Near) { c.State = 0; return; }
             c.B.ImageSource = img; c.R.ImageSource = refl;
-            c.Aspect = Math.Clamp(img.PixelWidth / (double)img.PixelHeight, 0.5, 2.4);
+            // vraies dimensions si la source les donne : les miniatures en ligne sont souvent recadrées (Wallhaven : toujours 16:9)
+            double a = Math.Clamp(c.It.W > 0 && c.It.H > 0 ? c.It.W / (double)c.It.H : img.PixelWidth / (double)img.PixelHeight, 0.5, 2.4);
+            if (Math.Abs(a - c.Aspect) > .01 && !relayout) { relayout = true; _ = Dispatcher.BeginInvoke(() => { relayout = false; if (!closed) Layout(); }); }   // différé : on est peut-être dans Layout
+            c.Aspect = a;
             c.Box.Background = c.B; c.Refl.Fill = c.R;
             c.State = 2;
         }
         catch { c.State = c.Ct.IsCancellationRequested ? 0 : 3; }
     }
 
+    // Carte sélectionnée : image pleine définition (les miniatures font 432 à 640 px, la carte du centre bien plus sur un grand écran).
+    // En ligne, le fichier téléchargé est celui qu'« appliquer » utilisera : l'application devient alors immédiate.
+    async void LoadHd(Card c)
+    {
+        var it = c.It;
+        if (c.Hd || c.State != 2 || it.Nav != 0 || it.Project != null || (it.Local == null && it.FullUrl == null)) return;
+        c.Hd = true;
+        int w = (int)(Styles[cfg.Style].W0 * Width / 1920 * 1.25);
+        try
+        {
+            var file = it.Local ?? await Core.Download(it, c.Ct);
+            var img = await Task.Run(() =>
+            {
+                var b = new BitmapImage();
+                b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = w; b.UriSource = new Uri(file); b.EndInit();
+                b.Freeze();
+                return b;
+            }, c.Ct);
+            if (closed || c.State != 2) return;
+            c.B.ImageSource = img;
+        }
+        catch (Exception ex) { c.Hd = false; if (!c.Ct.IsCancellationRequested) Log.Write("Image nette : " + ex.Message); }
+    }
+
     void Unload(Card c)
     {
+        c.Hd = false;
         if (c.State != 2) return;
         c.B.ImageSource = null; c.R.ImageSource = null;
         c.Box.Background = Placeholder; c.Refl.Fill = null;

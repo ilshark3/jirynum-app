@@ -189,6 +189,7 @@ class MainWindow : Window
         folder.TextChanged += (_, _) => { debounce.Stop(); debounce.Start(); };
         weFolder.TextChanged += (_, _) => { debounce.Stop(); debounce.Start(); };
         Closed += (_, _) => { hotkeys.Resume(); dupCts?.Cancel(); debounce.Stop(); };
+        SizeChanged += (_, _) => Zoom();
         // Le cadre du message n'apparaît que s'il y a un message
         DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(msg, (_, _) => ShowMsgBox());
 
@@ -583,9 +584,13 @@ class MainWindow : Window
     // =====================================================================================
     // Les deux designs
     // =====================================================================================
+    // Grande fenêtre (ex. agrandie sur un écran 1440p) : tout grandit avec elle au lieu de rester petit au milieu
+    readonly ScaleTransform zoom = new();
+    void Zoom() { zoom.ScaleX = zoom.ScaleY = Math.Clamp(Math.Min(ActualWidth / 1300, ActualHeight / 820), 1, 1.75); }
+
     void Render()
     {
-        Content = design == 1 ? RenderB() : RenderA();
+        Content = new Border { Child = design == 1 ? RenderB() : RenderA(), LayoutTransform = zoom };
         ShowMsgBox();
     }
 
