@@ -269,8 +269,8 @@ class MainWindow : Window
                 new Item("Ouvrir la galerie", null, HotkeyField(HotkeyHost.Gallery, () => cfg.Hotkey, v => cfg.Hotkey = v, false)),
                 new Item("Fond suivant", "Sans ouvrir la galerie", HotkeyField(HotkeyHost.Next, () => cfg.HotkeyNext, v => cfg.HotkeyNext = v, true)),
                 new Item("Fond précédent", "Remonte l'historique", HotkeyField(HotkeyHost.Prev, () => cfg.HotkeyPrev, v => cfg.HotkeyPrev = v, true)),
-            }, "Clique dans un champ, puis appuie sur la combinaison (avec Ctrl, Alt, Maj ou Win). Elle est appliquée tout de suite ; Échap annule, Suppr désactive (suivant / précédent)."),
-            new Section("Dans la galerie", "", galleryRows.ToArray(), "Clique dans un champ, puis appuie sur la touche ou la combinaison. Échap ferme toujours la galerie. Dans la recherche, seules les combinaisons avec Ctrl ou Alt agissent."),
+            }, "Clique dans un champ puis appuie sur la combinaison. Échap annule, Suppr désactive."),
+            new Section("Dans la galerie", "", galleryRows.ToArray(), "Clique dans un champ puis appuie sur la touche. Échap ferme toujours la galerie."),
         });
 
         // Fonds d'écran
@@ -292,11 +292,11 @@ class MainWindow : Window
             }, "Dossier par défaut : " + Core.DefaultFolder + " (créé automatiquement). Dépose-y tes images (jpg, png, bmp, webp)."),
             new Section("Affichage", "", new[]
             {
-                new Item("Ajustement de l'image à l'écran", "« Remplir » couvre tout l'écran (bords recadrés) ; « Ajuster » montre l'image entière ; « Étendre » répartit une seule image sur tous les écrans.", fit),
+                new Item("Ajustement de l'image à l'écran", "Remplir recadre, Ajuster montre tout, Étendre couvre tous les écrans", fit),
             }),
             new Section("Nettoyage", "", new[]
             {
-                new Item("Doublons", "Cherche les images identiques (même contenu, même si le nom diffère). Un exemplaire de chaque image est toujours gardé.", scan),
+                new Item("Doublons", "Images identiques, même avec un autre nom. Une copie est gardée.", scan),
                 new Item("", null, dupRes, true),
             }),
         });
@@ -317,14 +317,14 @@ class MainWindow : Window
             {
                 new Item("Changer de fond d'écran automatiquement", null, rotOn),
                 new Item("Fréquence", null, rotEvery),
-                new Item("Images utilisées", "Favoris : dans la galerie, Ctrl+D ajoute ou retire le fond sélectionné", rotSrc),
+                new Item("Images utilisées", "Favoris : Ctrl+D dans la galerie", rotSrc),
                 new Item("Ordre aléatoire", "Chaque image passe une fois avant de revenir", rotShuffle),
                 new Item("Une image différente sur chaque écran", screens < 2 ? "Un seul écran détecté" : null, rotPerScreen),
-                new Item("Changer de fond maintenant", "Le menu de l'icône WallSwitch (zone de notification) permet aussi de passer au fond suivant / précédent et de suspendre la rotation", now),
+                new Item("Changer de fond maintenant", "Aussi depuis le menu de l'icône de notification", now),
             }),
             new Section("Jour et nuit", "", new[]
             {
-                new Item("Fonds différents le jour et la nuit", "Un dossier pour la journée, un autre pour la nuit ; le fond change tout seul au passage de l'un à l'autre. Avec la rotation, les images sont tirées de ces dossiers.", dayNight),
+                new Item("Fonds différents le jour et la nuit", "Un dossier pour le jour, un pour la nuit ; le fond change tout seul", dayNight),
                 new Item("Dossier du jour", "Vide = dossier de fonds principal", FolderRow(dayFolder, "Fonds d'écran du jour"), true),
                 new Item("Dossier de la nuit", "Vide = dossier de fonds principal", FolderRow(nightFolder, "Fonds d'écran de la nuit"), true),
                 new Item("Horaires", "Format HH:MM, par exemple 07:00 et 20:30", times),
@@ -349,29 +349,36 @@ class MainWindow : Window
             var row = new DockPanel();
             DockPanel.SetDock(get, Dock.Right);
             row.Children.Add(get);
-            if (set)
+            // « Modifier » débloque le champ et devient « Enregistrer » ; Entrée enregistre aussi
+            var edit = Btn("Modifier");
+            edit.Margin = new Thickness(8, 0, 0, 0);
+            edit.Visibility = set ? Visibility.Visible : Visibility.Collapsed;
+            bool editing = false;
+            void Locked(bool on) { tb.IsEnabled = !on; tb.Opacity = on ? .5 : 1; edit.Content = L.T(on ? "Modifier" : "Enregistrer"); }
+            void Commit()
             {
-                tb.IsEnabled = false; tb.Opacity = .5;
-                var edit = Btn("Modifier");
-                edit.Margin = new Thickness(8, 0, 0, 0);
-                edit.Click += (_, _) => { tb.IsEnabled = true; tb.Opacity = 1; tb.Focus(); tb.SelectAll(); edit.Visibility = Visibility.Collapsed; };
-                DockPanel.SetDock(edit, Dock.Right);
-                row.Children.Add(edit);
+                editing = false; Save();
+                if (tb.Text.Trim() != "") Locked(true); else edit.Visibility = Visibility.Collapsed;
             }
+            if (set) Locked(true);
+            edit.Click += (_, _) => { if (editing) { Commit(); return; } editing = true; Locked(false); tb.Focus(); tb.SelectAll(); };
+            tb.KeyDown += (_, e) => { if (e.Key != Key.Enter) return; if (editing) Commit(); else Save(); };
+            DockPanel.SetDock(edit, Dock.Right);
+            row.Children.Add(edit);
             row.Children.Add(tb);
             apiItems.Add(new Item(s.Name, s.Desc, row, true));
         }
         var sources = new PageDef("Sources en ligne", "", new[]
         {
             new Section("Filtres", "", new[] { new Item("Résolution minimale", null, minRes), new Item("Orientation", null, orient) },
-                "S'appliquent à Wallhaven, Pexels et Unsplash. Dans la galerie, le bouton « Couleur » filtre aussi par teinte dominante."),
+                "Pour Wallhaven, Pexels et Unsplash."),
             new Section("Wallpaper Engine", "", new[]
             {
-                new Item("Fonds installés", "Ils apparaissent tous dans la galerie. Les vidéos sont lues par WallSwitch lui-même ; les scènes, pages web et applications sont affichées par Wallpaper Engine (lancé automatiquement). Choisir une image d'une autre source ferme Wallpaper Engine.", weStore),
+                new Item("Fonds installés", "Ils apparaissent dans la galerie. Wallpaper Engine se lance tout seul pour les scènes.", weStore),
                 new Item("Dossier de Wallpaper Engine", weInfo, FolderRow(weFolder, "Dossier de Wallpaper Engine (contient wallpaper64.exe)"), true),
-            }, "Détection automatique : le dossier n'est utile que si elle échoue."),
+            }, "Seulement si la détection automatique échoue."),
             new Section("Clés API", "", apiItems.ToArray(),
-                "Colle une clé API pour activer une source : elle apparaîtra ensuite dans le bouton « Source » de la galerie. Les clés sont chiffrées pour ton compte Windows."),
+                "Une clé active une source dans la galerie. Les clés sont chiffrées."),
         });
 
         return new[] { general, shortcuts, walls, rotation, sources, AppearancePage() };
@@ -460,10 +467,10 @@ class MainWindow : Window
                 new Item("Même thème pour la galerie et les paramètres", "Décoché : un thème pour chacune", sameBox),
                 new Item("", null, pickers, true),
                 new Item("", null, editorRow, true),
-            }, "Le thème choisi est gardé tout de suite ; la galerie l'utilise à sa prochaine ouverture."),
+            }, "La galerie l'utilise à sa prochaine ouverture."),
             new Section("Galerie", "\uE8A9", new[]
             {
-                new Item("Disposition des cartes", "Arc, Bandes ou Cartes. Dans la galerie, la touche Tab change aussi de disposition", style),
+                new Item("Disposition des cartes", "Tab dans la galerie change aussi la disposition", style),
                 new Item("Flou de l'arrière-plan", "Derrière la galerie, à son ouverture", blur),
             }),
             new Section("Arrondis", "\uE8D2", new[]
@@ -474,7 +481,7 @@ class MainWindow : Window
             }, "Gardés quand tu changes de thème."),
             new Section("Fenêtre des paramètres", "\uE737", new[] { new Item("Affichage compact", "Réduit les espaces entre les réglages", compactBox) }),
             new Section("Thème perso", "\uE70F", new[] { new Item("", null, actions, true) },
-                "Les modifications sont gardées automatiquement dans le thème. Le stylo de sa pastille le renomme.", true),
+                "Gardé automatiquement. Le stylo de la pastille le renomme.", true),
             new Section("Couleurs", "\uE790", new[]
             {
                 new Item("Fond", "Fond de cette fenêtre", ColorField("Fond", l => l.Background, (l, v) => l.Background = v, false)),
@@ -1025,10 +1032,20 @@ class MainWindow : Window
         {
             if (editing) return;
             tb.IsEnabled = !on; box.Opacity = on ? .5 : 1;
+            edit.Content = L.T("Modifier");
             edit.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
             browse.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         }
-        edit.Click += (_, _) => { Lock(false); editing = true; tb.Focus(); tb.SelectAll(); };
+        // « Modifier » débloque le champ et devient « Enregistrer » ; Entrée enregistre aussi
+        void Commit() { editing = false; Save(); Lock(tb.Text != ""); RefreshWe(); }
+        edit.Click += (_, _) =>
+        {
+            if (editing) { Commit(); return; }
+            Lock(false); editing = true;
+            edit.Content = L.T("Enregistrer"); edit.Visibility = Visibility.Visible;
+            tb.Focus(); tb.SelectAll();
+        };
+        tb.KeyDown += (_, e) => { if (e.Key != Key.Enter) return; if (editing) Commit(); else Save(); };
         Lock(tb.Text != "");
         lockRows[tb] = (hint, Lock);
         var row = new DockPanel();
@@ -1077,8 +1094,8 @@ class MainWindow : Window
         var wf = weFolder.Text.Trim();
         var f = await Task.Run(() => Core.FindWE(new Config { WeFolder = wf }));
         if (wf != weFolder.Text.Trim()) return;      // saisie modifiée entre-temps
-        weInfo.Text = f == null ? "Aucun fond trouvé. Installe des fonds via le Workshop Steam, ou indique le dossier de Wallpaper Engine (celui qui contient wallpaper64.exe)."
-                    : f.Value.Exe == null ? "Fonds du Workshop trouvés. Wallpaper Engine est absent : seuls les fonds vidéo seront lus."
+        weInfo.Text = f == null ? "Aucun fond trouvé. Installe-en via le Workshop Steam ou indique le dossier."
+                    : f.Value.Exe == null ? "Wallpaper Engine absent : seuls les fonds vidéo seront lus."
                     : "";
         weInfo.Visibility = weInfo.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         // dossier trouvé tout seul : affiché dans le champ (resté vide, donc toujours automatique), assombri, avec « Modifier »

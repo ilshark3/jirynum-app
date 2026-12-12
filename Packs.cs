@@ -29,7 +29,7 @@ class PackWindow : Window
         sp.Children.Add(new TextBlock { Text = L.T("Ajouter des fonds d'écran locaux ?"), FontSize = 20, FontWeight = FontWeights.SemiBold });
         sp.Children.Add(new TextBlock
         {
-            Text = L.T("Ces collections GitHub peuvent être téléchargées dans ton dossier de fonds d'écran. Seules les images sont conservées, rangées dans un sous-dossier par collection."),
+            Text = L.T("Télécharge des collections dans ton dossier de fonds. Seules les images sont gardées."),
             TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 8)
         });
         boxes = Core.Packs.Select(p =>
@@ -39,7 +39,7 @@ class PackWindow : Window
             return cb;
         }).ToArray();
         sp.Children.Add(new TextBlock { Text = L.T("Destination : " + cfg.Folder), Opacity = .6, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap });
-        sp.Children.Add(new TextBlock { Text = L.T("La taille n'est pas connue à l'avance et peut atteindre plusieurs centaines de Mo. Les images appartiennent à leurs auteurs : vérifie les conditions de chaque dépôt."), Opacity = .6, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
+        sp.Children.Add(new TextBlock { Text = L.T("Taille inconnue, parfois plusieurs centaines de Mo. Les images restent à leurs auteurs."), Opacity = .6, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
         sp.Children.Add(info); sp.Children.Add(bar); sp.Children.Add(detail);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
         row.Children.Add(go); row.Children.Add(later);
