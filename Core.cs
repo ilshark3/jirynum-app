@@ -53,7 +53,9 @@ public class Config
     // Apparence (null = préréglage « Theme ») et fenêtre des paramètres
     public Look? Look { get; set; }
     public List<Look> MyThemes { get; set; } = new();  // thèmes perso nommés
-    public int SettingsDesign { get; set; }            // 0 Colonne, 1 Tuiles
+    public int SettingsDesign { get; set; }            // ancien choix Colonne / Tuiles : lu, plus utilisé (chaque style a sa mise en page)
+    public bool SameStyle { get; set; } = true;        // même style et thème pour la galerie et les paramètres
+    public Look? GalleryLook { get; set; }             // thème de la galerie quand SameStyle est faux
     public bool Compact { get; set; }
 
     // Clés API : chiffrées pour l'utilisateur Windows (DPAPI) dans config.json. « Keys » n'est lu que pour migrer les anciens fichiers.
@@ -82,6 +84,7 @@ public class Config
         c.keys = Secret.Unprotect(c.SecretKeys);
         if (c.Keys != null) foreach (var (k, v) in c.Keys) if (v != "") c.keys[k] = v;      // ancien format en clair
         if (c.Keys != null) { c.Keys = null; try { c.Save(); } catch { } }
+        foreach (var l in c.MyThemes.Append(c.Look).Append(c.GalleryLook)) WallSwitch.Theme.Fix(l);      // anciens thèmes sans style : rattachés à un style
         return c;
     }
     /// <summary>Écriture atomique (fichier temporaire puis remplacement) : une coupure pendant l'écriture ne vide plus la configuration.</summary>

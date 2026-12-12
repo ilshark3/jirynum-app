@@ -95,7 +95,7 @@ class Overlay : Window
     public Overlay(Config c, Action openSettings)
     {
         cfg = c; this.openSettings = openSettings;
-        T = Theme.Resolve(c);
+        T = Theme.From(Theme.GalleryLook(c));
         var pan = Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B);       // texte illisible sur les panneaux (thème perso mal réglé) : blanc ou noir à la place
         if (Theme.Contrast(T.Text, pan) < 3) T.Text = Theme.Contrast(Colors.White, pan) >= Theme.Contrast(Colors.Black, pan) ? Colors.White : Colors.Black;
         tpl = T.ButtonXaml();
@@ -188,13 +188,45 @@ class Overlay : Window
         return t;
     }
 
-    static System.Windows.Media.Effects.DropShadowEffect Shadow() => new() { BlurRadius = 28, ShadowDepth = 6, Direction = 270, Opacity = .35, Color = Colors.Black };
+    // Ombre selon le style : douce (Verre), pleine et décalée (Néo-brutaliste), lueur d'accent (Cyberpunk), aucune (Nordique, Terminal)
+    System.Windows.Media.Effects.DropShadowEffect? Shadow() => T.Style switch
+    {
+        "verre" => new() { BlurRadius = 32, ShadowDepth = 8, Direction = 270, Opacity = .3, Color = Colors.Black },
+        "brutal" => new() { BlurRadius = 0, ShadowDepth = 7, Direction = 315, Opacity = 1, Color = Color.FromRgb(T.Border.R, T.Border.G, T.Border.B) },
+        "cyber" => new() { BlurRadius = 18, ShadowDepth = 0, Opacity = .45, Color = T.Accent },
+        _ => null
+    };
+
+    /// <summary>Panneau de la galerie (barre, pied, panneau vide) habillé selon le style.</summary>
+    Border Skin(Border b)
+    {
+        b.Background = new SolidColorBrush(T.Panel); b.CornerRadius = new CornerRadius(T.Radius);
+        b.BorderBrush = new SolidColorBrush(T.Border); b.BorderThickness = new Thickness(T.Style == "brutal" ? 3 : 1);
+        b.Effect = Shadow();
+        if (T.Style == "cyber") b.SizeChanged += (_, e) => b.Clip = Bevel(e.NewSize, 12);      // coins coupés
+        return b;
+    }
+
+    /// <summary>Rectangle aux coins haut-gauche et bas-droit coupés en biseau (style Cyberpunk).</summary>
+    internal static Geometry Bevel(Size s, double c)
+    {
+        double w = s.Width, h = s.Height;
+        c = Math.Min(c, Math.Min(w, h) / 2);
+        var g = new StreamGeometry();
+        using (var x = g.Open())
+        {
+            x.BeginFigure(new Point(c, 0), true, true);
+            x.PolyLineTo(new[] { new Point(w, 0), new Point(w, h - c), new Point(w - c, h), new Point(0, h), new Point(0, c) }, true, false);
+        }
+        g.Freeze();
+        return g;
+    }
 
     // Barre : [Source] | [ 🔍 recherche ✕ ] [Couleur] | [Style] [Écran] [Boutique] | [⚙]  état + barre de chargement
     UIElement MakeBar()
     {
         sourceBtn = IconBtn("", source, "Source des fonds d'écran (clic pour changer)", CycleSource);
-        styleBtn = IconBtn("", Styles[cfg.Style].Name, "Style de la galerie (Tab)", CycleStyle);
+        styleBtn = IconBtn("", Styles[cfg.Style].Name, "Disposition des cartes (Tab)", CycleStyle);
         storeBtn = IconBtn("", "Boutique", "Ouvrir la boutique Wallpaper Engine", OpenStore);
         storeBtn.Visibility = Visibility.Collapsed;      // visible seulement avec la source Wallpaper Engine
         colorBtn = IconBtn("", Core.Colors[0].Name, "Filtrer par couleur dominante", CycleColor);
@@ -219,11 +251,14 @@ class Overlay : Window
         var inner = new DockPanel();
         DockPanel.SetDock(icon, Dock.Left); DockPanel.SetDock(clear, Dock.Right);
         inner.Children.Add(icon); inner.Children.Add(clear); inner.Children.Add(field);
-        var pill = new Border { Width = 340, Height = 34, Margin = new Thickness(2, 0, 2, 0), CornerRadius = new CornerRadius(T.ButtonRadius), Background = new SolidColorBrush(T.Field), BorderThickness = new Thickness(1.5), BorderBrush = Brushes.Transparent, Child = inner, Cursor = Cursors.IBeam };
+        // Champ au repos : sans contour, sauf Néo-brutaliste (contour plein) et Terminal (filet de 1 px)
+        Brush rest = T.Style is "brutal" or "terminal" ? new SolidColorBrush(T.Border) : Brushes.Transparent;
+        var pill = new Border { Width = 340, Height = 34, Margin = new Thickness(2, 0, 2, 0), CornerRadius = new CornerRadius(T.ButtonRadius), Background = new SolidColorBrush(T.Field),
+            BorderThickness = new Thickness(T.Style == "brutal" ? 2 : T.Style == "terminal" ? 1 : 1.5), BorderBrush = rest, Child = inner, Cursor = Cursors.IBeam };
 
         pill.MouseLeftButtonDown += (_, _) => { if (!IsActive) Activate(); search.Focus(); Keyboard.Focus(search); };
         search.GotKeyboardFocus += (_, _) => pill.BorderBrush = new SolidColorBrush(T.Accent);   // le champ est actif
-        search.LostKeyboardFocus += (_, _) => pill.BorderBrush = Brushes.Transparent;
+        search.LostKeyboardFocus += (_, _) => pill.BorderBrush = rest;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(sourceBtn); row.Children.Add(Sep());
         row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(Sep());
@@ -234,13 +269,12 @@ class Overlay : Window
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
 
-        bar = new Border
+        bar = Skin(new Border
         {
-            Background = new SolidColorBrush(T.Panel),
-            CornerRadius = new CornerRadius(T.Radius), Padding = new Thickness(7), Child = col, BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1),
+            Padding = new Thickness(T.Style == "cyber" ? 12 : 7, 7, T.Style == "cyber" ? 12 : 7, 7), Child = col,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 36, 0, 0), Effect = Shadow()
-        };
+            Margin = new Thickness(0, 36, 0, 0)
+        });
         return bar;
     }
 
@@ -250,7 +284,7 @@ class Overlay : Window
         searchTimer.Stop(); searchTimer.Start();
     }
 
-    void UpdateHint() => hint.Text = Core.IsOffline(source) ? "Filtrer les fonds…" : "Rechercher sur " + source + "…";
+    void UpdateHint() => hint.Text = (T.Style == "terminal" ? "> " : "") + (Core.IsOffline(source) ? "Filtrer les fonds…" : "Rechercher sur " + source + "…");
     void OpenStore() { try { Core.OpenStore(); Close(); } catch (Exception ex) { status.Text = "Erreur : " + ex.Message; } }   // la galerie se ferme pour laisser voir Steam
     void ClearSearch() { search.Clear(); searchTimer.Stop(); _ = Reload(); }
 
@@ -262,12 +296,11 @@ class Overlay : Window
         emptyBtn.HorizontalAlignment = HorizontalAlignment.Center;
         var sp = new StackPanel { MaxWidth = 520 };
         sp.Children.Add(emptyTitle); sp.Children.Add(emptySub); sp.Children.Add(emptyBtn);
-        empty = new Border
+        empty = Skin(new Border
         {
-            Background = new SolidColorBrush(T.Panel), CornerRadius = new CornerRadius(T.Radius),
             Padding = new Thickness(32), Child = sp, Visibility = Visibility.Collapsed,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-        };
+        });
         return empty;
     }
 
@@ -315,28 +348,32 @@ class Overlay : Window
         sp.Children.Add(caption);
         var keys = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
         foreach (var (k, what) in new[] { ("← →", "parcourir"), ("Entrée", "appliquer"), ("Ctrl+D", "favori"), ("Ctrl+R", "aléatoire"),
-                                           ("Ctrl+E", "Explorateur"), ("Suppr", "corbeille"), ("Tab", "style"), ("Échap", "fermer") })
+                                           ("Ctrl+E", "Explorateur"), ("Suppr", "corbeille"), ("Tab", "disposition"), ("Échap", "fermer") })
             keys.Children.Add(Keycap(k, what));
         if (T.ShowFooter) sp.Children.Add(keys);
-        return new Border
+        return Skin(new Border
         {
-            Background = new SolidColorBrush(T.Panel), CornerRadius = new CornerRadius(T.Radius), Padding = new Thickness(22, 12, 22, 12), Child = sp,
-            BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1), Effect = Shadow(),
+            Padding = new Thickness(22, 12, 22, 12), Child = sp,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 36), IsHitTestVisible = false
-        };
+        });
     }
 
-    // Touche dessinée (cadre arrondi) suivie de son action
+    // Touche suivie de son action. Terminal : [touche] en texte ; Néo-brutaliste : touche épaisse ; sinon touche dessinée.
     UIElement Keycap(string key, string what)
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 2, 6, 2) };
-        sp.Children.Add(new Border
-        {
-            Background = new SolidColorBrush(T.Field), BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1, 1, 1, 2),
-            CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1),
-            Child = new TextBlock { Text = key, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(T.Text) }
-        });
-        sp.Children.Add(new TextBlock { Text = what, FontSize = 12, Opacity = .7, Foreground = new SolidColorBrush(T.Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
+        var fg = new SolidColorBrush(T.Text);
+        if (T.Style == "terminal")
+            sp.Children.Add(new TextBlock { Text = "[" + key + "]", FontSize = 12, Foreground = new SolidColorBrush(T.Accent), VerticalAlignment = VerticalAlignment.Center });
+        else
+            sp.Children.Add(new Border
+            {
+                Background = new SolidColorBrush(T.Field), BorderBrush = new SolidColorBrush(T.Border),
+                BorderThickness = T.Style == "brutal" ? new Thickness(2, 2, 2, 4) : new Thickness(1, 1, 1, 2),
+                CornerRadius = new CornerRadius(Math.Min(4, T.ButtonRadius)), Padding = new Thickness(6, 1, 6, 1),
+                Child = new TextBlock { Text = key, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = fg, FontFamily = T.Style == "cyber" ? Theme.Mono : FontFamily }
+            });
+        sp.Children.Add(new TextBlock { Text = what, FontSize = 12, Opacity = .75, Foreground = fg, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
         return sp;
     }
 
@@ -613,7 +650,7 @@ class Overlay : Window
         {
             c.Box.Child = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(8),
+                Background = new SolidColorBrush(Color.FromArgb(170, 0, 0, 0)), CornerRadius = new CornerRadius(Math.Min(6, T.ButtonRadius)), Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(8),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
                 Child = new TextBlock { Text = TypeLabel(it.Type) + (it.Video == null ? " (WE)" : "") + " · " + it.Title, Foreground = Brushes.White, FontSize = 12, MaxWidth = 300, TextTrimming = TextTrimming.CharacterEllipsis }
             };

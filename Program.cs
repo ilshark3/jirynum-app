@@ -125,6 +125,13 @@ static class Program
     [STAThread]
     static void Main()
     {
+        // Auto-contrôle des thèmes intégrés (contraste ≥ 4,5:1) : WallSwitch.exe --verifier-themes ; code de sortie = nombre d'échecs, détail dans le journal
+        if (Environment.GetCommandLineArgs().Contains("--verifier-themes"))
+        {
+            var bad = Theme.Check();
+            Log.Write($"Vérification des thèmes : {Theme.Builtins.Count()} thèmes, {bad.Count} échec(s)" + string.Concat(bad.Select(b => "\n  " + b)));
+            Environment.Exit(bad.Count);
+        }
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "WallSwitch.Show");
         using var mutex = new Mutex(true, "WallSwitch.Single", out bool first);
         if (!first) { show.Set(); return; }   // 2e lancement : ouvre la page de l'app déjà active
