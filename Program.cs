@@ -95,6 +95,7 @@ static class Program
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Ex("Tâche", e.Exception); e.SetObserved(); };
         var cfg = Config.Load();
         Log.Write("Démarrage de WallSwitch");
+        Core.EnsureFolder(cfg);       // dossier de fonds par défaut : C:\Users\<nom>\wallpapers
         var hk = new HotkeyHost();
         var tray = new Forms.NotifyIcon { Icon = System.Drawing.SystemIcons.Application, Visible = true, Text = "WallSwitch" };
         Overlay? ov = null;
@@ -158,7 +159,7 @@ static class Program
         }) { IsBackground = true }.Start();
 
         // Premier lancement : ouvre directement la page de l'application
-        if (!cfg.FirstRunDone) ShowMain(cfg.Folder == "" ? "Fonds d'écran" : "Général");
+        if (!cfg.FirstRunDone) ShowMain("Fonds d'écran");
 
         app.Run();
     }

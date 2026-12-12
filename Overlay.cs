@@ -359,7 +359,11 @@ class Overlay : Window
                     {
                         case 1: title = "Aucun dossier de fonds d'écran"; sub = "Ajoute un dossier dans les paramètres pour commencer."; break;
                         case 2: title = "Dossier introuvable"; sub = cfg.Folder; break;
-                        case 3: title = "Aucun fond d'écran dans ce dossier"; sub = cfg.Folder + "\nFormats acceptés : jpg, png, bmp, webp"; break;
+                        case 3:
+                            title = "Aucun fond d'écran dans ce dossier";
+                            sub = cfg.Folder + "\nDépose tes images dedans (jpg, png, bmp, webp), puis rouvre la galerie.";
+                            btn = "Ouvrir le dossier"; act = () => { Core.OpenFolder(cfg.Folder); Close(); };
+                            break;
                         default: title = "Aucun résultat"; sub = "Aucun fichier ne correspond à « " + q + " »."; btn = "Effacer la recherche"; act = ClearSearch; break;
                     }
                 }

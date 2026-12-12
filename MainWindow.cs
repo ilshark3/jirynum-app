@@ -121,10 +121,13 @@ class MainWindow : Window
         };
         var row = new DockPanel();
         DockPanel.SetDock(browse, Dock.Right);
-        row.Children.Add(browse); row.Children.Add(folder);
+        var openF = new Button { Content = "Ouvrir le dossier", Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(14, 4, 14, 4) };
+        openF.Click += (_, _) => Core.OpenFolder(folder.Text.Trim());
+        DockPanel.SetDock(openF, Dock.Right);
+        row.Children.Add(openF); row.Children.Add(browse); row.Children.Add(folder);
         sp.Children.Add(row);
         sp.Children.Add(info);
-        sp.Children.Add(Hint("Formats pris en charge : jpg, png, bmp, webp. N'oublie pas de cliquer sur « Enregistrer »."));
+        sp.Children.Add(Hint("Dossier par défaut : " + Core.DefaultFolder + " (créé automatiquement). Dépose-y tes images (jpg, png, bmp, webp). Clique sur « Enregistrer » après un changement."));
         return sp;
     }
 
@@ -217,6 +220,7 @@ class MainWindow : Window
         cfg.Style = Math.Max(0, style.SelectedIndex);
         cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true;
         foreach (var (name, tb) in keys) cfg.Keys[name] = tb.Text.Trim();
+        Core.EnsureFolder(cfg); folder.Text = cfg.Folder;      // champ vide = retour au dossier par défaut
         cfg.FirstRunDone = true;
         cfg.Save();
         try { Core.SetStartup(cfg.Startup); } catch { }

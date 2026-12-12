@@ -89,6 +89,27 @@ public static class Core
         return (n == 0 ? 3 : 0, n);
     }
 
+    /// <summary>Dossier de base des fonds locaux : C:\Users\&lt;nom&gt;\wallpapers</summary>
+    public static string DefaultFolder => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "wallpapers");
+
+    /// <summary>Au premier démarrage (ou si aucun dossier n'est choisi) : le dossier par défaut est sélectionné et créé.
+    /// Un dossier choisi par l'utilisateur n'est jamais créé ni modifié.</summary>
+    public static void EnsureFolder(Config cfg)
+    {
+        if (string.IsNullOrWhiteSpace(cfg.Folder)) { cfg.Folder = DefaultFolder; cfg.Save(); }
+        try
+        {
+            if (string.Equals(cfg.Folder, DefaultFolder, StringComparison.OrdinalIgnoreCase)) Directory.CreateDirectory(cfg.Folder);
+        }
+        catch (Exception ex) { Log.Ex("Création du dossier de fonds d'écran", ex); }
+    }
+
+    public static void OpenFolder(string folder)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + folder + "\"") { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { Log.Ex("Ouverture du dossier", ex); }
+    }
+
     public static List<string> ActiveSources(Config c)
     {
         var l = new List<string> { "Local" };
