@@ -351,10 +351,10 @@ class MainWindow : Window
             row.Children.Add(get);
             if (set)
             {
-                tb.IsEnabled = false;
+                tb.IsEnabled = false; tb.Opacity = .5;
                 var edit = Btn("Modifier");
                 edit.Margin = new Thickness(8, 0, 0, 0);
-                edit.Click += (_, _) => { tb.IsEnabled = true; tb.Focus(); tb.SelectAll(); edit.Visibility = Visibility.Collapsed; };
+                edit.Click += (_, _) => { tb.IsEnabled = true; tb.Opacity = 1; tb.Focus(); tb.SelectAll(); edit.Visibility = Visibility.Collapsed; };
                 DockPanel.SetDock(edit, Dock.Right);
                 row.Children.Add(edit);
             }
@@ -962,11 +962,30 @@ class MainWindow : Window
             if (Directory.Exists(tb.Text)) d.InitialDirectory = tb.Text;
             if (d.ShowDialog(this) == true) tb.Text = d.FolderName;
         };
+        // Champ déjà rempli : assombri et bloqué, « Modifier » le rouvre et remet « Parcourir… »
+        var edit = Btn("Modifier");
+        var hint = new TextBlock { IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "WsText2");
+        void ShowHint() => hint.Visibility = tb.Text == "" ? Visibility.Visible : Visibility.Collapsed;
+        tb.TextChanged += (_, _) => ShowHint(); ShowHint();
+        var box = new Grid(); box.Children.Add(tb); box.Children.Add(hint);
+        bool editing = false;
+        void Lock(bool on)
+        {
+            if (editing) return;
+            tb.IsEnabled = !on; box.Opacity = on ? .5 : 1;
+            edit.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            browse.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        }
+        edit.Click += (_, _) => { Lock(false); editing = true; tb.Focus(); tb.SelectAll(); };
+        Lock(tb.Text != "");
+        lockRows[tb] = (hint, Lock);
         var row = new DockPanel();
-        foreach (var b in extra.Append(browse)) { b.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(b, Dock.Right); row.Children.Add(b); }
-        row.Children.Add(tb);
+        foreach (var b in extra.Append(browse).Append(edit)) { b.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(b, Dock.Right); row.Children.Add(b); }
+        row.Children.Add(box);
         return row;
     }
+    readonly Dictionary<TextBox, (TextBlock Hint, Action<bool> Lock)> lockRows = new();
 
     async Task ScanDuplicates(Button scan)
     {
@@ -1008,8 +1027,13 @@ class MainWindow : Window
         var f = await Task.Run(() => Core.FindWE(new Config { WeFolder = wf }));
         if (wf != weFolder.Text.Trim()) return;      // saisie modifiée entre-temps
         weInfo.Text = f == null ? "Aucun fond trouvé. Installe des fonds via le Workshop Steam, ou indique le dossier de Wallpaper Engine (celui qui contient wallpaper64.exe)."
-                    : f.Value.Exe == null ? "✓ Fonds du Workshop trouvés. Wallpaper Engine est absent : seuls les fonds vidéo seront lus."
-                    : "✓ Détecté : " + Path.GetDirectoryName(f.Value.Exe);
+                    : f.Value.Exe == null ? "Fonds du Workshop trouvés. Wallpaper Engine est absent : seuls les fonds vidéo seront lus."
+                    : "";
+        weInfo.Visibility = weInfo.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        // dossier trouvé tout seul : affiché dans le champ (resté vide, donc toujours automatique), assombri, avec « Modifier »
+        if (!lockRows.TryGetValue(weFolder, out var r)) return;
+        r.Hint.Text = L.T(f?.Exe != null ? "auto : " + Path.GetDirectoryName(f.Value.Exe) : "Non détecté");
+        r.Lock(wf != "" || f?.Exe != null);
     }
 
     async void RefreshInfo()

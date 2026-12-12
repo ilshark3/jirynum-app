@@ -133,8 +133,8 @@ static class L
         ("Photos libres de droits. Access Key gratuite requise.", "Royalty-free photos. Free Access Key required."),
         ("Aucun fond trouvé. Installe des fonds via le Workshop Steam, ou indique le dossier de Wallpaper Engine (celui qui contient wallpaper64.exe).",
          "No wallpapers found. Install some from the Steam Workshop, or set the Wallpaper Engine folder (the one with wallpaper64.exe)."),
-        ("✓ Fonds du Workshop trouvés. Wallpaper Engine est absent : seuls les fonds vidéo seront lus.", "✓ Workshop wallpapers found. Wallpaper Engine is missing: only video wallpapers will play."),
-        ("✓ Détecté : {0}", "✓ Detected: {0}"),
+        ("Fonds du Workshop trouvés. Wallpaper Engine est absent : seuls les fonds vidéo seront lus.", "Workshop wallpapers found. Wallpaper Engine is missing: only video wallpapers will play."),
+        ("auto : {0}", "auto: {0}"), ("Non détecté", "Not detected"),
 
         // Apparence
         ("Thème", "Theme"), ("Même thème pour la galerie et les paramètres", "Same theme for the gallery and settings"), ("Décoché : un thème pour chacune", "Unchecked: one theme for each"),
