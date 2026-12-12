@@ -279,7 +279,7 @@ sealed class TrayRenderer : Forms.ToolStripProfessionalRenderer
         var t = Theme.From(Theme.SettingsLook(cfg));
         m.Renderer = new TrayRenderer(t);
         m.ShowImageMargin = false; m.ShowCheckMargin = true;
-        m.Padding = new Forms.Padding(4);
+        m.Padding = new Forms.Padding(6, 8, 6, 8);
         try { m.Font = new System.Drawing.Font(t.Font.Source.Split(',')[0].Trim(), (float)(t.FontSize * .75)); } catch { }
         foreach (Forms.ToolStripItem it in m.Items) if (it is Forms.ToolStripMenuItem) it.Padding = new Forms.Padding(4, 7, 12, 7);
         int round = 2;      // DWMWA_WINDOW_CORNER_PREFERENCE = arrondi (Windows 11)
@@ -293,7 +293,8 @@ sealed class TrayRenderer : Forms.ToolStripProfessionalRenderer
     protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
     {
         if (!e.Item.Selected || !e.Item.Enabled) return;
-        var r = new System.Drawing.Rectangle(2, 0, e.Item.Width - 4, e.Item.Height);
+        int x = e.Item.Bounds.X;      // coordonnées de l'élément : on garde la même marge des deux côtés du menu
+        var r = new System.Drawing.Rectangle(0, 1, e.ToolStrip!.ClientSize.Width - 2 * x, e.Item.Height - 2);
         using var p = new System.Drawing.Drawing2D.GraphicsPath();
         int d = radius * 2;
         p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
