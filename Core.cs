@@ -20,6 +20,7 @@ public class Config
     public bool Startup { get; set; }
     public string LiveVideo { get; set; } = "";      // fond vidéo en cours (lu par l'application elle-même), relancé au démarrage
     public string WeFolder { get; set; } = "";       // dossier de Wallpaper Engine (vide = détection automatique via Steam)
+    public int Theme { get; set; }                    // thème graphique (0 = suit Windows)
     public int Blur { get; set; } = 1;                // flou de l'arrière-plan : 0 aucun, 1 léger, 2 moyen, 3 fort
     public bool FirstRunDone { get; set; }
     public Dictionary<string, string> Keys { get; set; } = new();   // clés API par source

@@ -14,6 +14,7 @@ class MainWindow : Window
 
     readonly Config cfg;
     readonly HotkeyHost hotkeys;
+    readonly ComboBox theme = new() { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220 };
     readonly TextBox weFolder = new();
     readonly TextBlock weInfo = new() { TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 0) };
     readonly ComboBox blur = new() { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220 };
@@ -35,7 +36,7 @@ class MainWindow : Window
     public MainWindow(Config c, HotkeyHost h, string page)
     {
         cfg = c; hotkeys = h;
-        ThemeMode = ThemeMode.System;                      // thème Windows clair/sombre (Fluent)
+        ThemeMode = c.Theme == 0 ? ThemeMode.System : Theme.Resolve(c).Dark ? ThemeMode.Dark : ThemeMode.Light;                      // thème Windows clair/sombre (Fluent)
         Title = "WallSwitch"; Width = 880; Height = 620; MinWidth = 720; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
@@ -46,6 +47,8 @@ class MainWindow : Window
         style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
         blur.ItemsSource = new[] { "Désactivé", "Léger", "Moyen", "Fort" };
         blur.SelectedIndex = Math.Clamp(c.Blur, 0, 3);
+        theme.ItemsSource = Theme.Names;
+        theme.SelectedIndex = Math.Clamp(c.Theme, 0, Theme.Names.Length - 1);
         hk.PreviewKeyDown += CaptureKey;
         hk.GotKeyboardFocus += (_, _) => { hotkeys.Suspend(); hk.Text = "Appuie sur la combinaison…"; };
         hk.LostKeyboardFocus += (_, _) => { hotkeys.Resume(); hk.Text = cfg.Hotkey; };
@@ -96,6 +99,8 @@ class MainWindow : Window
         sp.Children.Add(Hint("Dans la galerie, la touche Tab change aussi de style."));
         sp.Children.Add(L("Flou de l'arrière-plan à l'ouverture de la galerie"));
         sp.Children.Add(blur);
+        sp.Children.Add(L("Thème graphique (appliqué à la prochaine ouverture de la galerie)"));
+        sp.Children.Add(theme);
         var log = new Button { Content = "Ouvrir le journal de diagnostic", Margin = new Thickness(0, 22, 0, 0), Padding = new Thickness(14, 5, 14, 5), HorizontalAlignment = HorizontalAlignment.Left };
         log.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(Log.FilePath) { UseShellExecute = true }); } catch { msg.Text = "Aucun journal pour l'instant."; } };
         sp.Children.Add(log);
@@ -208,7 +213,7 @@ class MainWindow : Window
 
     void Save()
     {
-        cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex); cfg.WeFolder = weFolder.Text.Trim();
+        cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex); cfg.Theme = Math.Max(0, theme.SelectedIndex); cfg.WeFolder = weFolder.Text.Trim();
         cfg.Style = Math.Max(0, style.SelectedIndex);
         cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true;
         foreach (var (name, tb) in keys) cfg.Keys[name] = tb.Text.Trim();

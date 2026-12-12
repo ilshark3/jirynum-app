@@ -25,24 +25,23 @@ class Card
     public CancellationToken Ct;   // annulé quand la liste est remplacée (page suivante, nouvelle recherche…)
     public int State;              // 0 vide, 1 chargement, 2 chargé, 3 erreur
     public bool Near;
+    public double Aspect = 16.0 / 9;      // largeur / hauteur de l'image : forme « entière » de la carte quand elle est sélectionnée
 }
 
 class Overlay : Window
 {
     internal static readonly St[] Styles =
     {
-        new("Arc",     640, 360, 300, 320,  16, -9,  0, 14, false),
+        new("Arc",     640, 360, 200, 340,  16, -9,  0, 14, false),
         new("Bandes",  560, 320,  60, 320,  10,  0,  0,  6, false),
         new("Cartes",  600, 338, 420, 236, -90,  0, 50, 22, true),
     };
     internal static string[] StyleNames => Styles.Select(s => s.Name).ToArray();
 
-    static readonly Brush Placeholder = new SolidColorBrush(Color.FromRgb(38, 38, 52));
-    static readonly Brush Edge = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255));
-    const string Tpl = "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>" +
-                       "<Border x:Name='b' Background='#33FFFFFF' CornerRadius='10' Padding='14,6'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
-                       "<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='#55FFFFFF'/></Trigger>" +
-                       "<Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Background' Value='#77FFFFFF'/></Trigger></ControlTemplate.Triggers></ControlTemplate>";
+    static Brush Placeholder = new SolidColorBrush(Color.FromRgb(38, 38, 52));
+    static Brush Edge = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255));
+    string tpl = "";       // modèle des boutons, construit d'après le thème
+    Theme T = null!;
 
     [System.Runtime.InteropServices.DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
     [System.Runtime.InteropServices.DllImport("user32")] static extern IntPtr GetForegroundWindow();
@@ -79,6 +78,7 @@ class Overlay : Window
     string? pendingAccent;
     readonly TextBlock caption = new() { Foreground = Brushes.White, FontSize = 20, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 900 };
     int capSel = -1, capCount = -1;
+    double[] wArr = Array.Empty<double>(), hArr = Array.Empty<double>(), xArr = Array.Empty<double>();
     readonly DispatcherTimer searchTimer = new();
     Action? emptyAct;
     CancellationTokenSource? listCts, applyCts;
@@ -91,6 +91,15 @@ class Overlay : Window
     public Overlay(Config c, Action openSettings)
     {
         cfg = c; this.openSettings = openSettings;
+        T = Theme.Resolve(c);
+        tpl = T.ButtonXaml();
+        Placeholder = new SolidColorBrush(T.Dark ? Color.FromRgb(38, 38, 52) : Color.FromRgb(222, 224, 232));
+        Edge = new SolidColorBrush(T.Accent);                      // contour de la carte sélectionnée : couleur d'accent de Windows
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        var txt = new SolidColorBrush(T.Text);
+        status.Foreground = txt; search.Foreground = txt; search.CaretBrush = txt; hint.Foreground = txt;
+        emptyTitle.Foreground = txt; emptySub.Foreground = txt; caption.Foreground = txt;
+        loadingBar.Foreground = new SolidColorBrush(T.Accent);
         if (cfg.Style < 0 || cfg.Style >= Styles.Length) cfg.Style = 0;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -137,14 +146,14 @@ class Overlay : Window
 
     Button Btn(string t, Action a)
     {
-        var b = new Button { Content = t, Template = (ControlTemplate)XamlReader.Parse(Tpl), Foreground = Brushes.White, Margin = new Thickness(3, 0, 3, 0), Cursor = Cursors.Hand };
+        var b = new Button { Content = t, Template = (ControlTemplate)XamlReader.Parse(tpl), Foreground = new SolidColorBrush(T.Text), Margin = new Thickness(3, 0, 3, 0), Cursor = Cursors.Hand };
         b.Click += (_, _) => a();
         return b;
     }
 
-    static TextBlock Glyph(string g, Action a)
+    TextBlock Glyph(string g, Action a)
     {
-        var t = new TextBlock { Text = g, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0), Cursor = Cursors.Hand };
+        var t = new TextBlock { Text = g, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = new SolidColorBrush(T.Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0), Cursor = Cursors.Hand };
         t.MouseLeftButtonUp += (_, _) => a();
         return t;
     }
@@ -174,10 +183,10 @@ class Overlay : Window
         var inner = new DockPanel();
         DockPanel.SetDock(icon, Dock.Left); DockPanel.SetDock(clear, Dock.Right);
         inner.Children.Add(icon); inner.Children.Add(clear); inner.Children.Add(field);
-        var pill = new Border { Width = 320, Margin = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromArgb(45, 255, 255, 255)), BorderThickness = new Thickness(1.5), BorderBrush = Brushes.Transparent, Child = inner };
+        var pill = new Border { Width = 320, Margin = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(T.ButtonRadius), Background = new SolidColorBrush(T.Field), BorderThickness = new Thickness(1.5), BorderBrush = Brushes.Transparent, Child = inner };
 
         pill.MouseLeftButtonDown += (_, _) => { if (!IsActive) Activate(); search.Focus(); Keyboard.Focus(search); };
-        search.GotKeyboardFocus += (_, _) => pill.BorderBrush = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255));   // le champ est actif
+        search.GotKeyboardFocus += (_, _) => pill.BorderBrush = new SolidColorBrush(T.Accent);   // le champ est actif
         search.LostKeyboardFocus += (_, _) => pill.BorderBrush = Brushes.Transparent;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(sourceBtn); row.Children.Add(pill); row.Children.Add(styleBtn); row.Children.Add(storeBtn);
@@ -187,8 +196,8 @@ class Overlay : Window
 
         bar = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(150, 16, 16, 24)),
-            CornerRadius = new CornerRadius(14), Padding = new Thickness(8), Child = col, BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)), BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(T.Panel),
+            CornerRadius = new CornerRadius(T.Radius), Padding = new Thickness(8), Child = col, BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 40, 0, 0)
         };
@@ -215,7 +224,7 @@ class Overlay : Window
         sp.Children.Add(emptyTitle); sp.Children.Add(emptySub); sp.Children.Add(emptyBtn);
         empty = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(190, 16, 16, 24)), CornerRadius = new CornerRadius(18),
+            Background = new SolidColorBrush(T.Panel), CornerRadius = new CornerRadius(T.Radius),
             Padding = new Thickness(32), Child = sp, Visibility = Visibility.Collapsed,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
@@ -256,10 +265,10 @@ class Overlay : Window
         var sp = new StackPanel();
         sp.Children.Add(caption);
         sp.Children.Add(new TextBlock { Text = "← → ou molette : parcourir · Entrée : appliquer · Ctrl+R : aléatoire · Tab : style · Ctrl+F : chercher · Échap : fermer",
-            Foreground = Brushes.White, Opacity = .55, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextAlignment = TextAlignment.Center });
+            Foreground = new SolidColorBrush(T.Text), Opacity = .55, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextAlignment = TextAlignment.Center });
         return new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(150, 16, 16, 24)), CornerRadius = new CornerRadius(12), Padding = new Thickness(18, 10, 18, 10), Child = sp,
+            Background = new SolidColorBrush(T.Panel), CornerRadius = new CornerRadius(T.Radius), Padding = new Thickness(18, 10, 18, 10), Child = sp,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 36), IsHitTestVisible = false
         };
     }
@@ -419,9 +428,9 @@ class Overlay : Window
         if (it.Nav != 0)
         {
             var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "‹" : "›", FontSize = 56, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center });
-            sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "Page précédente" : "Page suivante", FontSize = 15, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0) });
-            c.Box.Background = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255));
+            sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "‹" : "›", FontSize = 56, Foreground = new SolidColorBrush(T.Text), HorizontalAlignment = HorizontalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "Page précédente" : "Page suivante", FontSize = 15, Foreground = new SolidColorBrush(T.Text), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0) });
+            c.Box.Background = new SolidColorBrush(T.Field);
             c.Box.Child = sp; c.Box.ClipToBounds = true;
         }
         if (it.Project != null)      // fond Wallpaper Engine : étiquette « TYPE · titre »
@@ -459,23 +468,37 @@ class Overlay : Window
         e.Width = w; e.Height = h; e.Opacity = op; e.Visibility = Visibility.Visible;
     }
 
-    // La galerie occupe toute la largeur de l'écran : on affiche toutes les cartes qui touchent l'écran,
-    // d'un bord à l'autre. Les tailles sont proportionnelles à la largeur de l'écran.
+    // La galerie occupe toute la largeur de l'écran. Les cartes éloignées ont toutes la même taille ; en devenant la carte
+    // sélectionnée, une carte s'agrandit jusqu'à la forme ENTIÈRE de son image (même format, aucun recadrage).
+    // Les positions sont cumulées : l'espacement reste juste quelle que soit la forme des cartes.
     void Layout()
     {
-        var s = Styles[cfg.Style];
         if (Sel != capSel || cards.Count != capCount) { capSel = Sel; capCount = cards.Count; UpdateCaption(); }
+        int n = cards.Count;
+        if (n == 0) return;
+        var s = Styles[cfg.Style];
         double k = Width / 1920.0, cx = Width / 2, cy = Height / 2 + 30;
-        double W0 = s.W0 * k, H0 = s.H0 * k, SW = s.SW * k, SH = s.SH * k, Gap = s.Gap * k;
-        for (int i = 0; i < cards.Count; i++)
+        double SW = s.SW * k, SH = s.SH * k, Gap = s.Gap * k;
+        double maxW = s.W0 * k, maxH = s.H0 * k * 1.25;       // zone maximale de la carte sélectionnée
+        if (wArr.Length != n) { wArr = new double[n]; hArr = new double[n]; xArr = new double[n]; }
+
+        double acc = 0;
+        for (int i = 0; i < n; i++)
+        {
+            double t = Math.Min(Math.Abs(i - pos), 1);
+            double a = cards[i].Aspect, cw = Math.Min(maxW, maxH * a), ch = cw / a;      // forme entière de l'image, dans la zone maximale
+            wArr[i] = cw + (SW - cw) * t; hArr[i] = ch + (SH - ch) * t;
+            xArr[i] = acc; acc += wArr[i] + Gap;
+        }
+        int k0 = Math.Clamp((int)Math.Floor(pos), 0, n - 1), k1 = Math.Min(k0 + 1, n - 1);
+        double f = pos - k0, c0 = xArr[k0] + wArr[k0] / 2, c1 = xArr[k1] + wArr[k1] / 2;
+        double shift = cx - (c0 + (c1 - c0) * f);              // la position « pos » est toujours au centre de l'écran
+
+        for (int i = 0; i < n; i++)
         {
             var c = cards[i];
-            double d = i - pos, ad = Math.Abs(d);
-            double t = Math.Min(ad, 1);
-            double w = W0 + (SW - W0) * t, h = H0 + (SH - H0) * t;
-            double half = (W0 + SW) / 2 + Gap;
-            double off = Math.Sign(d) * (ad <= 1 ? half * ad : half + (ad - 1) * (SW + Gap));
-            double x = cx + off - w / 2, y = cy - h / 2 - s.Rise * k * t;
+            double ad = Math.Abs(i - pos), t = Math.Min(ad, 1);
+            double w = wArr[i], h = hArr[i], x = xArr[i] + shift, y = cy - h / 2 - s.Rise * k * t;
             c.Near = ad <= 40 && x + w > -60 && x < Width + 60;
             if (!c.Near)
             {
@@ -502,7 +525,7 @@ class Overlay : Window
     bool InBand(double y)
     {
         var s = Styles[cfg.Style];
-        double k = Width / 1920.0, mh = Math.Max(s.H0, s.SH) * k, cy = Height / 2 + 30;
+        double k = Width / 1920.0, mh = Math.Max(s.H0 * 1.25, s.SH) * k, cy = Height / 2 + 30;
         double top = cy - mh / 2 - s.Rise * k - 30;
         double bot = cy + mh / 2 + (s.Refl ? mh * .5 + 8 : 0) + 30;
         return y >= top && y <= bot;
@@ -622,6 +645,7 @@ class Overlay : Window
             var (img, refl) = await Task.Run(() => Core.Thumb(c.It, c.Ct), c.Ct);
             if (closed || !c.Near) { c.State = 0; return; }
             c.B.ImageSource = img; c.R.ImageSource = refl;
+            c.Aspect = Math.Clamp(img.PixelWidth / (double)img.PixelHeight, 0.5, 2.4);
             c.Box.Background = c.B; c.Refl.Fill = c.R;
             c.State = 2;
         }
