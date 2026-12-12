@@ -50,7 +50,7 @@ sealed class Theme
     {
         Style = style, Name = name, Background = bg, Panel = panel, Field = field, Text = text, Text2 = text2, Accent = accent,
         Border = text.Length == 7 ? "#1A" + text[1..] : text,      // filet : couleur du texte à 10 %
-        Font = "Segoe UI Variable Text", FontSize = 14, PanelRadius = 12, ButtonRadius = 8, CardRadius = -1, EdgeWidth = 2, PanelOpacity = 94, Reflections = true
+        Font = "Segoe UI Variable Text", FontSize = 14, PanelRadius = 10, ButtonRadius = 6, CardRadius = -1, EdgeWidth = 2, PanelOpacity = 94, Reflections = true
     };
 
     public static readonly StyleDef[] Styles =

@@ -64,11 +64,12 @@ class MainWindow : Window
     readonly List<Action> loaders = new();              // recopient « look » dans les contrôles d'apparence
     readonly HashSet<TextBox> badColors = new();
     readonly CheckBox compactBox = Switch(), sameBox = Switch();
-    readonly TextBox themeName = new() { MinWidth = 220 };
+
     readonly TextBlock contrast = new() { TextWrapping = TextWrapping.Wrap };
     readonly StackPanel pickers = new();                // vignettes des styles et des thèmes
     readonly StackPanel editorRow = new() { Orientation = Orientation.Horizontal };
-    readonly Button editorBtn = Btn("Créer un thème");
+    readonly Button editorBtn = Btn("Modifier le thème"), createBtn = Btn("Créer un thème");
+    readonly List<(Border B, bool First, bool Last)> panelCards = new();      // cartes des réglages : arrondi relu à chaque aperçu
     readonly ComboBox editTarget = Combo();
     readonly ComboBox lang = Combo();
     public static Action<string>? Reopen;              // rouvre la fenêtre (changement de langue) : fourni par Program
@@ -120,10 +121,10 @@ class MainWindow : Window
         "</ControlTemplate.Triggers></ControlTemplate>");
     static CheckBox Switch() => new() { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
 
-    // Navigation : pilules de 40 px ; survol = fond neutre, page active = fond teinté de l'accent (les deux ne se confondent pas)
+    // Navigation : lignes de 40 px, arrondi des boutons ; survol = fond neutre, page active = fond teinté de l'accent (les deux ne se confondent pas)
     static readonly string NavXaml =
         $"<ControlTemplate {Ns} TargetType='RadioButton'><Grid Background='Transparent' Height='40' Margin='12,2'>" +
-        "<Border x:Name='bg' CornerRadius='20' BorderBrush='Transparent' BorderThickness='1'/>" +
+        "<Border x:Name='bg' CornerRadius='{DynamicResource WsButtonRadius}' BorderBrush='Transparent' BorderThickness='1'/>" +
         "<ContentPresenter x:Name='cp' Margin='16,0,12,0' VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText2}'/></Grid>" +
         "<ControlTemplate.Triggers>" +
         "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource WsField}'/><Setter TargetName='cp' Property='TextElement.Foreground' Value='{DynamicResource WsText}'/></Trigger>" +
@@ -381,20 +382,6 @@ class MainWindow : Window
     // =====================================================================================
     PageDef AppearancePage()
     {
-        loaders.Add(() => themeName.Text = look.Name);
-        AutomationProperties.SetName(themeName, "Nom du thème");
-
-        var saveAs = Btn("Enregistrer comme thème perso");
-        saveAs.Click += (_, _) =>
-        {
-            var name = themeName.Text.Trim();
-            if (name == "") { msg.Text = "⚠ Donne un nom au thème."; return; }
-            if (Theme.StyleOf(look.Style).Themes.Any(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { msg.Text = "⚠ « " + name + " » est un thème prédéfini de ce style : choisis un autre nom."; return; }
-            look.Name = name;
-            int i = Mine(look);
-            if (i >= 0) cfg.MyThemes[i] = look.Clone(); else cfg.MyThemes.Add(look.Clone());
-            if (SaveConfig()) { Dispatcher.BeginInvoke(BuildPickers); msg.Text = "✓ Thème « " + name + " » enregistré dans le style " + Theme.StyleOf(look.Style).Name; }
-        };
         var dup = Btn("Dupliquer");
         dup.Click += (_, _) =>
         {
@@ -415,16 +402,8 @@ class MainWindow : Window
             cfg.MyThemes.RemoveAt(i);
             if (SaveConfig()) { look = Theme.StyleOf(look.Style).Themes[0].Clone(); LoadLook(); msg.Text = "✓ Thème « " + name + " » supprimé"; }
         };
-        var reset = Btn("Réinitialiser");
-        reset.Click += (_, _) =>
-        {
-            var src = Source(look);
-            if (src == null) { msg.Text = "⚠ Ce thème n'est pas enregistré : rien à rétablir."; return; }
-            look = src.Clone(); LoadLook();
-            msg.Text = "Réglages du thème « " + src.Name + " » rétablis";
-        };
         var actions = new WrapPanel();
-        foreach (var b in new[] { saveAs, dup, del, reset }) { b.Margin = new Thickness(0, 0, 8, 6); actions.Children.Add(b); }
+        foreach (var b in new[] { dup, del }) { b.Margin = new Thickness(0, 0, 8, 6); actions.Children.Add(b); }
 
         // Même style partout, ou un style et un thème pour chacun
         sameBox.IsChecked = same;
@@ -444,16 +423,27 @@ class MainWindow : Window
         editTarget.ItemsSource = new[] { "Thème des paramètres", "Thème de la galerie" }.Select(L.T).ToArray();
         editTarget.Margin = new Thickness(12, 0, 0, 0);
         editTarget.SelectionChanged += (_, _) => { if (!loading && (editTarget.SelectedIndex == 1) != editGallery) { SwapTarget(); LoadLook(); } };
+        // « Créer un thème » : nouvelle pastille « Thème personnalisé » (couleurs du thème actuel), choisie, éditeur ouvert ; le stylo de la pastille la renomme
+        createBtn.Click += (_, _) =>
+        {
+            var n = look.Style == "dynamique" ? Theme.Resolved(look).Clone() : look.Clone();      // un thème perso garde des couleurs fixes
+            n.Style = "fixe";
+            string name = L.T("Thème personnalisé");
+            for (int k = 2; Exists(n.Style, name); k++) name = L.T("Thème personnalisé") + " " + k;
+            n.Name = name;
+            cfg.MyThemes.Add(n.Clone());
+            look = n; editorOpen = true;
+            if (SaveConfig()) { LoadLook(); Dispatcher.BeginInvoke(Render); }
+        };
         editorBtn.Click += (_, _) =>
         {
             editorOpen = !editorOpen;
             if (!editorOpen && editGallery) SwapTarget();
-            if (editorOpen && look.Style == "dynamique") { look = Theme.Resolved(look).Clone(); look.Style = "fixe"; }      // un thème perso garde des couleurs fixes
             LoadLook();
-            if (editorOpen && Theme.IsBuiltin(look)) themeName.Text = look.Name + " perso";      // nom proposé pour le nouveau thème
             Dispatcher.BeginInvoke(Render);
         };
-        editorRow.Children.Add(editorBtn); editorRow.Children.Add(editTarget);
+        createBtn.Margin = editorBtn.Margin = new Thickness(0, 0, 8, 0);
+        editorRow.Children.Add(createBtn); editorRow.Children.Add(editorBtn); editorRow.Children.Add(editTarget);
 
         AutomationProperties.SetName(compactBox, "Affichage compact");
         compactBox.IsChecked = compact;
@@ -476,12 +466,15 @@ class MainWindow : Window
                 new Item("Disposition des cartes", "Arc, Bandes ou Cartes. Dans la galerie, la touche Tab change aussi de disposition", style),
                 new Item("Flou de l'arrière-plan", "Derrière la galerie, à son ouverture", blur),
             }),
-            new Section("Fenêtre des paramètres", "\uE737", new[] { new Item("Affichage compact", "Réduit les espaces entre les réglages", compactBox) }),
-            new Section("Thème perso", "\uE70F", new[]
+            new Section("Arrondis", "\uE8D2", new[]
             {
-                new Item("Nom", "Pour enregistrer les réglages actuels comme thème perso", themeName),
-                new Item("", null, actions, true),
-            }, "Un thème perso est rattaché au style dans lequel il est créé.", true),
+                new Item("Arrondi des panneaux", null, Slide("Arrondi des panneaux", 0, 32, 1, l => l.PanelRadius, (l, v) => l.PanelRadius = v, Px)),
+                new Item("Arrondi des boutons", null, Slide("Arrondi des boutons", 0, 24, 1, l => l.ButtonRadius, (l, v) => l.ButtonRadius = v, Px)),
+                new Item("Arrondi des cartes", "Galerie", Slide("Arrondi des cartes", -1, 40, 1, l => l.CardRadius, (l, v) => l.CardRadius = v, v => v < 0 ? L.T("selon la disposition") : Px(v))),
+            }, "Gardés quand tu changes de thème."),
+            new Section("Fenêtre des paramètres", "\uE737", new[] { new Item("Affichage compact", "Réduit les espaces entre les réglages", compactBox) }),
+            new Section("Thème perso", "\uE70F", new[] { new Item("", null, actions, true) },
+                "Les modifications sont gardées automatiquement dans le thème. Le stylo de sa pastille le renomme.", true),
             new Section("Couleurs", "\uE790", new[]
             {
                 new Item("Fond", "Fond de cette fenêtre", ColorField("Fond", l => l.Background, (l, v) => l.Background = v, false)),
@@ -496,15 +489,12 @@ class MainWindow : Window
             }, null, true),
             new Section("Formes et texte", "\uE8D2", new[]
             {
-                new Item("Arrondi des panneaux", null, Slide("Arrondi des panneaux", 0, 32, 1, l => l.PanelRadius, (l, v) => l.PanelRadius = v, Px)),
-                new Item("Arrondi des boutons", null, Slide("Arrondi des boutons", 0, 24, 1, l => l.ButtonRadius, (l, v) => l.ButtonRadius = v, Px)),
                 new Item("Police", null, Pick("Police", fonts, l => l.Font, (l, v) => l.Font = v)),
                 new Item("Taille du texte", null, Slide("Taille du texte", 11, 18, 1, l => l.FontSize, (l, v) => l.FontSize = v, Px)),
             }, null, true),
             new Section("Galerie : panneaux et cartes", "\uE8A9", new[]
             {
                 new Item("Opacité des panneaux", null, Slide("Opacité des panneaux", 40, 100, 5, l => l.PanelOpacity, (l, v) => l.PanelOpacity = (int)v, Pct)),
-                new Item("Arrondi des cartes", null, Slide("Arrondi des cartes", -1, 40, 1, l => l.CardRadius, (l, v) => l.CardRadius = v, v => v < 0 ? L.T("selon la disposition") : Px(v))),
                 new Item("Épaisseur du contour", "Autour de la carte sélectionnée", Slide("Épaisseur du contour", 0, 6, 1, l => l.EdgeWidth, (l, v) => l.EdgeWidth = v, Px)),
                 new Item("Taille de la barre", null, Slide("Taille de la barre", 80, 150, 5, l => l.BarScale, (l, v) => l.BarScale = (int)v, Pct)),
                 new Item("Nom du fond en bas de la galerie", null, Toggle("Nom du fond en bas de la galerie", l => l.ShowFooter, (l, v) => l.ShowFooter = v)),
@@ -526,7 +516,8 @@ class MainWindow : Window
     {
         loading = true;
         foreach (var l in loaders) l();
-        editorBtn.Content = L.T(editorOpen ? "Fermer l'éditeur" : "Créer un thème");
+        editorBtn.Content = L.T(editorOpen ? "Fermer l'éditeur" : "Modifier le thème");
+        editorBtn.Visibility = editorOpen || Mine(look) >= 0 ? Visibility.Visible : Visibility.Collapsed;      // seul un thème perso se modifie
         editTarget.Visibility = editorOpen && !same ? Visibility.Visible : Visibility.Collapsed;
         editTarget.SelectedIndex = editGallery ? 1 : 0;
         loading = false;
@@ -550,7 +541,7 @@ class MainWindow : Window
     {
         var path = Theme.WallpaperPath();
         var pal = Theme.Wallpaper().Palette;
-        var img = Res(new Border { Width = 176, Height = 99, CornerRadius = new CornerRadius(14) }, Border.BorderBrushProperty, "WsBorder");
+        var img = Res(Res(new Border { Width = 176, Height = 99 }, Border.BorderBrushProperty, "WsBorder"), Border.CornerRadiusProperty, "WsPanelRadius");
         img.SetResourceReference(Border.BackgroundProperty, "WsField");
         string size = "";
         if (path != null)
@@ -590,13 +581,13 @@ class MainWindow : Window
             pickers.Children.Add(Small(new TextBlock { Text = L.T(st.Name), Margin = new Thickness(0, 0, 0, 8) }));
             var wp = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
             foreach (var t in st.Themes.Concat(cfg.MyThemes.Where(m => m.Style == st.Id)))
-                wp.Children.Add(Tile(t, st.Themes.Contains(t) ? L.T(t.Name) : t.Name + L.T(" (perso)"), t.Style == l.Style && t.Name == l.Name, () => Choose(gallery, t)));
+                wp.Children.Add(Tile(t, st.Themes.Contains(t) ? L.T(t.Name) : t.Name, t.Style == l.Style && t.Name == l.Name, () => Choose(gallery, t), !st.Themes.Contains(t)));
             pickers.Children.Add(wp);
         }
     }
 
     // Pastille d'un thème, dessinée avec ses propres couleurs : fond, puis panneau, texte et accent
-    Button Tile(Look t, string label, bool sel, Action pick)
+    Button Tile(Look t, string label, bool sel, Action pick, bool mine = false)
     {
         var th = Theme.From(t);
         var bg = Solid(th.Background);
@@ -606,25 +597,71 @@ class MainWindow : Window
                 BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Color.FromArgb(48, th.Text.R, th.Text.G, th.Text.B)) });
         var sp = new StackPanel();
         sp.Children.Add(dots);
-        sp.Children.Add(new TextBlock { Text = label, Foreground = new SolidColorBrush(th.Text), FontSize = 13, Margin = new Thickness(0, 10, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+        var name = new TextBlock { Text = label, Foreground = new SolidColorBrush(th.Text), FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var row = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        if (mine) row.Children.Add(RenameButton(t, name, row, th));
+        row.Children.Add(name);
+        sp.Children.Add(row);
         var box = new Border
         {
-            Width = 148, Margin = new Thickness(0, 0, 8, 8), Child = sp, CornerRadius = new CornerRadius(18),
+            Width = 148, Margin = new Thickness(0, 0, 8, 8), Child = sp,
             Padding = new Thickness(sel ? 12 : 14), BorderThickness = new Thickness(sel ? 2 : 0),      // seul le thème choisi a un contour (accent)
             Background = new SolidColorBrush(bg), BorderBrush = new SolidColorBrush(Color.FromArgb(40, th.Text.R, th.Text.G, th.Text.B))
         };
         if (sel) box.SetResourceReference(Border.BorderBrushProperty, "WsAccent");
+        box.SetResourceReference(Border.CornerRadiusProperty, "WsPanelRadius");
         var b = new Button { Content = box, Template = TileTpl, Cursor = Cursors.Hand };
         AutomationProperties.SetName(b, label + (sel ? " (choisi)" : ""));
         b.Click += (_, _) => pick();
         return b;
     }
 
+    // Stylo d'une pastille de thème perso : le nom devient un champ ; Entrée ou clic ailleurs valide, Échap annule
+    Button RenameButton(Look t, TextBlock name, DockPanel row, Theme th)
+    {
+        var pen = new Button { Template = TileTpl, Cursor = Cursors.Hand, Margin = new Thickness(6, 0, 0, 0), ToolTip = L.T("Renommer"),
+            Content = new TextBlock { Text = "\uE70F", FontFamily = new FontFamily(Icons), FontSize = 13, Foreground = new SolidColorBrush(th.Text2), VerticalAlignment = VerticalAlignment.Center } };
+        AutomationProperties.SetName(pen, L.T("Renommer") + " " + t.Name);
+        DockPanel.SetDock(pen, Dock.Right);
+        pen.Click += (_, e) =>
+        {
+            e.Handled = true;
+            var tb = new TextBox { Text = t.Name, FontSize = 13, Padding = new Thickness(2, 0, 2, 0), MinHeight = 0 };
+            AutomationProperties.SetName(tb, "Nom du thème");
+            bool done = false;
+            void End(bool ok)
+            {
+                if (done) return; done = true;
+                var n = tb.Text.Trim();
+                if (ok && n != t.Name && n != "")
+                {
+                    if (Exists(t.Style, n)) msg.Text = "⚠ « " + n + " » existe déjà : choisis un autre nom.";
+                    else
+                    {
+                        int i = cfg.MyThemes.FindIndex(m => m.Style == t.Style && m.Name == t.Name);
+                        foreach (var l in new[] { look, other }) if (l.Style == t.Style && l.Name == t.Name) l.Name = n;
+                        if (i >= 0) cfg.MyThemes[i].Name = n;
+                        Save();
+                    }
+                }
+                Dispatcher.BeginInvoke(BuildPickers);
+            }
+            tb.KeyDown += (_, k) => { if (k.Key == Key.Enter) End(true); else if (k.Key == Key.Escape) { k.Handled = true; End(false); } };
+            tb.LostKeyboardFocus += (_, _) => End(true);
+            row.Children.Clear(); row.Children.Add(tb);
+            Dispatcher.BeginInvoke(() => { tb.Focus(); tb.SelectAll(); }, System.Windows.Threading.DispatcherPriority.Input);
+        };
+        return pen;
+    }
+
     // Choix d'une pastille : thème des paramètres, de la galerie, ou des deux
     void Choose(bool gallery, Look t)
     {
-        if (same || gallery == editGallery) { look = t.Clone(); LoadLook(); }
-        else { other = t.Clone(); Dispatcher.BeginInvoke(BuildPickers); }
+        // les arrondis sont un réglage à part : ils restent ceux choisis, quel que soit le thème
+        var cur = same || gallery == editGallery ? look : other;
+        var n = t.Clone(); n.PanelRadius = cur.PanelRadius; n.ButtonRadius = cur.ButtonRadius; n.CardRadius = cur.CardRadius;
+        if (same || gallery == editGallery) { look = n; LoadLook(); }
+        else { other = n; Dispatcher.BeginInvoke(BuildPickers); }
         AutoSave();
     }
 
@@ -743,6 +780,7 @@ class MainWindow : Window
     {
         var t = Theme.From(look);
         var (bg, panel) = Paint(this, t);
+        CardRadii(t.Radius);
         static SolidColorBrush B(Color c) => new(c);
 
         // Lisibilité : texte sur le fond, sur les panneaux et sur les champs
@@ -764,6 +802,7 @@ class MainWindow : Window
     void Render()
     {
         rendered = look.Style;
+        panelCards.Clear();
         // Navigation : nom de l'application, palette du fond actuel (d'où viennent les couleurs), pages
         var nav = new StackPanel();
         var brand = new StackPanel { Margin = new Thickness(28, 20, 20, 20) };      // aligné sur les icônes des pages
@@ -866,10 +905,23 @@ class MainWindow : Window
         var sp = new StackPanel();
         for (int i = 0; i < cards.Count; i++)
         {
-            double top = i == 0 ? 22 : 6, bot = i == cards.Count - 1 ? 22 : 6;
-            sp.Children.Add(Res(new Border { Child = cards[i], CornerRadius = new CornerRadius(top, top, bot, bot), Margin = new Thickness(0, i == 0 ? 0 : 3, 0, 0) }, Border.BackgroundProperty, "WsPanel"));
+            var b = Res(new Border { Child = cards[i], Margin = new Thickness(0, i == 0 ? 0 : 3, 0, 0) }, Border.BackgroundProperty, "WsPanel");
+            panelCards.Add((b, i == 0, i == cards.Count - 1));
+            sp.Children.Add(b);
         }
+        CardRadii(Theme.From(look).Radius);
         return sp;
+    }
+
+    // Arrondi du thème aux extrémités d'un groupe, plus petit entre deux cartes d'un même groupe
+    void CardRadii(double r)
+    {
+        double inner = Math.Min(4, r);
+        foreach (var (b, first, last) in panelCards)
+        {
+            double top = first ? r : inner, bot = last ? r : inner;
+            b.CornerRadius = new CornerRadius(top, top, bot, bot);
+        }
     }
 
     static ScrollViewer Scroll(UIElement e) => new() { Content = e, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -1078,6 +1130,8 @@ class MainWindow : Window
         cfg.UiScale = UiScales[Math.Max(0, uiScale.SelectedIndex)];
         foreach (var (name, tb) in keys) cfg.SetKey(name, tb.Text.Trim());
         // Apparence
+        foreach (var l in same ? new[] { look } : new[] { look, other })      // thème perso choisi : ses modifications y sont gardées
+        { int i = Mine(l); if (i >= 0) cfg.MyThemes[i] = l.Clone(); }
         cfg.Look = SLook.Clone(); cfg.SameStyle = same; cfg.GalleryLook = same ? null : GLook.Clone(); cfg.Compact = compact;
         Core.EnsureFolder(cfg); folder.Text = cfg.Folder;      // champ vide = retour au dossier par défaut
         cfg.FirstRunDone = true;
