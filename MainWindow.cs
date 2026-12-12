@@ -224,12 +224,6 @@ class MainWindow : Window
         log.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(Log.FilePath) { UseShellExecute = true })?.Dispose(); } catch { msg.Text = "Aucun journal pour l'instant."; } };
         var general = new PageDef("Général", "", new[]
         {
-            new Section("Raccourcis clavier", "", new[]
-            {
-                new Item("Ouvrir la galerie", null, HotkeyField(HotkeyHost.Gallery, () => cfg.Hotkey, v => cfg.Hotkey = v, false)),
-                new Item("Fond suivant", "Sans ouvrir la galerie", HotkeyField(HotkeyHost.Next, () => cfg.HotkeyNext, v => cfg.HotkeyNext = v, true)),
-                new Item("Fond précédent", "Remonte l'historique", HotkeyField(HotkeyHost.Prev, () => cfg.HotkeyPrev, v => cfg.HotkeyPrev = v, true)),
-            }, "Clique dans un champ, puis appuie sur la combinaison (avec Ctrl, Alt, Maj ou Win). Elle est appliquée tout de suite ; Échap annule, Suppr désactive (suivant / précédent)."),
             new Section("Système", "", new[]
             {
                 new Item("Lancer WallSwitch au démarrage de Windows", null, startup),
@@ -241,6 +235,22 @@ class MainWindow : Window
                 new Item("Vider le cache", cacheInfo, clear),
                 new Item("Journal de diagnostic", "Erreurs et événements notés par WallSwitch", log),
             }),
+        });
+
+        // Raccourcis : globaux (partout dans Windows) et touches de la galerie
+        var resetKeys = Btn("Rétablir les touches par défaut");
+        var galleryRows = Overlay.GalleryKeys.Select(g => new Item(g.Name, null, GalleryKeyField(g))).ToList();
+        resetKeys.Click += (_, _) => { cfg.GalleryKeys.Clear(); if (SaveConfig()) { foreach (var tb in galleryKeyBoxes) tb.Text = Overlay.Pretty(Overlay.KeyOf(cfg, (string)tb.Tag)); msg.Text = ""; } };
+        galleryRows.Add(new Item("", null, resetKeys));
+        var shortcuts = new PageDef("Raccourcis", "\uE765", new[]
+        {
+            new Section("Partout dans Windows", "", new[]
+            {
+                new Item("Ouvrir la galerie", null, HotkeyField(HotkeyHost.Gallery, () => cfg.Hotkey, v => cfg.Hotkey = v, false)),
+                new Item("Fond suivant", "Sans ouvrir la galerie", HotkeyField(HotkeyHost.Next, () => cfg.HotkeyNext, v => cfg.HotkeyNext = v, true)),
+                new Item("Fond précédent", "Remonte l'historique", HotkeyField(HotkeyHost.Prev, () => cfg.HotkeyPrev, v => cfg.HotkeyPrev = v, true)),
+            }, "Clique dans un champ, puis appuie sur la combinaison (avec Ctrl, Alt, Maj ou Win). Elle est appliquée tout de suite ; Échap annule, Suppr désactive (suivant / précédent)."),
+            new Section("Dans la galerie", "", galleryRows.ToArray(), "Clique dans un champ, puis appuie sur la touche ou la combinaison. Échap ferme toujours la galerie. Dans la recherche, seules les combinaisons avec Ctrl ou Alt agissent."),
         });
 
         // Fonds d'écran
@@ -331,7 +341,7 @@ class MainWindow : Window
                 "Colle une clé API pour activer une source : elle apparaîtra ensuite dans le bouton « Source » de la galerie. Les clés sont chiffrées pour ton compte Windows."),
         });
 
-        return new[] { general, walls, rotation, sources, AppearancePage() };
+        return new[] { general, shortcuts, walls, rotation, sources, AppearancePage() };
     }
 
     // =====================================================================================
@@ -466,7 +476,7 @@ class MainWindow : Window
                 new Item("Épaisseur du contour", "Autour de la carte sélectionnée", Slide("Épaisseur du contour", 0, 6, 1, l => l.EdgeWidth, (l, v) => l.EdgeWidth = v, Px)),
                 new Item("Taille de la barre", null, Slide("Taille de la barre", 80, 150, 5, l => l.BarScale, (l, v) => l.BarScale = (int)v, Pct)),
                 new Item("Reflets sous les cartes", "Avec la disposition Cartes", Toggle("Reflets sous les cartes", l => l.Reflections, (l, v) => l.Reflections = v)),
-                new Item("Raccourcis en bas de la galerie", null, Toggle("Raccourcis en bas de la galerie", l => l.ShowFooter, (l, v) => l.ShowFooter = v)),
+                new Item("Nom du fond en bas de la galerie", null, Toggle("Nom du fond en bas de la galerie", l => l.ShowFooter, (l, v) => l.ShowFooter = v)),
             }, null, true),
         });
     }
@@ -866,6 +876,30 @@ class MainWindow : Window
                 Keyboard.ClearFocus();
             }
             else msg.Text = "⚠ " + combo + " est invalide ou déjà utilisé par une autre application.";
+        };
+        return tb;
+    }
+
+    /// <summary>Champ de saisie d'une touche de la galerie (une touche seule suffit).</summary>
+    readonly List<TextBox> galleryKeyBoxes = new();
+    UIElement GalleryKeyField(Overlay.GalleryKey g)
+    {
+        string Shown() => Overlay.Pretty(Overlay.KeyOf(cfg, g.Id));
+        var tb = new TextBox { IsReadOnly = true, Text = Shown(), Width = 220, TextAlignment = TextAlignment.Center, Cursor = Cursors.Hand, Tag = g.Id };
+        galleryKeyBoxes.Add(tb);
+        tb.GotKeyboardFocus += (_, _) => tb.Text = "Appuie sur une touche…";
+        tb.LostKeyboardFocus += (_, _) => tb.Text = Shown();
+        tb.PreviewKeyDown += (_, e) =>
+        {
+            e.Handled = true;
+            var k = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (k is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+            if (k == Key.Escape) { Keyboard.ClearFocus(); return; }
+            var combo = Overlay.Combo(k, Keyboard.Modifiers);
+            var other = Overlay.GalleryKeys.FirstOrDefault(o => o.Id != g.Id && Overlay.Pretty(Overlay.KeyOf(cfg, o.Id)) == Overlay.Pretty(combo));
+            if (other != null) { msg.Text = "⚠ " + Overlay.Pretty(combo) + " sert déjà à « " + other.Name + " »."; return; }
+            if (combo == g.Default) cfg.GalleryKeys.Remove(g.Id); else cfg.GalleryKeys[g.Id] = combo;
+            if (SaveConfig()) { msg.Text = ""; Keyboard.ClearFocus(); }
         };
         return tb;
     }

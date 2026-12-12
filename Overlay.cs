@@ -129,6 +129,7 @@ class Overlay : Window
             root.Children.Add(e);
         }
         Content = root;
+        PlaceBar();
 
         MouseLeftButtonDown += (_, e) => { if (!bar.IsMouseOver && !empty.IsMouseOver && !InBand(e.GetPosition(this).Y)) Close(); };
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
@@ -143,7 +144,7 @@ class Overlay : Window
         PreviewTextInput += (_, e) =>
         {
             if (Keyboard.FocusedElement is TextBox || e.Text.Length != 1 || char.IsControl(e.Text[0])) return;
-            if (e.Text == "?") { keys.Visibility = keys.IsVisible ? Visibility.Collapsed : Visibility.Visible; e.Handled = true; return; }      // ? : affiche ou cache les raccourcis
+
             search.Focus(); search.Text += e.Text; search.CaretIndex = search.Text.Length; e.Handled = true;
         };
         // On force le premier plan : sinon la frappe dans la recherche peut partir vers l'application précédente.
@@ -252,6 +253,15 @@ class Overlay : Window
         return bar;
     }
 
+    // La barre se place juste au-dessus de la bande des cartes (sa hauteur dépend de la disposition)
+    void PlaceBar()
+    {
+        var s = Styles[cfg.Style];
+        double k = Width / 1920.0, mh = Math.Max(s.H0 * 1.25, s.SH) * k, top = Height / 2 + 30 - mh / 2 - s.Rise * k;
+        bar.VerticalAlignment = VerticalAlignment.Bottom;
+        bar.Margin = new Thickness(0, 0, 0, Math.Min(Height - top + 28 * k, Height - 90 * k));
+    }
+
     void ScheduleSearch()
     {
         searchTimer.Interval = TimeSpan.FromMilliseconds(Core.IsOffline(source) ? 250 : 600);   // plus long en ligne : ménage les quotas des API
@@ -287,67 +297,92 @@ class Overlay : Window
         empty.Visibility = Visibility.Visible;
     }
 
+    // ---------- Raccourcis de la galerie : modifiables dans Paramètres > Raccourcis (Échap ferme toujours) ----------
+    internal record GalleryKey(string Id, string Name, string Default);
+    internal static readonly GalleryKey[] GalleryKeys =
+    {
+        new("prev", "Fond précédent", "Left"), new("next", "Fond suivant", "Right"),
+        new("apply", "Appliquer le fond", "Enter"), new("fav", "Ajouter aux favoris / retirer", "Ctrl+D"),
+        new("random", "Fond au hasard", "Ctrl+R"), new("reveal", "Montrer dans l'Explorateur", "Ctrl+E"),
+        new("delete", "Mettre à la corbeille", "Delete"), new("layout", "Changer de disposition", "Tab"),
+        new("search", "Aller à la recherche", "Ctrl+F"), new("prevpage", "Page précédente", "PageUp"), new("nextpage", "Page suivante", "PageDown"),
+    };
+    internal static string KeyOf(Config c, string id) => c.GalleryKeys.TryGetValue(id, out var k) ? k : GalleryKeys.First(g => g.Id == id).Default;
+
+    /// <summary>Combinaison au format « Ctrl+Alt+Shift+Touche », comme les raccourcis globaux.</summary>
+    internal static string Combo(Key k, ModifierKeys m)
+    {
+        var p = new List<string>();
+        if (m.HasFlag(ModifierKeys.Control)) p.Add("Ctrl");
+        if (m.HasFlag(ModifierKeys.Alt)) p.Add("Alt");
+        if (m.HasFlag(ModifierKeys.Shift)) p.Add("Shift");
+        if (m.HasFlag(ModifierKeys.Windows)) p.Add("Win");
+        p.Add(k.ToString());
+        return string.Join("+", p);
+    }
+
+    // Comparaison par valeur de touche : « Enter » et « Return », « PageUp » et « Prior » sont la même touche
+    static bool Match(string combo, Key k, ModifierKeys m)
+    {
+        var p = combo.Split('+');
+        if (!Enum.TryParse<Key>(p[^1], true, out var key) || key != k) return false;
+        var mods = ModifierKeys.None;
+        foreach (var x in p[..^1]) mods |= x switch { "Ctrl" => ModifierKeys.Control, "Alt" => ModifierKeys.Alt, "Shift" => ModifierKeys.Shift, "Win" => ModifierKeys.Windows, _ => ModifierKeys.None };
+        return mods == m;
+    }
+
+    /// <summary>Nom lisible d'une combinaison (« Return » → « Entrée »…).</summary>
+    internal static string Pretty(string combo) => string.Join("+", combo.Split('+').Select(x => x switch
+    {
+        "Return" or "Enter" => "Entrée", "Delete" => "Suppr", "Escape" => "Échap", "Left" => "←", "Right" => "→", "Up" => "↑", "Down" => "↓",
+        "PageUp" or "Prior" => "Page préc.", "PageDown" or "Next" => "Page suiv.", "Back" => "Retour arrière", "Space" => "Espace", "Shift" => "Maj",
+        _ => x.StartsWith("D") && x.Length == 2 && char.IsDigit(x[1]) ? x[1..] : x
+    }));
+
     void OnKey(object s, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        var k = e.Key == Key.System ? e.SystemKey : e.Key;
+        var m = Keyboard.Modifiers;
+        if (k == Key.Escape)
         {
             if (confirmAct != null || empty.Visibility == Visibility.Visible && cards.Count > 0) { confirmAct = null; ShowEmpty(null, null, null, null); }   // ferme d'abord la question
             else Close();
             e.Handled = true; return;
         }
-        if (e.Key == Key.Tab) { CycleStyle(); e.Handled = true; return; }
-        bool ctrl = Keyboard.Modifiers == ModifierKeys.Control;
-        if (e.Key == Key.F && ctrl) { search.Focus(); e.Handled = true; return; }
-        if (e.Key == Key.R && ctrl) { RandomPick(); e.Handled = true; return; }
-        if (e.Key == Key.D && ctrl) { ToggleFavorite(); e.Handled = true; return; }
-        if (e.Key == Key.E && ctrl) { RevealSelected(); e.Handled = true; return; }
-        if (Keyboard.FocusedElement is TextBox) return;
-        switch (e.Key)
+        var act = GalleryKeys.FirstOrDefault(g => Match(KeyOf(cfg, g.Id), k, m))?.Id;
+        if (act == null) return;
+        // Dans la recherche, une touche sans Ctrl ni Alt sert à écrire (sauf Tab)
+        if (Keyboard.FocusedElement is TextBox && (m & (ModifierKeys.Control | ModifierKeys.Alt)) == 0 && k != Key.Tab) return;
+        switch (act)
         {
-            case Key.Delete: AskDelete(); break;
-            case Key.Left: Go(Sel - 1); break;
-            case Key.Right: Go(Sel + 1); break;
-            case Key.PageUp: ChangePage(-1); break;
-            case Key.PageDown: ChangePage(1); break;
-            case Key.Enter: if (cards.Count > 0) Pick(cards[Sel]); break;
-            default: return;
+            case "prev": Go(Sel - 1); break;
+            case "next": Go(Sel + 1); break;
+            case "apply": if (cards.Count > 0) Pick(cards[Sel]); break;
+            case "fav": ToggleFavorite(); break;
+            case "random": RandomPick(); break;
+            case "reveal": RevealSelected(); break;
+            case "delete": AskDelete(); break;
+            case "layout": CycleStyle(); break;
+            case "search": search.Focus(); break;
+            case "prevpage": ChangePage(-1); break;
+            case "nextpage": ChangePage(1); break;
         }
         e.Handled = true;
     }
 
-    // Pied de page : nom du fond sélectionné, puis taille et position en chiffres. Les raccourcis n'apparaissent qu'avec la touche ?
+    // Pied de page : nom du fond sélectionné, puis sa taille en chiffres
     readonly TextBlock meta = new() { FontSize = 12, Opacity = .7, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
-    readonly WrapPanel keys = new() { HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 720, Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
     UIElement MakeFoot()
     {
         var sp = new StackPanel();
         caption.FontSize = 15; caption.FontWeight = FontWeights.Normal;
         meta.FontFamily = Theme.Mono; meta.Foreground = new SolidColorBrush(T.Text);
         sp.Children.Add(caption); sp.Children.Add(meta);
-        foreach (var (k, what) in new[] { ("← →", "parcourir"), ("Entrée", "appliquer"), ("Ctrl+D", "favori"), ("Ctrl+R", "aléatoire"),
-                                           ("Ctrl+E", "Explorateur"), ("Suppr", "corbeille"), ("Tab", "disposition"), ("Échap", "fermer") })
-            keys.Children.Add(Keycap(k, what));
-        sp.Children.Add(keys);
         return Skin(new Border
         {
-            Padding = new Thickness(20, 10, 20, 10), Child = sp,
+            Padding = new Thickness(20, 10, 20, 10), Child = sp, Visibility = T.ShowFooter ? Visibility.Visible : Visibility.Collapsed,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 24), IsHitTestVisible = false
         });
-    }
-
-    // Touche dessinée (chiffres en mono) suivie de son action
-    UIElement Keycap(string key, string what)
-    {
-        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 4, 8, 4) };
-        var fg = new SolidColorBrush(T.Text);
-        sp.Children.Add(new Border
-        {
-            Background = new SolidColorBrush(T.Field), BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1),
-            Child = new TextBlock { Text = key, FontSize = 11, Foreground = fg, FontFamily = Theme.Mono }
-        });
-        sp.Children.Add(new TextBlock { Text = what, FontSize = 12, Opacity = .7, Foreground = fg, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
-        return sp;
     }
     void UpdateCaption()
     {
@@ -357,7 +392,9 @@ class Overlay : Window
             : it.Project != null ? TypeLabel(it.Type) + (it.Video == null ? " (WE)" : "") + " · " + it.Title
             : it.Title ?? (it.Local != null ? System.IO.Path.GetFileNameWithoutExtension(it.Local) : it.Id);
         caption.Text = (it.Nav == 0 && Library.IsFavorite(it.Key) ? "★ " : "") + name;
-        meta.Text = (it.W > 0 ? it.W + " × " + it.H + "  ·  " : "") + (Sel + 1) + " / " + cards.Count + (T.ShowFooter ? "    ? raccourcis" : "");
+        meta.Text = it.W > 0 ? it.W + " × " + it.H : "";
+        meta.Visibility = meta.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        status.Text = (Sel + 1) + " / " + cards.Count + (Core.IsOffline(source) ? "" : " · page " + page);      // position, à la place du nombre d'images
     }
 
     // Ctrl+R : choisit et applique un fond au hasard dans la liste affichée
@@ -374,6 +411,7 @@ class Overlay : Window
     {
         cfg.Style = (cfg.Style + 1) % Styles.Length;
         SetLabel(styleBtn, Styles[cfg.Style].Name);
+        PlaceBar();
         try { cfg.Save(); } catch { }
         Layout();
     }
@@ -592,7 +630,7 @@ class Overlay : Window
         pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
         SetLoading(false);
         Layout();
-        status.Text = items.Count == 0 ? "" : source == "Local" ? items.Count + " image(s)" : Core.IsOffline(source) ? items.Count + " fond(s)" : "Page " + page;
+        capSel = -1; if (items.Count == 0) status.Text = "";      // le compteur « position / total » est réécrit au prochain affichage
         ShowEmpty(title, sub, btn, act);
     }
 
