@@ -858,7 +858,7 @@ class MainWindow : Window
             if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = L.T(s.Note), Margin = new Thickness(20, 10, 20, 0) }));
         }
         // Bouton « Galerie » en bas à gauche, sous les pages, teinté de l'accent comme la page active
-        var open = new Button { Template = Tpl(GalleryBtnXaml), Cursor = Cursors.Hand, FocusVisualStyle = null, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(12, 0, 12, 20) };
+        var open = new Button { Template = Tpl(GalleryBtnXaml), Cursor = Cursors.Hand, FocusVisualStyle = null, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(12) };      // même marge sur les côtés et en bas
         var ol = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         ol.Children.Add(Glyph("\uE8B9", 20));
         ol.Children.Add(new TextBlock { Text = L.T("Galerie"), FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
