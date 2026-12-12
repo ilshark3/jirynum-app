@@ -321,8 +321,8 @@ class MainWindow : Window
                 new Item("Ouvrir la galerie", null, HotkeyField(HotkeyHost.Gallery, () => cfg.Hotkey, v => cfg.Hotkey = v, false)),
                 new Item("Fond suivant", "Sans ouvrir la galerie", HotkeyField(HotkeyHost.Next, () => cfg.HotkeyNext, v => cfg.HotkeyNext = v, true)),
                 new Item("Fond précédent", "Remonte l'historique", HotkeyField(HotkeyHost.Prev, () => cfg.HotkeyPrev, v => cfg.HotkeyPrev = v, true)),
-            }, "Clique dans un champ puis appuie sur la combinaison. Échap annule, Suppr désactive."),
-            new Section("Dans la galerie", "", galleryRows.ToArray(), "Clique dans un champ puis appuie sur la touche. Échap ferme toujours la galerie."),
+            }),
+            new Section("Dans la galerie", "", galleryRows.ToArray()),
         });
 
         // Fonds d'écran
@@ -422,15 +422,13 @@ class MainWindow : Window
         }
         var sources = new PageDef("Sources en ligne", "", new[]
         {
-            new Section("Filtres", "", new[] { new Item("Résolution minimale", null, minRes), new Item("Orientation", null, orient) },
-                "Pour Wallhaven, Pexels et Unsplash."),
+            new Section("Filtres", "", new[] { new Item("Résolution minimale", null, minRes), new Item("Orientation", null, orient) }),
             new Section("Wallpaper Engine", "", new[]
             {
                 new Item("Fonds installés", "Ils apparaissent dans la galerie. Wallpaper Engine se lance tout seul pour les scènes.", weStore),
                 new Item("Dossier de Wallpaper Engine", weInfo, FolderRow(weFolder, "Dossier de Wallpaper Engine (contient wallpaper64.exe)"), true),
-            }, "Seulement si la détection automatique échoue."),
-            new Section("Clés API", "", apiItems.ToArray(),
-                "Une clé active une source dans la galerie. Les clés sont chiffrées."),
+            }),
+            new Section("Clés API", "", apiItems.ToArray()),
         });
 
         return new[] { general, shortcuts, walls, rotation, sources, AppearancePage() };
@@ -516,10 +514,10 @@ class MainWindow : Window
         {
             new Section("Thème", "\uE771", new[]
             {
-                new Item("Même thème pour la galerie et les paramètres", "Décoché : un thème pour chacune", sameBox),
+                new Item("Même thème pour la galerie et les paramètres", null, sameBox),
                 new Item("", null, pickers, true),
                 new Item("", null, editorRow, true),
-            }, "La galerie l'utilise à sa prochaine ouverture."),
+            }),
             new Section("Galerie", "\uE8A9", new[]
             {
                 new Item("Disposition des cartes", "Tab dans la galerie change aussi la disposition", style),
@@ -530,7 +528,7 @@ class MainWindow : Window
                 new Item("Arrondi des panneaux", null, Slide("Arrondi des panneaux", 0, 32, 1, l => l.PanelRadius, (l, v) => l.PanelRadius = v, Px)),
                 new Item("Arrondi des boutons", null, Slide("Arrondi des boutons", 0, 24, 1, l => l.ButtonRadius, (l, v) => l.ButtonRadius = v, Px)),
                 new Item("Arrondi des cartes", "Galerie", Slide("Arrondi des cartes", -1, 40, 1, l => l.CardRadius, (l, v) => l.CardRadius = v, v => v < 0 ? L.T("selon la disposition") : Px(v))),
-            }, "Gardés quand tu changes de thème."),
+            }),
             new Section("Fenêtre des paramètres", "\uE737", new[] { new Item("Affichage compact", "Réduit les espaces entre les réglages", compactBox) }),
             new Section("Thème perso", "\uE70F", new[] { new Item("", null, actions, true) },
                 "Gardé automatiquement. Le stylo de la pastille le renomme.", true),
