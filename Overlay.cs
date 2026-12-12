@@ -117,9 +117,13 @@ class Overlay : Window
         var root = new Grid();
         root.Children.Add(bgA); root.Children.Add(bgB);
         root.Children.Add(cv);
-        root.Children.Add(MakeEmpty());
-        root.Children.Add(MakeFoot());
-        root.Children.Add(MakeBar());
+        // Barre, pied de page et panneau central grandissent avec l'écran, comme les cartes (base : 1920 px de large)
+        var zoom = new ScaleTransform(Math.Max(1, Width / 1920.0), Math.Max(1, Width / 1920.0));
+        foreach (var e in new[] { (FrameworkElement)MakeEmpty(), (FrameworkElement)MakeFoot(), (FrameworkElement)MakeBar() })
+        {
+            e.LayoutTransform = zoom;
+            root.Children.Add(e);
+        }
         Content = root;
 
         MouseLeftButtonDown += (_, e) => { if (!bar.IsMouseOver && !empty.IsMouseOver && !InBand(e.GetPosition(this).Y)) Close(); };
@@ -147,30 +151,49 @@ class Overlay : Window
         };
     }
 
+    static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+
     Button Btn(string t, Action a)
     {
-        var b = new Button { Content = t, Template = (ControlTemplate)XamlReader.Parse(tpl), Foreground = new SolidColorBrush(T.Text), Margin = new Thickness(3, 0, 3, 0), Cursor = Cursors.Hand };
+        var b = new Button { Content = t, Template = (ControlTemplate)XamlReader.Parse(tpl), Foreground = new SolidColorBrush(T.Text), Margin = new Thickness(2, 0, 2, 0), Cursor = Cursors.Hand, Height = 34 };
         b.Click += (_, _) => a();
         return b;
     }
 
+    // Bouton de la barre : icône + libellé (le libellé change avec SetLabel), bulle d'aide au survol
+    Button IconBtn(string glyph, string label, string tip, Action a)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        sp.Children.Add(new TextBlock { Text = glyph, FontFamily = IconFont, FontSize = 15, VerticalAlignment = VerticalAlignment.Center });
+        sp.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(label == "" ? 0 : 8, 0, 0, 0) });
+        var b = Btn("", a);
+        b.Content = sp; b.ToolTip = tip;
+        return b;
+    }
+
+    static void SetLabel(Button b, string t) => ((TextBlock)((StackPanel)b.Content).Children[1]).Text = t;
+
+    Border Sep() => new() { Width = 1, Margin = new Thickness(6, 7, 6, 7), Background = new SolidColorBrush(T.Border) };
+
     TextBlock Glyph(string g, Action a)
     {
-        var t = new TextBlock { Text = g, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Foreground = new SolidColorBrush(T.Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0), Cursor = Cursors.Hand };
+        var t = new TextBlock { Text = g, FontFamily = IconFont, FontSize = 14, Foreground = new SolidColorBrush(T.Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0), Cursor = Cursors.Hand, Opacity = .8 };
         t.MouseLeftButtonUp += (_, _) => a();
         return t;
     }
 
-    // Barre : [Source] [ 🔍 recherche ✕ ] [Style] [⚙] + barre de chargement
+    static System.Windows.Media.Effects.DropShadowEffect Shadow() => new() { BlurRadius = 28, ShadowDepth = 6, Direction = 270, Opacity = .35, Color = Colors.Black };
+
+    // Barre : [Source] | [ 🔍 recherche ✕ ] [Couleur] | [Style] [Écran] [Boutique] | [⚙]  état + barre de chargement
     UIElement MakeBar()
     {
-        sourceBtn = Btn("Source : " + source, CycleSource);
-        styleBtn = Btn("Style : " + Styles[cfg.Style].Name, CycleStyle);
-        storeBtn = Btn("Boutique", OpenStore);
+        sourceBtn = IconBtn("", source, "Source des fonds d'écran (clic pour changer)", CycleSource);
+        styleBtn = IconBtn("", Styles[cfg.Style].Name, "Style de la galerie (Tab)", CycleStyle);
+        storeBtn = IconBtn("", "Boutique", "Ouvrir la boutique Wallpaper Engine", OpenStore);
         storeBtn.Visibility = Visibility.Collapsed;      // visible seulement avec la source Wallpaper Engine
-        colorBtn = Btn("Couleur : " + Core.Colors[0].Name, CycleColor);
+        colorBtn = IconBtn("", Core.Colors[0].Name, "Filtrer par couleur dominante", CycleColor);
         colorBtn.Visibility = Visibility.Collapsed;      // visible seulement avec les sources en ligne
-        screenBtn = Btn("Écran : tous", CycleScreen);
+        screenBtn = IconBtn("", "Tous les écrans", "Écran sur lequel appliquer l'image", CycleScreen);
         screenBtn.Visibility = monitors.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         search.KeyDown += (_, e) => { if (e.Key == Key.Enter) { searchTimer.Stop(); _ = Reload(); Keyboard.ClearFocus(); Focus(); } };   // Entrée : cherche puis rend les flèches à la galerie
         UpdateHint();
@@ -190,23 +213,27 @@ class Overlay : Window
         var inner = new DockPanel();
         DockPanel.SetDock(icon, Dock.Left); DockPanel.SetDock(clear, Dock.Right);
         inner.Children.Add(icon); inner.Children.Add(clear); inner.Children.Add(field);
-        var pill = new Border { Width = 320, Margin = new Thickness(3, 0, 3, 0), CornerRadius = new CornerRadius(T.ButtonRadius), Background = new SolidColorBrush(T.Field), BorderThickness = new Thickness(1.5), BorderBrush = Brushes.Transparent, Child = inner };
+        var pill = new Border { Width = 340, Height = 34, Margin = new Thickness(2, 0, 2, 0), CornerRadius = new CornerRadius(T.ButtonRadius), Background = new SolidColorBrush(T.Field), BorderThickness = new Thickness(1.5), BorderBrush = Brushes.Transparent, Child = inner, Cursor = Cursors.IBeam };
 
         pill.MouseLeftButtonDown += (_, _) => { if (!IsActive) Activate(); search.Focus(); Keyboard.Focus(search); };
         search.GotKeyboardFocus += (_, _) => pill.BorderBrush = new SolidColorBrush(T.Accent);   // le champ est actif
         search.LostKeyboardFocus += (_, _) => pill.BorderBrush = Brushes.Transparent;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(sourceBtn); row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(styleBtn); row.Children.Add(screenBtn); row.Children.Add(storeBtn);
-        row.Children.Add(Btn("⚙", openSettings)); row.Children.Add(status);
+        row.Children.Add(sourceBtn); row.Children.Add(Sep());
+        row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(Sep());
+        row.Children.Add(styleBtn); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
+        row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
+        status.Width = 190; status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(12, 0, 6, 0);   // largeur fixe : la barre ne bouge plus quand le texte change
+        row.Children.Add(status);
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
 
         bar = new Border
         {
             Background = new SolidColorBrush(T.Panel),
-            CornerRadius = new CornerRadius(T.Radius), Padding = new Thickness(8), Child = col, BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(T.Radius), Padding = new Thickness(7), Child = col, BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 40, 0, 0)
+            Margin = new Thickness(0, 36, 0, 0), Effect = Shadow()
         };
         return bar;
     }
@@ -280,13 +307,31 @@ class Overlay : Window
     {
         var sp = new StackPanel();
         sp.Children.Add(caption);
-        sp.Children.Add(new TextBlock { Text = "← → ou molette : parcourir · Entrée : appliquer · Ctrl+D : favori · Ctrl+R : aléatoire · Ctrl+E : dans l'Explorateur · Suppr : corbeille · Tab : style · Échap : fermer",
-            Foreground = new SolidColorBrush(T.Text), Opacity = .55, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextAlignment = TextAlignment.Center });
+        var keys = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
+        foreach (var (k, what) in new[] { ("← →", "parcourir"), ("Entrée", "appliquer"), ("Ctrl+D", "favori"), ("Ctrl+R", "aléatoire"),
+                                           ("Ctrl+E", "Explorateur"), ("Suppr", "corbeille"), ("Tab", "style"), ("Échap", "fermer") })
+            keys.Children.Add(Keycap(k, what));
+        sp.Children.Add(keys);
         return new Border
         {
-            Background = new SolidColorBrush(T.Panel), CornerRadius = new CornerRadius(T.Radius), Padding = new Thickness(18, 10, 18, 10), Child = sp,
+            Background = new SolidColorBrush(T.Panel), CornerRadius = new CornerRadius(T.Radius), Padding = new Thickness(22, 12, 22, 12), Child = sp,
+            BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1), Effect = Shadow(),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 36), IsHitTestVisible = false
         };
+    }
+
+    // Touche dessinée (cadre arrondi) suivie de son action
+    UIElement Keycap(string key, string what)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 2, 6, 2) };
+        sp.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(T.Field), BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1, 1, 1, 2),
+            CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1),
+            Child = new TextBlock { Text = key, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(T.Text) }
+        });
+        sp.Children.Add(new TextBlock { Text = what, FontSize = 12, Opacity = .7, Foreground = new SolidColorBrush(T.Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
+        return sp;
     }
 
     void UpdateCaption()
@@ -313,7 +358,7 @@ class Overlay : Window
     void CycleStyle()
     {
         cfg.Style = (cfg.Style + 1) % Styles.Length;
-        styleBtn.Content = "Style : " + Styles[cfg.Style].Name;
+        SetLabel(styleBtn, Styles[cfg.Style].Name);
         try { cfg.Save(); } catch { }
         Layout();
     }
@@ -322,7 +367,7 @@ class Overlay : Window
     {
         var l = Core.ActiveSources(cfg);
         source = l[(l.IndexOf(source) + 1) % l.Count];
-        sourceBtn.Content = "Source : " + source;
+        SetLabel(sourceBtn, source);
         storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;
         colorBtn.Visibility = Core.IsOffline(source) ? Visibility.Collapsed : Visibility.Visible;
         UpdateHint();
@@ -332,7 +377,7 @@ class Overlay : Window
     void CycleColor()
     {
         color = (color + 1) % Core.Colors.Length;
-        colorBtn.Content = "Couleur : " + Core.Colors[color].Name;
+        SetLabel(colorBtn, Core.Colors[color].Name);
         _ = Reload();
     }
 
@@ -340,7 +385,7 @@ class Overlay : Window
     void CycleScreen()
     {
         screen = screen + 1 >= monitors.Count ? -1 : screen + 1;
-        screenBtn.Content = screen < 0 ? "Écran : tous" : "Écran : " + (screen + 1);
+        SetLabel(screenBtn, screen < 0 ? "Tous les écrans" : "Écran " + (screen + 1));
     }
 
     Card? Current() => cards.Count == 0 ? null : cards[Math.Clamp(Sel, 0, cards.Count - 1)] is { It.Nav: 0 } c ? c : null;

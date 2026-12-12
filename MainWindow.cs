@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
@@ -23,47 +24,111 @@ class MainWindow : Window
     readonly TextBlock weInfo = new() { TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 0) };
     readonly ComboBox blur = Combo();
     readonly TextBox folder = new();
-    readonly CheckBox startup = new() { Content = "Lancer WallSwitch au démarrage de Windows", Margin = new Thickness(0, 16, 0, 0) };
-    readonly CheckBox accent = new() { Content = "Adapter la couleur d'accent Windows au fond d'écran", Margin = new Thickness(0, 8, 0, 0) };
+    readonly CheckBox startup = Switch(), accent = Switch();
     readonly ComboBox style = Combo();
     readonly ComboBox fit = Combo();
-    readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+    readonly TextBlock info = new();
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
     readonly Dictionary<string, TextBox> keys = new();
-    readonly ContentControl host = new() { Margin = new Thickness(28, 22, 28, 10) };
+    readonly ContentControl host = new() { Margin = new Thickness(8, 6, 0, 0) };
     readonly Dictionary<string, UIElement> pages = new();
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
     int infoVer;
 
     // Rotation
-    readonly CheckBox rotOn = new() { Content = "Changer de fond d'écran automatiquement", Margin = new Thickness(0, 4, 0, 0) };
+    readonly CheckBox rotOn = Switch(), rotShuffle = Switch(), rotPerScreen = Switch(), dayNight = Switch();
     readonly ComboBox rotEvery = Combo(), rotSrc = Combo(), minRes = Combo(), orient = Combo(), cacheMax = Combo();
-    readonly CheckBox rotShuffle = new() { Content = "Ordre aléatoire (chaque image passe une fois avant de revenir)", Margin = new Thickness(0, 12, 0, 0) };
-    readonly CheckBox rotPerScreen = new() { Content = "Une image différente sur chaque écran", Margin = new Thickness(0, 8, 0, 0) };
-    readonly CheckBox dayNight = new() { Content = "Fonds différents le jour et la nuit", Margin = new Thickness(0, 4, 0, 0) };
     readonly TextBox dayFolder = new(), nightFolder = new();
-    readonly TextBox dayStart = new() { Width = 70, HorizontalAlignment = HorizontalAlignment.Left }, nightStart = new() { Width = 70, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly TextBox dayStart = new() { Width = 70, TextAlignment = TextAlignment.Center }, nightStart = new() { Width = 70, TextAlignment = TextAlignment.Center };
 
     // Cache, doublons
-    readonly TextBlock cacheInfo = new() { Opacity = .8, Margin = new Thickness(0, 6, 0, 0) };
-    readonly TextBlock dupInfo = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Opacity = .85 };
+    readonly TextBlock cacheInfo = new();
+    readonly TextBlock dupInfo = new() { TextWrapping = TextWrapping.Wrap };
     readonly Button dupDelete = new() { Content = "Mettre les doublons à la corbeille", Margin = new Thickness(0, 8, 0, 0), Padding = new Thickness(14, 5, 14, 5), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
     List<List<string>>? dups;
     CancellationTokenSource? dupCts;
 
-    static ComboBox Combo() => new() { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220 };
-    static TextBlock H(string t) => new() { Text = t, FontSize = 24, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
-    static TextBlock H2(string t) => new() { Text = t, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 26, 0, 0) };
-    static TextBlock L(string t) => new() { Text = t, Margin = new Thickness(0, 16, 0, 5), Opacity = .85, TextWrapping = TextWrapping.Wrap };
-    static TextBlock Hint(string t) => new() { Text = t, Opacity = .6, Margin = new Thickness(0, 5, 0, 0), TextWrapping = TextWrapping.Wrap };
-    static Button Btn(string t, Thickness? m = null) => new() { Content = t, Margin = m ?? new Thickness(8, 0, 0, 0), Padding = new Thickness(14, 4, 14, 4) };
-    static ScrollViewer Scroll(UIElement e) => new() { Content = e, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 12, 0) };
+    // ---------- Briques d'interface, façon « Paramètres » de Windows 11 (couleurs du thème Fluent de WPF) ----------
+    const string Icons = "Segoe Fluent Icons, Segoe MDL2 Assets";
+
+    static ComboBox Combo() => new() { MinWidth = 220 };
+    static Button Btn(string t, Thickness? m = null) => new() { Content = t, Margin = m ?? new Thickness(8, 0, 0, 0), Padding = new Thickness(14, 5, 14, 5) };
+    static ScrollViewer Scroll(UIElement e) => new() { Content = e, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(20, 0, 28, 20) };
+    static T Res<T>(T e, DependencyProperty p, string key) where T : FrameworkElement { e.SetResourceReference(p, key); return e; }
+    static TextBlock Secondary(string t) => Res(new TextBlock { Text = t, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) }, TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+    static TextBlock H(string t) => new() { Text = t, FontSize = 28, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 18) };
+
+    // Interrupteur (case à cocher redessinée) : piste arrondie, pastille qui glisse, couleur d'accent quand il est activé
+    static readonly string SwitchXaml =
+        "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='CheckBox'>" +
+        "<Grid Background='Transparent' Width='40' Height='20'>" +
+        "<Border x:Name='track' CornerRadius='10' BorderThickness='1' Background='{DynamicResource ControlAltFillColorSecondaryBrush}' BorderBrush='{DynamicResource ControlStrongStrokeColorDefaultBrush}'/>" +
+        "<Ellipse x:Name='knob' Width='12' Height='12' HorizontalAlignment='Left' Margin='4,0,0,0' Fill='{DynamicResource TextFillColorSecondaryBrush}'/></Grid>" +
+        "<ControlTemplate.Triggers>" +
+        "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='knob' Property='Width' Value='14'/><Setter TargetName='knob' Property='Height' Value='14'/></Trigger>" +
+        "<Trigger Property='IsChecked' Value='True'><Setter TargetName='track' Property='Background' Value='{DynamicResource AccentFillColorDefaultBrush}'/>" +
+        "<Setter TargetName='track' Property='BorderBrush' Value='{DynamicResource AccentFillColorDefaultBrush}'/><Setter TargetName='knob' Property='Fill' Value='{DynamicResource TextOnAccentFillColorPrimaryBrush}'/>" +
+        "<Setter TargetName='knob' Property='HorizontalAlignment' Value='Right'/><Setter TargetName='knob' Property='Margin' Value='0,0,4,0'/></Trigger>" +
+        "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger>" +
+        "</ControlTemplate.Triggers></ControlTemplate>";
+    static ControlTemplate? switchTpl;
+    static CheckBox Switch() => new() { Template = switchTpl ??= (ControlTemplate)System.Windows.Markup.XamlReader.Parse(SwitchXaml), Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
+
+    /// <summary>Ligne de réglage : titre + description à gauche, contrôle à droite (ou en dessous pour les champs larges).
+    /// La description peut être un texte fixe ou un TextBlock mis à jour par l'application.</summary>
+    static UIElement Row(string title, object? desc, UIElement? ctrl, bool below = false)
+    {
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock { Text = title, FontSize = 14, TextWrapping = TextWrapping.Wrap });
+        if (desc is string s) text.Children.Add(Secondary(s));
+        else if (desc is TextBlock tb) { tb.FontSize = 12; tb.TextWrapping = TextWrapping.Wrap; tb.Margin = new Thickness(0, 2, 0, 0); tb.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush"); text.Children.Add(tb); }
+        var g = new Grid { Margin = new Thickness(16, 12, 16, 12), MinHeight = 40 };
+        g.Children.Add(text);
+        if (ctrl == null) return g;
+        var fe = (FrameworkElement)ctrl;
+        if (below)
+        {
+            g.RowDefinitions.Add(new RowDefinition()); g.RowDefinitions.Add(new RowDefinition());
+            fe.Margin = new Thickness(0, 10, 0, 0);
+            Grid.SetRow(fe, 1);
+        }
+        else
+        {
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            fe.Margin = new Thickness(24, 0, 0, 0); fe.VerticalAlignment = VerticalAlignment.Center; fe.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(fe, 1);
+        }
+        g.Children.Add(fe);
+        return g;
+    }
+
+    /// <summary>Carte regroupant plusieurs lignes, séparées par un trait fin, avec un titre de section au-dessus.</summary>
+    static UIElement Group(string? header, params UIElement[] rows)
+    {
+        var sp = new StackPanel();
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (i > 0) sp.Children.Add(Res(new Border { Height = 1 }, Border.BackgroundProperty, "DividerStrokeColorDefaultBrush"));
+            sp.Children.Add(rows[i]);
+        }
+        var card = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = sp };
+        card.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
+        card.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+        var outer = new StackPanel { Margin = new Thickness(0, 0, 0, 22) };
+        if (header != null) outer.Children.Add(new TextBlock { Text = header, FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 0, 0, 8) });
+        outer.Children.Add(card);
+        return outer;
+    }
+
+    /// <summary>Texte d'aide en bas d'une carte.</summary>
+    static UIElement Note(string t) { var tb = Secondary(t); tb.Margin = new Thickness(16, 10, 16, 12); return tb; }
 
     public MainWindow(Config c, HotkeyHost h, Rotation r, string page)
     {
         cfg = c; hotkeys = h; rot = r;
         ThemeMode = c.Theme == 0 ? ThemeMode.System : Theme.Resolve(c).Dark ? ThemeMode.Dark : ThemeMode.Light;                      // thème Windows clair/sombre (Fluent)
-        Title = "WallSwitch"; Width = 900; Height = 660; MinWidth = 720; MinHeight = 480;
+        UseAccent(Theme.AccentColor());
+        Title = "WallSwitch"; Width = 1000; Height = 720; MinWidth = 760; MinHeight = 500;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         folder.Text = c.Folder; weFolder.Text = c.WeFolder;
@@ -103,20 +168,37 @@ class MainWindow : Window
         pages[Pages[2]] = Scroll(RotationPage());
         pages[Pages[3]] = Scroll(SourcesPage());
 
-        var nav = new ListBox { BorderThickness = new Thickness(0), Margin = new Thickness(8), Background = null };
-        foreach (var n in Pages) nav.Items.Add(new ListBoxItem { Content = n, Padding = new Thickness(12, 9, 12, 9), FontSize = 14 });
-        nav.SelectionChanged += (_, _) => { if (nav.SelectedItem is ListBoxItem li) host.Content = pages[(string)li.Content]; };
+        // Menu de gauche : une icône Fluent + le nom de la page
+        var nav = new ListBox { BorderThickness = new Thickness(0), Margin = new Thickness(6, 4, 6, 8), Background = null };
+        string[] glyphs = { "", "", "", "" };     // engrenage, image, rotation, globe
+        for (int i = 0; i < Pages.Length; i++)
+        {
+            var item = new StackPanel { Orientation = Orientation.Horizontal };
+            item.Children.Add(new TextBlock { Text = glyphs[i], FontFamily = new FontFamily(Icons), FontSize = 16, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) });
+            item.Children.Add(new TextBlock { Text = Pages[i], FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
+            nav.Items.Add(new ListBoxItem { Content = item, Tag = Pages[i], Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 1, 0, 1) });
+        }
+        nav.SelectionChanged += (_, _) => { if (nav.SelectedItem is ListBoxItem li) host.Content = pages[(string)li.Tag]; };
 
-        var title = new TextBlock { Text = "WallSwitch", FontSize = 20, FontWeight = FontWeights.Bold, Margin = new Thickness(20, 18, 20, 8) };
-        var left = new DockPanel { Width = 210 };
+        // En-tête : petite tuile aux couleurs d'accent + nom de l'application
+        var logo = Res(new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(7), Margin = new Thickness(0, 0, 12, 0),
+            Child = Res(new TextBlock { Text = "", FontFamily = new FontFamily(Icons), FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, TextBlock.ForegroundProperty, "TextOnAccentFillColorPrimaryBrush") },
+            Border.BackgroundProperty, "AccentFillColorDefaultBrush");
+        var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 20, 20, 14) };
+        title.Children.Add(logo);
+        title.Children.Add(new TextBlock { Text = "WallSwitch", FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        var left = new DockPanel { Width = 250 };
         DockPanel.SetDock(title, Dock.Top);
         left.Children.Add(title); left.Children.Add(nav);
 
-        var save = new Button { Content = "Enregistrer", Padding = new Thickness(20, 6, 20, 6) };
+        // Pied de page : bouton d'accent « Enregistrer » + message de résultat
+        var save = new Button { Content = "Enregistrer", Padding = new Thickness(24, 6, 24, 6), MinWidth = 130 };
+        save.SetResourceReference(StyleProperty, "AccentButtonStyle");
         save.Click += (_, _) => Save();
-        var footer = new DockPanel { Margin = new Thickness(28, 0, 28, 18) };
+        var footerRow = new DockPanel { Margin = new Thickness(28, 12, 28, 14) };
         DockPanel.SetDock(save, Dock.Left);
-        footer.Children.Add(save); footer.Children.Add(msg);
+        footerRow.Children.Add(save); footerRow.Children.Add(msg);
+        var footer = Res(new Border { BorderThickness = new Thickness(0, 1, 0, 0), Child = footerRow }, Border.BorderBrushProperty, "DividerStrokeColorDefaultBrush");
         var right = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
         right.Children.Add(footer); right.Children.Add(host);
@@ -130,13 +212,29 @@ class MainWindow : Window
         RefreshInfo(); RefreshWe(); RefreshCache();
     }
 
+    // Le thème Fluent de WPF ne suit pas toujours la couleur d'accent (WallSwitch la change d'après le fond d'écran) :
+    // on impose celle de Windows, lue dans le registre, à tous les éléments « accent » de la fenêtre.
+    void UseAccent(Color a)
+    {
+        bool light = 0.299 * a.R + 0.587 * a.G + 0.114 * a.B > 165;           // accent clair : texte noir dessus
+        var on = new SolidColorBrush(light ? Colors.Black : Colors.White);
+        var fill = new SolidColorBrush(a);
+        var hover = new SolidColorBrush(Color.FromArgb(230, a.R, a.G, a.B));
+        var press = new SolidColorBrush(Color.FromArgb(200, a.R, a.G, a.B));
+        foreach (var k in new[] { "AccentFillColorDefaultBrush", "AccentButtonBackground", "AccentButtonBorderBrush", "AccentTextFillColorPrimaryBrush" }) Resources[k] = fill;
+        foreach (var k in new[] { "AccentFillColorSecondaryBrush", "AccentButtonBackgroundPointerOver", "AccentButtonBorderBrushPointerOver" }) Resources[k] = hover;
+        foreach (var k in new[] { "AccentFillColorTertiaryBrush", "AccentButtonBackgroundPressed", "AccentButtonBorderBrushPressed" }) Resources[k] = press;
+        foreach (var k in new[] { "TextOnAccentFillColorPrimaryBrush", "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed" }) Resources[k] = on;
+        Resources["AccentControlElevationBorderBrush"] = Brushes.Transparent;
+    }
+
     static string Every(int m) => m < 60 ? $"Toutes les {m} minutes" : m == 60 ? "Toutes les heures" : m < 1440 ? $"Toutes les {m / 60} heures" : "Une fois par jour";
 
     // ---------- Raccourcis ----------
     /// <summary>Champ de saisie d'un raccourci global. Les raccourcis optionnels se désactivent avec Suppr ou Retour arrière.</summary>
     UIElement HotkeyField(int id, Func<string> get, Action<string> set, bool optional)
     {
-        var tb = new TextBox { IsReadOnly = true, Text = get() == "" ? "(désactivé)" : get() };
+        var tb = new TextBox { IsReadOnly = true, Text = get() == "" ? "(désactivé)" : get(), Width = 220, TextAlignment = TextAlignment.Center, Cursor = Cursors.Hand };
         tb.GotKeyboardFocus += (_, _) => { hotkeys.Suspend(); tb.Text = "Appuie sur la combinaison…"; };
         tb.LostKeyboardFocus += (_, _) => { hotkeys.Resume(); tb.Text = get() == "" ? "(désactivé)" : get(); };
         tb.PreviewKeyDown += (_, e) =>
@@ -176,29 +274,22 @@ class MainWindow : Window
     {
         var sp = new StackPanel();
         sp.Children.Add(H("Général"));
-        sp.Children.Add(L("Raccourci clavier pour ouvrir la galerie"));
-        sp.Children.Add(HotkeyField(HotkeyHost.Gallery, () => cfg.Hotkey, v => cfg.Hotkey = v, false));
-        sp.Children.Add(L("Raccourci « fond suivant » (sans ouvrir la galerie)"));
-        sp.Children.Add(HotkeyField(HotkeyHost.Next, () => cfg.HotkeyNext, v => cfg.HotkeyNext = v, true));
-        sp.Children.Add(L("Raccourci « fond précédent » (remonte l'historique)"));
-        sp.Children.Add(HotkeyField(HotkeyHost.Prev, () => cfg.HotkeyPrev, v => cfg.HotkeyPrev = v, true));
-        sp.Children.Add(Hint("Clique dans un champ, puis appuie sur la combinaison (avec Ctrl, Alt, Maj ou Win). Elle est appliquée tout de suite ; Échap annule, Suppr désactive (suivant / précédent)."));
-        sp.Children.Add(startup);
-        sp.Children.Add(accent);
-        sp.Children.Add(L("Style de galerie"));
-        sp.Children.Add(style);
-        sp.Children.Add(Hint("Dans la galerie, la touche Tab change aussi de style."));
-        sp.Children.Add(L("Flou de l'arrière-plan à l'ouverture de la galerie"));
-        sp.Children.Add(blur);
-        sp.Children.Add(L("Thème graphique (appliqué à la prochaine ouverture de la galerie)"));
-        sp.Children.Add(theme);
+        sp.Children.Add(Group("Raccourcis clavier",
+            Row("Ouvrir la galerie", null, HotkeyField(HotkeyHost.Gallery, () => cfg.Hotkey, v => cfg.Hotkey = v, false)),
+            Row("Fond suivant", "Sans ouvrir la galerie", HotkeyField(HotkeyHost.Next, () => cfg.HotkeyNext, v => cfg.HotkeyNext = v, true)),
+            Row("Fond précédent", "Remonte l'historique", HotkeyField(HotkeyHost.Prev, () => cfg.HotkeyPrev, v => cfg.HotkeyPrev = v, true)),
+            Note("Clique dans un champ, puis appuie sur la combinaison (avec Ctrl, Alt, Maj ou Win). Elle est appliquée tout de suite ; Échap annule, Suppr désactive (suivant / précédent).")));
 
-        sp.Children.Add(H2("Cache"));
-        sp.Children.Add(L("Taille maximale (miniatures, images téléchargées, conversions)"));
-        sp.Children.Add(cacheMax);
-        sp.Children.Add(cacheInfo);
-        var clear = Btn("Vider le cache", new Thickness(0, 10, 0, 0));
-        clear.HorizontalAlignment = HorizontalAlignment.Left;
+        sp.Children.Add(Group("Apparence",
+            Row("Thème graphique", "Appliqué à la prochaine ouverture de la galerie et de cette fenêtre", theme),
+            Row("Style de galerie", "Dans la galerie, la touche Tab change aussi de style", style),
+            Row("Flou de l'arrière-plan", "Derrière la galerie, à son ouverture", blur),
+            Row("Adapter la couleur d'accent", "La couleur d'accent de Windows suit le fond d'écran choisi", accent)));
+
+        sp.Children.Add(Group("Système",
+            Row("Lancer WallSwitch au démarrage de Windows", null, startup)));
+
+        var clear = Btn("Vider le cache");
         clear.Click += async (_, _) =>
         {
             clear.IsEnabled = false;
@@ -208,12 +299,12 @@ class MainWindow : Window
             clear.IsEnabled = true;
             RefreshCache();
         };
-        sp.Children.Add(clear);
-
-        var log = Btn("Ouvrir le journal de diagnostic", new Thickness(0, 22, 0, 0));
-        log.HorizontalAlignment = HorizontalAlignment.Left;
+        var log = Btn("Ouvrir le journal");
         log.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(Log.FilePath) { UseShellExecute = true })?.Dispose(); } catch { msg.Text = "Aucun journal pour l'instant."; } };
-        sp.Children.Add(log);
+        sp.Children.Add(Group("Stockage",
+            Row("Taille maximale du cache", "Miniatures, images téléchargées, conversions", cacheMax),
+            Row("Vider le cache", cacheInfo, clear),
+            Row("Journal de diagnostic", "Erreurs et événements notés par WallSwitch", log)));
         return sp;
     }
 
@@ -237,29 +328,30 @@ class MainWindow : Window
     UIElement FolderPage()
     {
         var sp = new StackPanel();
-        sp.Children.Add(H("Fonds d'écran locaux"));
-        sp.Children.Add(L("Dossier contenant tes fonds d'écran"));
-        var openF = Btn("Ouvrir le dossier");
+        sp.Children.Add(H("Fonds d'écran"));
+        var openF = Btn("Ouvrir");
         openF.Click += (_, _) => Core.OpenFolder(folder.Text.Trim());
-        sp.Children.Add(FolderRow(folder, "Dossier de fonds d'écran", openF));
-        sp.Children.Add(info);
-        var packs = Btn("Télécharger des collections de fonds d'écran (GitHub)…", new Thickness(0, 14, 0, 0));
-        packs.HorizontalAlignment = HorizontalAlignment.Left;
+        var packs = Btn("Parcourir les collections…");
         packs.Click += (_, _) => { Core.EnsureFolder(cfg); new PackWindow(cfg).Show(); };      // utilise le dossier enregistré
-        sp.Children.Add(packs);
-        sp.Children.Add(Hint("Dossier par défaut : " + Core.DefaultFolder + " (créé automatiquement). Dépose-y tes images (jpg, png, bmp, webp). Clique sur « Enregistrer » après un changement."));
+        sp.Children.Add(Group("Dossier local",
+            Row("Dossier de fonds d'écran", info, FolderRow(folder, "Dossier de fonds d'écran", openF), below: true),
+            Row("Collections GitHub", "Télécharge des packs de fonds d'écran dans ce dossier", packs),
+            Note("Dossier par défaut : " + Core.DefaultFolder + " (créé automatiquement). Dépose-y tes images (jpg, png, bmp, webp). Clique sur « Enregistrer » après un changement.")));
 
-        sp.Children.Add(L("Ajustement de l'image à l'écran"));
-        sp.Children.Add(fit);
-        sp.Children.Add(Hint("« Remplir » couvre tout l'écran (bords recadrés) ; « Ajuster » montre l'image entière ; « Étendre » répartit une seule image sur tous les écrans."));
+        sp.Children.Add(Group("Affichage",
+            Row("Ajustement de l'image à l'écran", "« Remplir » couvre tout l'écran (bords recadrés) ; « Ajuster » montre l'image entière ; « Étendre » répartit une seule image sur tous les écrans.", fit)));
 
-        sp.Children.Add(H2("Doublons"));
-        sp.Children.Add(Hint("Cherche les images identiques (même contenu, même si le nom diffère) dans le dossier de fonds d'écran. Un exemplaire de chaque image est toujours gardé."));
-        var scan = Btn("Rechercher les doublons", new Thickness(0, 10, 0, 0));
-        scan.HorizontalAlignment = HorizontalAlignment.Left;
+        var scan = Btn("Rechercher");
         scan.Click += async (_, _) => await ScanDuplicates(scan);
         dupDelete.Click += async (_, _) => await DeleteDuplicates();
-        sp.Children.Add(scan); sp.Children.Add(dupInfo); sp.Children.Add(dupDelete);
+        var results = new StackPanel();
+        results.Children.Add(Row("Doublons", "Cherche les images identiques (même contenu, même si le nom diffère). Un exemplaire de chaque image est toujours gardé.", scan));
+        var res = new StackPanel { Margin = new Thickness(16, 0, 16, 0) };
+        res.Children.Add(dupInfo); res.Children.Add(dupDelete);
+        dupInfo.Margin = new Thickness(0, 0, 0, 12); dupDelete.Margin = new Thickness(0, 0, 0, 14);
+        dupInfo.Visibility = Visibility.Collapsed;      // affiché après la première analyse
+        results.Children.Add(res);
+        sp.Children.Add(Group("Nettoyage", results));
         return sp;
     }
 
@@ -269,7 +361,7 @@ class MainWindow : Window
         var ct = (dupCts = new CancellationTokenSource()).Token;
         var f = folder.Text.Trim();
         scan.IsEnabled = false; dupDelete.Visibility = Visibility.Collapsed; dups = null;
-        dupInfo.Text = "Analyse…";
+        dupInfo.Text = "Analyse…"; dupInfo.Visibility = Visibility.Visible;
         try
         {
             var groups = await Task.Run(() => Walls.Duplicates(f, (d, t) => Dispatcher.BeginInvoke(() => { if (!ct.IsCancellationRequested) dupInfo.Text = $"Analyse… {d} / {t}"; }), ct), ct);
@@ -300,37 +392,29 @@ class MainWindow : Window
     UIElement RotationPage()
     {
         var sp = new StackPanel();
-        sp.Children.Add(H("Rotation automatique"));
-        sp.Children.Add(rotOn);
-        sp.Children.Add(L("Fréquence"));
-        sp.Children.Add(rotEvery);
-        sp.Children.Add(L("Images utilisées"));
-        sp.Children.Add(rotSrc);
-        sp.Children.Add(Hint("Favoris : dans la galerie, Ctrl+D ajoute ou retire le fond sélectionné."));
-        sp.Children.Add(rotShuffle);
-        sp.Children.Add(rotPerScreen);
+        sp.Children.Add(H("Rotation"));
         int screens = Walls.Monitors().Count;
-        if (screens < 2) { rotPerScreen.IsEnabled = false; rotPerScreen.ToolTip = "Un seul écran détecté"; }
-        var now = Btn("Changer de fond maintenant", new Thickness(0, 14, 0, 0));
-        now.HorizontalAlignment = HorizontalAlignment.Left;
+        if (screens < 2) rotPerScreen.IsEnabled = false;
+        var now = Btn("Fond suivant");
         now.Click += async (_, _) => { Save(); await rot.Next(); };
-        sp.Children.Add(now);
-        sp.Children.Add(Hint("Le menu de l'icône WallSwitch (zone de notification) permet aussi de passer au fond suivant / précédent et de suspendre la rotation."));
+        sp.Children.Add(Group("Rotation automatique",
+            Row("Changer de fond d'écran automatiquement", null, rotOn),
+            Row("Fréquence", null, rotEvery),
+            Row("Images utilisées", "Favoris : dans la galerie, Ctrl+D ajoute ou retire le fond sélectionné", rotSrc),
+            Row("Ordre aléatoire", "Chaque image passe une fois avant de revenir", rotShuffle),
+            Row("Une image différente sur chaque écran", screens < 2 ? "Un seul écran détecté" : null, rotPerScreen),
+            Row("Changer de fond maintenant", "Le menu de l'icône WallSwitch (zone de notification) permet aussi de passer au fond suivant / précédent et de suspendre la rotation", now)));
 
-        sp.Children.Add(H2("Jour et nuit"));
-        sp.Children.Add(dayNight);
-        sp.Children.Add(Hint("Utilise un dossier pour la journée et un autre pour la nuit ; le fond change tout seul au passage de l'un à l'autre. Avec la rotation, les images sont alors tirées de ces dossiers. Dossier vide = dossier de fonds principal."));
-        sp.Children.Add(L("Dossier du jour"));
-        sp.Children.Add(FolderRow(dayFolder, "Fonds d'écran du jour"));
-        sp.Children.Add(L("Dossier de la nuit"));
-        sp.Children.Add(FolderRow(nightFolder, "Fonds d'écran de la nuit"));
-        var times = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
-        times.Children.Add(new TextBlock { Text = "Le jour commence à", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        var times = new StackPanel { Orientation = Orientation.Horizontal };
+        times.Children.Add(new TextBlock { Text = "Jour", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
         times.Children.Add(dayStart);
-        times.Children.Add(new TextBlock { Text = "et la nuit à", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0) });
+        times.Children.Add(new TextBlock { Text = "Nuit", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 8, 0) });
         times.Children.Add(nightStart);
-        sp.Children.Add(times);
-        sp.Children.Add(Hint("Format HH:MM, par exemple 07:00 et 20:30."));
+        sp.Children.Add(Group("Jour et nuit",
+            Row("Fonds différents le jour et la nuit", "Un dossier pour la journée, un autre pour la nuit ; le fond change tout seul au passage de l'un à l'autre. Avec la rotation, les images sont tirées de ces dossiers.", dayNight),
+            Row("Dossier du jour", "Vide = dossier de fonds principal", FolderRow(dayFolder, "Fonds d'écran du jour"), below: true),
+            Row("Dossier de la nuit", "Vide = dossier de fonds principal", FolderRow(nightFolder, "Fonds d'écran de la nuit"), below: true),
+            Row("Horaires", "Format HH:MM, par exemple 07:00 et 20:30", times)));
         return sp;
     }
 
@@ -338,23 +422,20 @@ class MainWindow : Window
     {
         var sp = new StackPanel();
         sp.Children.Add(H("Sources en ligne"));
-        sp.Children.Add(new TextBlock { Text = "Colle ici une clé API pour activer une source. Elle apparaîtra ensuite dans le bouton « Source » de la galerie. Les clés sont chiffrées pour ton compte Windows.", TextWrapping = TextWrapping.Wrap, Opacity = .85 });
 
-        sp.Children.Add(H2("Filtres"));
-        sp.Children.Add(L("Résolution minimale"));
-        sp.Children.Add(minRes);
-        sp.Children.Add(L("Orientation"));
-        sp.Children.Add(orient);
-        sp.Children.Add(Hint("S'appliquent à Wallhaven, Pexels et Unsplash. Dans la galerie, le bouton « Couleur » filtre aussi par teinte dominante."));
+        sp.Children.Add(Group("Filtres",
+            Row("Résolution minimale", null, minRes),
+            Row("Orientation", null, orient),
+            Note("S'appliquent à Wallhaven, Pexels et Unsplash. Dans la galerie, le bouton « Couleur » filtre aussi par teinte dominante.")));
 
-        var weCard = new StackPanel { Margin = new Thickness(0, 26, 0, 0) };
-        weCard.Children.Add(new TextBlock { Text = "Wallpaper Engine", FontSize = 16, FontWeight = FontWeights.SemiBold });
-        weCard.Children.Add(new TextBlock { Text = "Tous tes fonds installés apparaissent dans la galerie. Les vidéos sont lues par WallSwitch lui-même ; les scènes, pages web et applications sont affichées par Wallpaper Engine (lancé automatiquement). Choisir une image d'une autre source ferme Wallpaper Engine. Détection automatique : le dossier ci-dessous n'est utile que si elle échoue.", Opacity = .7, Margin = new Thickness(0, 2, 0, 6), TextWrapping = TextWrapping.Wrap });
-        var weStore = Btn("Ouvrir la boutique Wallpaper Engine", new Thickness(0, 10, 0, 0));
-        weStore.HorizontalAlignment = HorizontalAlignment.Left;
+        var weStore = Btn("Ouvrir la boutique");
         weStore.Click += (_, _) => { try { Core.OpenStore(); } catch (Exception ex) { msg.Text = "⚠ " + ex.Message; } };
-        weCard.Children.Add(FolderRow(weFolder, "Dossier de Wallpaper Engine (contient wallpaper64.exe)")); weCard.Children.Add(weInfo); weCard.Children.Add(weStore);
-        sp.Children.Add(weCard);
+        sp.Children.Add(Group("Wallpaper Engine",
+            Row("Fonds installés", "Ils apparaissent tous dans la galerie. Les vidéos sont lues par WallSwitch lui-même ; les scènes, pages web et applications sont affichées par Wallpaper Engine (lancé automatiquement). Choisir une image d'une autre source ferme Wallpaper Engine.", weStore),
+            Row("Dossier de Wallpaper Engine", weInfo, FolderRow(weFolder, "Dossier de Wallpaper Engine (contient wallpaper64.exe)"), below: true),
+            Note("Détection automatique : le dossier n'est utile que si elle échoue.")));
+
+        var rows = new List<UIElement>();
         foreach (var s in Core.Sources)
         {
             var tb = new TextBox { Text = cfg.GetKey(s.Name) };
@@ -364,12 +445,10 @@ class MainWindow : Window
             var row = new DockPanel();
             DockPanel.SetDock(get, Dock.Right);
             row.Children.Add(get); row.Children.Add(tb);
-            var card = new StackPanel { Margin = new Thickness(0, 20, 0, 0) };
-            card.Children.Add(new TextBlock { Text = s.Name, FontSize = 16, FontWeight = FontWeights.SemiBold });
-            card.Children.Add(new TextBlock { Text = s.Desc, Opacity = .7, Margin = new Thickness(0, 2, 0, 6), TextWrapping = TextWrapping.Wrap });
-            card.Children.Add(row);
-            sp.Children.Add(card);
+            rows.Add(Row(s.Name, s.Desc, row, below: true));
         }
+        rows.Add(Note("Colle une clé API pour activer une source : elle apparaîtra ensuite dans le bouton « Source » de la galerie. Les clés sont chiffrées pour ton compte Windows."));
+        sp.Children.Add(Group("Clés API", rows.ToArray()));
         return sp;
     }
 

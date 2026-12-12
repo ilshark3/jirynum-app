@@ -28,9 +28,9 @@ sealed class Theme
     }
 
     static Theme Glass(bool dark) => dark
-        ? new Theme { Dark = true, Panel = Color.FromArgb(175, 18, 18, 28), Field = Color.FromArgb(48, 255, 255, 255), FieldHover = Color.FromArgb(90, 255, 255, 255),
+        ? new Theme { Dark = true, Panel = Color.FromArgb(222, 22, 22, 30), Field = Color.FromArgb(48, 255, 255, 255), FieldHover = Color.FromArgb(90, 255, 255, 255),
                       FieldPress = Color.FromArgb(130, 255, 255, 255), Border = Color.FromArgb(50, 255, 255, 255), Text = Colors.White, Radius = 18, ButtonRadius = 12 }
-        : new Theme { Dark = false, Panel = Color.FromArgb(215, 246, 247, 251), Field = Color.FromArgb(38, 0, 0, 0), FieldHover = Color.FromArgb(70, 0, 0, 0),
+        : new Theme { Dark = false, Panel = Color.FromArgb(235, 246, 247, 251), Field = Color.FromArgb(38, 0, 0, 0), FieldHover = Color.FromArgb(70, 0, 0, 0),
                       FieldPress = Color.FromArgb(100, 0, 0, 0), Border = Color.FromArgb(60, 0, 0, 0), Text = Color.FromRgb(24, 24, 34), Radius = 18, ButtonRadius = 12 };
 
     static Theme Minimal() => new Theme
@@ -46,7 +46,7 @@ sealed class Theme
     }
 
     // Couleur d'accent de Windows (celle que l'application met aussi à jour d'après le fond d'écran)
-    static Color AccentColor()
+    public static Color AccentColor()
     {
         try
         {
