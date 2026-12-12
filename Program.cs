@@ -232,6 +232,7 @@ static class Program
         menu.Items.Add("Quitter", null, (_, _) => { Live.Stop(); tray.Visible = false; hk.Dispose(); app.Shutdown(); });
         menu.Opening += (_, _) =>
         {
+            TrayRenderer.Apply(menu, cfg);
             var cur = Library.Current;
             fav.Enabled = cur != null;
             foreach (var it in menu.Items.OfType<Forms.ToolStripMenuItem>()) if (it.Tag is string fr) it.Text = L.T(fr);      // la langue a pu changer
@@ -253,5 +254,72 @@ static class Program
         if (!cfg.FirstRunDone) ShowMain("Fonds d'écran");
 
         app.Run();
+    }
+}
+
+/// <summary>Menu de l'icône de notification aux couleurs du thème des paramètres : fond plein, survol arrondi, pas de bordure.</summary>
+sealed class TrayRenderer : Forms.ToolStripProfessionalRenderer
+{
+    [DllImport("dwmapi")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+    readonly System.Drawing.Color bg, hover, text, text2, line, accent;
+    readonly int radius;
+
+    TrayRenderer(Theme t)
+    {
+        static System.Drawing.Color C(System.Windows.Media.Color c) => System.Drawing.Color.FromArgb(c.R, c.G, c.B);
+        bg = C(t.Background); hover = C(Theme.Over(t.FieldHover, t.Background)); text = C(t.Text); text2 = C(t.Text2);
+        line = C(Theme.Over(t.Border, t.Background)); accent = C(t.Accent);
+        radius = (int)Math.Clamp(t.ButtonRadius, 2, 12);
+        RoundedEdges = false;
+    }
+
+    /// <summary>Reprend le thème actuel ; appelé à chaque ouverture (le thème a pu changer).</summary>
+    public static void Apply(Forms.ContextMenuStrip m, Config cfg)
+    {
+        var t = Theme.From(Theme.SettingsLook(cfg));
+        m.Renderer = new TrayRenderer(t);
+        m.ShowImageMargin = false; m.ShowCheckMargin = true;
+        m.Padding = new Forms.Padding(4);
+        try { m.Font = new System.Drawing.Font(t.Font.Source.Split(',')[0].Trim(), (float)(t.FontSize * .75)); } catch { }
+        foreach (Forms.ToolStripItem it in m.Items) if (it is Forms.ToolStripMenuItem) it.Padding = new Forms.Padding(4, 7, 12, 7);
+        int round = 2;      // DWMWA_WINDOW_CORNER_PREFERENCE = arrondi (Windows 11)
+        DwmSetWindowAttribute(m.Handle, 33, ref round, 4);
+    }
+
+    protected override void OnRenderToolStripBackground(Forms.ToolStripRenderEventArgs e) => e.Graphics.Clear(bg);
+    protected override void OnRenderToolStripBorder(Forms.ToolStripRenderEventArgs e) { }
+    protected override void OnRenderImageMargin(Forms.ToolStripRenderEventArgs e) { }
+
+    protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e)
+    {
+        if (!e.Item.Selected || !e.Item.Enabled) return;
+        var r = new System.Drawing.Rectangle(2, 0, e.Item.Width - 4, e.Item.Height);
+        using var p = new System.Drawing.Drawing2D.GraphicsPath();
+        int d = radius * 2;
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var b = new System.Drawing.SolidBrush(hover);
+        e.Graphics.FillPath(b, p);
+    }
+
+    protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
+    {
+        e.TextColor = e.Item.Enabled ? text : text2;
+        base.OnRenderItemText(e);
+    }
+
+    protected override void OnRenderItemCheck(Forms.ToolStripItemImageRenderEventArgs e)
+    {
+        using var f = new System.Drawing.Font("Segoe Fluent Icons", 10f);
+        Forms.TextRenderer.DrawText(e.Graphics, "", f, e.ImageRectangle, accent, Forms.TextFormatFlags.HorizontalCenter | Forms.TextFormatFlags.VerticalCenter);
+    }
+
+    protected override void OnRenderSeparator(Forms.ToolStripSeparatorRenderEventArgs e)
+    {
+        int y = e.Item.Height / 2;
+        using var pen = new System.Drawing.Pen(line);
+        e.Graphics.DrawLine(pen, 10, y, e.Item.Width - 10, y);
     }
 }
