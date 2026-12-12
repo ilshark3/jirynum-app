@@ -50,7 +50,7 @@ class MainWindow : Window
 
     // Doublons
     readonly TextBlock dupInfo = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
-    readonly Button dupDelete = new() { Content = "Mettre les doublons à la corbeille", Padding = new Thickness(14, 5, 14, 5), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
+    readonly Button dupDelete = new() { Content = L.T("Mettre les doublons à la corbeille"), Padding = new Thickness(14, 5, 14, 5), HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
     List<List<string>>? dups;
     CancellationTokenSource? dupCts;
 
@@ -69,6 +69,8 @@ class MainWindow : Window
     readonly StackPanel editorRow = new() { Orientation = Orientation.Horizontal };
     readonly Button editorBtn = Btn("Créer un thème");
     readonly ComboBox editTarget = Combo();
+    readonly ComboBox lang = Combo();
+    public static Action<string>? Reopen;              // rouvre la fenêtre (changement de langue) : fourni par Program
     PageDef[] pages = Array.Empty<PageDef>();
 
     Look SLook => editGallery ? other : look;           // thème des paramètres
@@ -76,7 +78,7 @@ class MainWindow : Window
 
     // ---------- Petites briques ----------
     static ComboBox Combo() => new() { MinWidth = 220 };
-    static Button Btn(string t) => new() { Content = t, Padding = new Thickness(14, 5, 14, 5) };
+    static Button Btn(string t) => new() { Content = L.T(t), Padding = new Thickness(14, 5, 14, 5) };
     static T Res<T>(T e, DependencyProperty p, string key) where T : FrameworkElement { e.SetResourceReference(p, key); return e; }
     static TextBlock Small(TextBlock tb)
     {
@@ -152,23 +154,33 @@ class MainWindow : Window
 
         folder.Text = c.Folder; weFolder.Text = c.WeFolder;
         startup.IsChecked = c.Startup; accent.IsChecked = c.Accent;
-        style.ItemsSource = Overlay.StyleNames;
+        style.ItemsSource = Overlay.StyleNames.Select(L.T).ToArray();
         style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
-        blur.ItemsSource = new[] { "Désactivé", "Léger", "Moyen", "Fort" };
+        blur.ItemsSource = new[] { "Désactivé", "Léger", "Moyen", "Fort" }.Select(L.T).ToArray();
         blur.SelectedIndex = Math.Clamp(c.Blur, 0, 3);
-        fit.ItemsSource = Walls.FitNames;
+        fit.ItemsSource = Walls.FitNames.Select(L.T).ToArray();
         fit.SelectedIndex = Math.Clamp(c.Fit, 0, Walls.Fits.Length - 1);
         rotOn.IsChecked = c.RotateOn; rotShuffle.IsChecked = c.RotateShuffle; rotPerScreen.IsChecked = c.RotatePerMonitor;
-        rotEvery.ItemsSource = Intervals.Select(Every).ToArray();
+        rotEvery.ItemsSource = Intervals.Select(m => L.T(Every(m))).ToArray();
         int ri = Array.IndexOf(Intervals, c.RotateMinutes);
         rotEvery.SelectedIndex = ri >= 0 ? ri : 3;
-        rotSrc.ItemsSource = new[] { "Dossier de fonds d'écran", "Favoris" };
+        rotSrc.ItemsSource = new[] { "Dossier de fonds d'écran", "Favoris" }.Select(L.T).ToArray();
         rotSrc.SelectedIndex = Math.Clamp(c.RotateSource, 0, 1);
         dayNight.IsChecked = c.DayNightOn; dayFolder.Text = c.DayFolder; nightFolder.Text = c.NightFolder;
         dayStart.Text = c.DayStart; nightStart.Text = c.NightStart;
-        minRes.ItemsSource = Core.Resolutions.Select(x => x.Name).ToArray();
+        minRes.ItemsSource = Core.Resolutions.Select(x => L.T(x.Name)).ToArray();
         minRes.SelectedIndex = Math.Clamp(c.MinRes, 0, Core.Resolutions.Length - 1);
-        orient.ItemsSource = Core.Orientations;
+        orient.ItemsSource = Core.Orientations.Select(L.T).ToArray();
+        string[] langs = { "", "fr", "en" };
+        lang.ItemsSource = new[] { L.T("Automatique (langue de Windows)"), "Français", "English" };
+        lang.SelectedIndex = Math.Max(0, Array.IndexOf(langs, c.Language));
+        lang.SelectionChanged += (_, _) =>
+        {
+            if (!IsLoaded || langs[lang.SelectedIndex] == cfg.Language) return;
+            cfg.Language = langs[lang.SelectedIndex];
+            Save(); L.Set(cfg.Language);
+            Dispatcher.BeginInvoke(() => { Close(); Reopen?.Invoke("Général"); });      // toute la fenêtre est reconstruite dans la nouvelle langue
+        };
         orient.SelectedIndex = Math.Clamp(c.Orientation, 0, 2);
         cacheMax.ItemsSource = CacheSizes.Select(x => Walls.Mo(x * 1048576L)).ToArray();
         int ci = Array.IndexOf(CacheSizes, c.CacheMB);
@@ -191,10 +203,11 @@ class MainWindow : Window
         Closing += (_, _) => { if (dirty || autoSave.IsEnabled) Save(); };
         // Le cadre du message n'apparaît que s'il y a un message
         DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(msg, (_, _) => ShowMsgBox());
+        foreach (var tb in new[] { msg, info, weInfo, cacheInfo, dupInfo, contrast }) L.Hook(tb);      // messages traduits en anglais
 
         pages = BuildPages();
         foreach (var it in pages.SelectMany(p => p.Sections).SelectMany(s => s.Items))      // nom lu par les lecteurs d'écran = titre du réglage
-            if (it.Ctrl != null && it.Title != "" && AutomationProperties.GetName(it.Ctrl) == "") AutomationProperties.SetName(it.Ctrl, it.Title);
+            if (it.Ctrl != null && it.Title != "" && AutomationProperties.GetName(it.Ctrl) == "") AutomationProperties.SetName(it.Ctrl, L.T(it.Title));
         current = Math.Max(0, Array.FindIndex(pages, p => p.Name == page));
         LoadLook();
         RefreshInfo(); RefreshWe(); RefreshCache();
@@ -226,6 +239,7 @@ class MainWindow : Window
         {
             new Section("Système", "", new[]
             {
+                new Item("Langue", null, lang),
                 new Item("Lancer WallSwitch au démarrage de Windows", null, startup),
                 new Item("Adapter la couleur d'accent de Windows", "Elle suit le fond d'écran choisi", accent),
             }),
@@ -379,7 +393,7 @@ class MainWindow : Window
             int i = Mine(look);
             if (i < 0) { msg.Text = Theme.IsBuiltin(look) ? "⚠ Les thèmes prédéfinis ne peuvent pas être supprimés." : "⚠ Ce thème n'est pas enregistré : rien à supprimer."; return; }
             var name = cfg.MyThemes[i].Name;
-            if (MessageBox.Show(this, "Supprimer le thème « " + name + " » ?", "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(this, L.T("Supprimer le thème « " + name + " » ?"), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             cfg.MyThemes.RemoveAt(i);
             if (SaveConfig()) { look = Theme.StyleOf(look.Style).Themes[0].Clone(); LoadLook(); msg.Text = "✓ Thème « " + name + " » supprimé"; }
         };
@@ -409,7 +423,7 @@ class MainWindow : Window
 
         // L'éditeur de thème n'apparaît qu'à la demande
         AutomationProperties.SetName(editTarget, "Thème modifié");
-        editTarget.ItemsSource = new[] { "Thème des paramètres", "Thème de la galerie" };
+        editTarget.ItemsSource = new[] { "Thème des paramètres", "Thème de la galerie" }.Select(L.T).ToArray();
         editTarget.Margin = new Thickness(12, 0, 0, 0);
         editTarget.SelectionChanged += (_, _) => { if (!loading && (editTarget.SelectedIndex == 1) != editGallery) { SwapTarget(); LoadLook(); } };
         editorBtn.Click += (_, _) =>
@@ -472,7 +486,7 @@ class MainWindow : Window
             new Section("Galerie : panneaux et cartes", "\uE8A9", new[]
             {
                 new Item("Opacité des panneaux", null, Slide("Opacité des panneaux", 40, 100, 5, l => l.PanelOpacity, (l, v) => l.PanelOpacity = (int)v, Pct)),
-                new Item("Arrondi des cartes", null, Slide("Arrondi des cartes", -1, 40, 1, l => l.CardRadius, (l, v) => l.CardRadius = v, v => v < 0 ? "selon la disposition" : Px(v))),
+                new Item("Arrondi des cartes", null, Slide("Arrondi des cartes", -1, 40, 1, l => l.CardRadius, (l, v) => l.CardRadius = v, v => v < 0 ? L.T("selon la disposition") : Px(v))),
                 new Item("Épaisseur du contour", "Autour de la carte sélectionnée", Slide("Épaisseur du contour", 0, 6, 1, l => l.EdgeWidth, (l, v) => l.EdgeWidth = v, Px)),
                 new Item("Taille de la barre", null, Slide("Taille de la barre", 80, 150, 5, l => l.BarScale, (l, v) => l.BarScale = (int)v, Pct)),
                 new Item("Reflets sous les cartes", "Avec la disposition Cartes", Toggle("Reflets sous les cartes", l => l.Reflections, (l, v) => l.Reflections = v)),
@@ -495,13 +509,14 @@ class MainWindow : Window
     {
         loading = true;
         foreach (var l in loaders) l();
-        editorBtn.Content = editorOpen ? "Fermer l'éditeur" : "Créer un thème";
+        editorBtn.Content = L.T(editorOpen ? "Fermer l'éditeur" : "Créer un thème");
         editTarget.Visibility = editorOpen && !same ? Visibility.Visible : Visibility.Collapsed;
         editTarget.SelectedIndex = editGallery ? 1 : 0;
         loading = false;
         Preview();
         Dispatcher.BeginInvoke(BuildPickers);       // différé : la vignette cliquée est remplacée
         if (rendered == "") Render();
+        AutoSave();      // tout changement de thème (choix, suppression, duplication) est gardé
     }
 
     // ---------- Choix du thème : le fond actuel et sa palette, puis les pastilles de thèmes ----------
@@ -532,8 +547,8 @@ class MainWindow : Window
             }
             catch { }
         var info = new StackPanel { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        info.Children.Add(Small(new TextBlock { Text = "Fond actuel" }));
-        info.Children.Add(new TextBlock { Text = Library.Current?.Title ?? (path != null ? Path.GetFileNameWithoutExtension(path) : "Aucun fond trouvé"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) });
+        info.Children.Add(Small(new TextBlock { Text = L.T("Fond actuel") }));
+        info.Children.Add(new TextBlock { Text = Library.Current?.Title ?? (path != null ? Path.GetFileNameWithoutExtension(path) : L.T("Aucun fond trouvé")), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) });
         if (size != "") info.Children.Add(Small(new TextBlock { Text = size, FontFamily = Theme.Mono }));
         var dots = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
         foreach (var c in pal)
@@ -555,10 +570,10 @@ class MainWindow : Window
         if (title != null) pickers.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, pickers.Children.Count > 1 ? 16 : 0, 0, 8) });
         foreach (var st in Theme.Styles)
         {
-            pickers.Children.Add(Small(new TextBlock { Text = st.Name, Margin = new Thickness(0, 0, 0, 8) }));
+            pickers.Children.Add(Small(new TextBlock { Text = L.T(st.Name), Margin = new Thickness(0, 0, 0, 8) }));
             var wp = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
             foreach (var t in st.Themes.Concat(cfg.MyThemes.Where(m => m.Style == st.Id)))
-                wp.Children.Add(Tile(t, t.Name + (st.Themes.Contains(t) ? "" : " (perso)"), t.Style == l.Style && t.Name == l.Name, () => Choose(gallery, t)));
+                wp.Children.Add(Tile(t, st.Themes.Contains(t) ? L.T(t.Name) : t.Name + L.T(" (perso)"), t.Style == l.Style && t.Name == l.Name, () => Choose(gallery, t)));
             pickers.Children.Add(wp);
         }
     }
@@ -727,7 +742,7 @@ class MainWindow : Window
         var nav = new StackPanel();
         var brand = new StackPanel { Margin = new Thickness(20, 20, 20, 20) };
         brand.Children.Add(new TextBlock { Text = "WallSwitch", FontSize = 15, FontWeight = FontWeights.SemiBold });
-        var sig = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0), ToolTip = "Couleurs du fond d'écran actuel" };
+        var sig = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0), ToolTip = L.T("Couleurs du fond d'écran actuel") };
         foreach (var c in Theme.Wallpaper().Palette) sig.Children.Add(new Border { Width = 12, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 0, 4, 0), Background = new SolidColorBrush(c) });
         brand.Children.Add(sig);
         nav.Children.Add(brand);
@@ -736,8 +751,8 @@ class MainWindow : Window
             var label = new StackPanel { Orientation = Orientation.Horizontal };
             var g = Glyph(pages[i].Glyph, 16); g.Width = 20;
             label.Children.Add(g);
-            label.Children.Add(new TextBlock { Text = pages[i].Name, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-            nav.Children.Add(Tab(NavXaml, label, i, pages[i].Name));
+            label.Children.Add(new TextBlock { Text = L.T(pages[i].Name), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            nav.Children.Add(Tab(NavXaml, label, i, L.T(pages[i].Name)));
         }
         var navBox = new Border { Width = 240, Child = nav };
 
@@ -750,20 +765,20 @@ class MainWindow : Window
         msg.SetResourceReference(TextBlock.ForegroundProperty, "WsText2"); msg.SetResourceReference(TextBlock.FontSizeProperty, "WsSmall");
         DockPanel.SetDock(m, Dock.Right);
         head.Children.Add(m);
-        head.Children.Add(new TextBlock { Text = p.Name, FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = L.T(p.Name), FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
 
         // Sections : titre, puis un panneau dont les réglages sont séparés par un filet
         var col = new StackPanel { MaxWidth = 920, Margin = new Thickness(32, 0, 32, 32) };
         bool first = true;
         foreach (var s in Visible(p))
         {
-            col.Children.Add(new TextBlock { Text = s.Title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(4, first ? 0 : 24, 0, 8) });
+            col.Children.Add(new TextBlock { Text = L.T(s.Title), FontWeight = FontWeights.SemiBold, Margin = new Thickness(4, first ? 0 : 24, 0, 8) });
             first = false;
             var card = Res(new Border { BorderThickness = new Thickness(1), Child = Items(s) }, Border.BackgroundProperty, "WsPanel");
             card.SetResourceReference(Border.BorderBrushProperty, "WsBorder");
             card.SetResourceReference(Border.CornerRadiusProperty, "WsPanelRadius");
             col.Children.Add(card);
-            if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = s.Note, Margin = new Thickness(4, 8, 0, 0) }));
+            if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = L.T(s.Note), Margin = new Thickness(4, 8, 0, 0) }));
         }
         Content = Res(new Border { Child = Dock3(null, navBox, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
@@ -774,8 +789,8 @@ class MainWindow : Window
     {
         if (it.Title == "" && it.Desc == null) return null;
         var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        if (it.Title != "") sp.Children.Add(new TextBlock { Text = it.Title, TextWrapping = TextWrapping.Wrap });
-        if (it.Desc is string s) sp.Children.Add(Small(new TextBlock { Text = s }));
+        if (it.Title != "") sp.Children.Add(new TextBlock { Text = L.T(it.Title), TextWrapping = TextWrapping.Wrap });
+        if (it.Desc is string s) sp.Children.Add(Small(new TextBlock { Text = L.T(s) }));
         else if (it.Desc is TextBlock tb) sp.Children.Add(Small((TextBlock)Take(tb)));
         return sp;
     }
@@ -844,9 +859,9 @@ class MainWindow : Window
     /// <summary>Champ de saisie d'un raccourci global. Les raccourcis optionnels se désactivent avec Suppr ou Retour arrière.</summary>
     UIElement HotkeyField(int id, Func<string> get, Action<string> set, bool optional)
     {
-        var tb = new TextBox { IsReadOnly = true, Text = get() == "" ? "(désactivé)" : get(), Width = 220, TextAlignment = TextAlignment.Center, Cursor = Cursors.Hand };
-        tb.GotKeyboardFocus += (_, _) => { hotkeys.Suspend(); tb.Text = "Appuie sur la combinaison…"; };
-        tb.LostKeyboardFocus += (_, _) => { hotkeys.Resume(); tb.Text = get() == "" ? "(désactivé)" : get(); };
+        var tb = new TextBox { IsReadOnly = true, Text = get() == "" ? L.T("(désactivé)") : get(), Width = 220, TextAlignment = TextAlignment.Center, Cursor = Cursors.Hand };
+        tb.GotKeyboardFocus += (_, _) => { hotkeys.Suspend(); tb.Text = L.T("Appuie sur la combinaison…"); };
+        tb.LostKeyboardFocus += (_, _) => { hotkeys.Resume(); tb.Text = get() == "" ? L.T("(désactivé)") : get(); };
         tb.PreviewKeyDown += (_, e) =>
         {
             e.Handled = true;
@@ -887,7 +902,7 @@ class MainWindow : Window
         string Shown() => Overlay.Pretty(Overlay.KeyOf(cfg, g.Id));
         var tb = new TextBox { IsReadOnly = true, Text = Shown(), Width = 220, TextAlignment = TextAlignment.Center, Cursor = Cursors.Hand, Tag = g.Id };
         galleryKeyBoxes.Add(tb);
-        tb.GotKeyboardFocus += (_, _) => tb.Text = "Appuie sur une touche…";
+        tb.GotKeyboardFocus += (_, _) => tb.Text = L.T("Appuie sur une touche…");
         tb.LostKeyboardFocus += (_, _) => tb.Text = Shown();
         tb.PreviewKeyDown += (_, e) =>
         {
@@ -946,7 +961,7 @@ class MainWindow : Window
     {
         if (dups == null) return;
         var files = dups.SelectMany(g => g.Skip(1)).ToList();
-        if (MessageBox.Show(this, $"Mettre {files.Count} doublon(s) à la corbeille ?\nUn exemplaire de chaque image est gardé.", "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(this, L.T($"Mettre {files.Count} doublon(s) à la corbeille ?\nUn exemplaire de chaque image est gardé."), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         dupDelete.IsEnabled = false;
         bool ok = await Task.Run(() => Walls.Recycle(files));
         foreach (var f in files) Library.Forget(f);

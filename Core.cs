@@ -19,7 +19,8 @@ public class Config
     public string Hotkey { get; set; } = "Ctrl+Alt+W";
     public string HotkeyNext { get; set; } = "Ctrl+Alt+N";     // fond suivant (sans ouvrir la galerie)
     public string HotkeyPrev { get; set; } = "Ctrl+Alt+B";     // fond précédent (historique)
-    public Dictionary<string, string> GalleryKeys { get; set; } = new();     // touches de la galerie changées (les autres gardent leur valeur par défaut)
+    public Dictionary<string, string> GalleryKeys { get; set; } = new();
+    public string Language { get; set; } = "";       // "" = langue de Windows, "fr" ou "en"     // touches de la galerie changées (les autres gardent leur valeur par défaut)
     public string Folder { get; set; } = "";          // vide = pas encore de dossier
     public int Style { get; set; }
     public bool Accent { get; set; } = true;

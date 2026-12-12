@@ -11,8 +11,8 @@ class PackWindow : Window
     readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0), MinHeight = 20 };
     readonly ProgressBar bar = new() { Minimum = 0, Maximum = 100, Height = 6, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
     readonly TextBlock detail = new() { Opacity = .75, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
-    readonly Button go = new() { Content = "Télécharger", Padding = new Thickness(20, 6, 20, 6), Margin = new Thickness(0, 0, 8, 0) };
-    readonly Button later = new() { Content = "Plus tard", Padding = new Thickness(20, 6, 20, 6) };
+    readonly Button go = new() { Content = L.T("Télécharger"), Padding = new Thickness(20, 6, 20, 6), Margin = new Thickness(0, 0, 8, 0) };
+    readonly Button later = new() { Content = L.T("Plus tard"), Padding = new Thickness(20, 6, 20, 6) };
     CancellationTokenSource? cts;
     bool working;
 
@@ -20,15 +20,16 @@ class PackWindow : Window
     {
         cfg = c;
         ThemeMode = ThemeMode.System;
-        Title = "WallSwitch – Fonds d'écran locaux";
+        Title = L.T("WallSwitch – Fonds d'écran locaux");
+        L.Hook(info); L.Hook(detail);
         Width = 520; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen; Topmost = true;
 
         var sp = new StackPanel { Margin = new Thickness(24) };
-        sp.Children.Add(new TextBlock { Text = "Ajouter des fonds d'écran locaux ?", FontSize = 20, FontWeight = FontWeights.SemiBold });
+        sp.Children.Add(new TextBlock { Text = L.T("Ajouter des fonds d'écran locaux ?"), FontSize = 20, FontWeight = FontWeights.SemiBold });
         sp.Children.Add(new TextBlock
         {
-            Text = "Ces collections GitHub peuvent être téléchargées dans ton dossier de fonds d'écran. Seules les images sont conservées, rangées dans un sous-dossier par collection.",
+            Text = L.T("Ces collections GitHub peuvent être téléchargées dans ton dossier de fonds d'écran. Seules les images sont conservées, rangées dans un sous-dossier par collection."),
             TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 8)
         });
         boxes = Core.Packs.Select(p =>
@@ -37,8 +38,8 @@ class PackWindow : Window
             sp.Children.Add(cb);
             return cb;
         }).ToArray();
-        sp.Children.Add(new TextBlock { Text = "Destination : " + cfg.Folder, Opacity = .6, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap });
-        sp.Children.Add(new TextBlock { Text = "La taille n'est pas connue à l'avance et peut atteindre plusieurs centaines de Mo. Les images appartiennent à leurs auteurs : vérifie les conditions de chaque dépôt.", Opacity = .6, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
+        sp.Children.Add(new TextBlock { Text = L.T("Destination : " + cfg.Folder), Opacity = .6, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap });
+        sp.Children.Add(new TextBlock { Text = L.T("La taille n'est pas connue à l'avance et peut atteindre plusieurs centaines de Mo. Les images appartiennent à leurs auteurs : vérifie les conditions de chaque dépôt."), Opacity = .6, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
         sp.Children.Add(info); sp.Children.Add(bar); sp.Children.Add(detail);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
         row.Children.Add(go); row.Children.Add(later);
@@ -58,7 +59,7 @@ class PackWindow : Window
         if (chosen.Count == 0) { Close(); return; }
         working = true; go.IsEnabled = false; foreach (var b in boxes) b.IsEnabled = false;
         bar.Visibility = Visibility.Visible; detail.Visibility = Visibility.Visible;
-        later.Content = "Annuler";
+        later.Content = L.T("Annuler");
         cts = new CancellationTokenSource();
         int total = 0; var errors = new List<string>();
         for (int i = 0; i < chosen.Count; i++)
@@ -72,10 +73,10 @@ class PackWindow : Window
         }
         bar.Visibility = Visibility.Collapsed; detail.Visibility = Visibility.Collapsed;
         info.Text = errors.Count > 0 ? "Terminé avec des erreurs :\n" + string.Join("\n", errors) : cts.IsCancellationRequested ? "Annulé." : total + " image(s) ajoutée(s). Ouvre la galerie pour les voir.";
-        working = false; later.Content = "Fermer";
+        working = false; later.Content = L.T("Fermer");
     }
 
-    static string Size(double b) => b >= 1 << 30 ? (b / (1 << 30)).ToString("0.00") + " Go" : (b / 1048576).ToString("0.0") + " Mo";
+    static string Size(double b) => b >= 1 << 30 ? (b / (1 << 30)).ToString("0.00") + (L.En ? " GB" : " Go") : (b / 1048576).ToString("0.0") + (L.En ? " MB" : " Mo");
 
     /// <summary>Barre de progression + vitesse + temps restant. Si la taille est inconnue, la barre défile en continu.</summary>
     void Show(string step, Core.PackProgress p)

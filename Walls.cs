@@ -371,5 +371,5 @@ static class Walls
         return (n, freed);
     }
 
-    public static string Mo(long bytes) => bytes >= 1L << 30 ? (bytes / (double)(1L << 30)).ToString("0.0") + " Go" : (bytes / 1048576.0).ToString("0") + " Mo";
+    public static string Mo(long bytes) => bytes >= 1L << 30 ? (bytes / (double)(1L << 30)).ToString("0.0") + (L.En ? " GB" : " Go") : (bytes / 1048576.0).ToString("0") + (L.En ? " MB" : " Mo");
 }

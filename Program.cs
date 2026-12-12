@@ -141,6 +141,7 @@ static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Erreur fatale : " + e.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Ex("Tâche", e.Exception); e.SetObserved(); };
         var cfg = Config.Load();
+        L.Set(cfg.Language);
         Log.Write("Démarrage de WallSwitch");
         Core.EnsureFolder(cfg);       // dossier de fonds par défaut : C:\Users\<nom>\wallpapers
         var hk = new HotkeyHost();
@@ -156,7 +157,7 @@ static class Program
                 bool ok = hk.Register(id, combo);
                 Log.Write("Raccourci " + combo + (ok ? " enregistré" : " REFUSÉ (déjà utilisé ?)"));
                 if (!ok && id == HotkeyHost.Gallery)
-                    tray.ShowBalloonTip(3000, "WallSwitch", "Raccourci invalide ou déjà utilisé : " + combo, Forms.ToolTipIcon.Warning);
+                    tray.ShowBalloonTip(3000, "WallSwitch", L.T("Raccourci invalide ou déjà utilisé : " + combo), Forms.ToolTipIcon.Warning);
             }
         }
 
@@ -169,6 +170,7 @@ static class Program
             w.Show(); w.Activate();
         }
 
+        MainWindow.Reopen = p => ShowMain(p);
         bool opening = false;
         async void Toggle()
         {
@@ -193,7 +195,7 @@ static class Program
             else if (ov == null) _ = id == HotkeyHost.Next ? rot.Next() : rot.Previous();     // galerie ouverte : elle a ses propres touches
         };
         Bind();
-        rot.Notify += msg => tray.ShowBalloonTip(3000, "WallSwitch", msg, Forms.ToolTipIcon.Info);
+        rot.Notify += msg => tray.ShowBalloonTip(3000, "WallSwitch", L.T(msg), Forms.ToolTipIcon.Info);
         rot.Applied += path => { if (cfg.Accent && path != null) _ = Task.Run(() => Core.Accent(path)); };
         // Cache : réduit en arrière-plan au démarrage (favoris et derniers fonds gardés)
         var keep = Library.Protected();
@@ -202,7 +204,7 @@ static class Program
             try { var (n, b) = Walls.TrimCache(Math.Max(50, cfg.CacheMB) * 1048576L, keep); if (n > 0) Log.Write($"Cache réduit : {n} fichier(s), {Walls.Mo(b)}"); }
             catch (Exception ex) { Log.Ex("Nettoyage du cache", ex); }
         });
-        Live.Failed += msg => { Log.Write(msg); tray.ShowBalloonTip(4000, "WallSwitch", msg, Forms.ToolTipIcon.Warning); };
+        Live.Failed += msg => { Log.Write(msg); tray.ShowBalloonTip(4000, "WallSwitch", L.T(msg), Forms.ToolTipIcon.Warning); };
         _ = app.Dispatcher.InvokeAsync(() => Live.RestoreAsync(cfg));       // relance le fond vidéo d'avant
         // Au repos (ni galerie ni paramètres ouverts), on rend régulièrement la mémoire inutilisée à Windows.
         var idle = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
@@ -232,10 +234,12 @@ static class Program
         {
             var cur = Library.Current;
             fav.Enabled = cur != null;
-            fav.Text = cur != null && Library.IsFavorite(cur.Key) ? "Retirer le fond actuel des favoris" : "Ajouter le fond actuel aux favoris";
+            foreach (var it in menu.Items.OfType<Forms.ToolStripMenuItem>()) if (it.Tag is string fr) it.Text = L.T(fr);      // la langue a pu changer
+            fav.Text = L.T(cur != null && Library.IsFavorite(cur.Key) ? "Retirer le fond actuel des favoris" : "Ajouter le fond actuel aux favoris");
             rotItem.Checked = cfg.RotateOn;
-            rotItem.Text = cfg.RotateOn ? (cfg.RotateMinutes <= 1 ? "Rotation automatique (chaque minute)" : $"Rotation automatique (toutes les {cfg.RotateMinutes} min)") : "Rotation automatique";
+            rotItem.Text = L.T(cfg.RotateOn ? (cfg.RotateMinutes <= 1 ? "Rotation automatique (chaque minute)" : $"Rotation automatique (toutes les {cfg.RotateMinutes} min)") : "Rotation automatique");
         };
+        foreach (var it in menu.Items.OfType<Forms.ToolStripMenuItem>()) { it.Tag = it.Text; it.Text = L.T(it.Text ?? ""); }
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (_, _) => ShowMain();
 

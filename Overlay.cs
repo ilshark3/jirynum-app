@@ -106,6 +106,7 @@ class Overlay : Window
         status.Foreground = txt; search.Foreground = txt; search.CaretBrush = txt; hint.Foreground = txt;
         emptyTitle.Foreground = txt; emptySub.Foreground = txt; caption.Foreground = txt;
         loadingBar.Foreground = new SolidColorBrush(T.Accent);
+        foreach (var tb in new[] { status, hint, caption, emptyTitle, emptySub }) L.Hook(tb);      // textes traduits en anglais
         if (cfg.Style < 0 || cfg.Style >= Styles.Length) cfg.Style = 0;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -163,7 +164,7 @@ class Overlay : Window
 
     Button Btn(string t, Action a)
     {
-        var b = new Button { Content = t, Template = (ControlTemplate)XamlReader.Parse(tpl), Foreground = new SolidColorBrush(T.Text), Margin = new Thickness(2, 0, 2, 0), Cursor = Cursors.Hand, Height = 34 };
+        var b = new Button { Content = L.T(t), Template = (ControlTemplate)XamlReader.Parse(tpl), Foreground = new SolidColorBrush(T.Text), Margin = new Thickness(2, 0, 2, 0), Cursor = Cursors.Hand, Height = 34 };
         b.Click += (_, _) => a();
         return b;
     }
@@ -173,14 +174,14 @@ class Overlay : Window
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
         sp.Children.Add(new TextBlock { Text = glyph, FontFamily = IconFont, FontSize = 15, VerticalAlignment = VerticalAlignment.Center });
-        sp.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(label == "" ? 0 : 8, 0, 0, 0) });
+        sp.Children.Add(new TextBlock { Text = L.T(label), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(label == "" ? 0 : 8, 0, 0, 0) });
         var b = Btn("", a);
-        b.Content = sp; b.ToolTip = tip;
-        System.Windows.Automation.AutomationProperties.SetName(b, tip);      // lecteurs d'écran (le bouton ⚙ n'a pas de texte)
+        b.Content = sp; b.ToolTip = L.T(tip);
+        System.Windows.Automation.AutomationProperties.SetName(b, L.T(tip));      // lecteurs d'écran (le bouton ⚙ n'a pas de texte)
         return b;
     }
 
-    static void SetLabel(Button b, string t) => ((TextBlock)((StackPanel)b.Content).Children[1]).Text = t;
+    static void SetLabel(Button b, string t) => ((TextBlock)((StackPanel)b.Content).Children[1]).Text = L.T(t);
 
     Border Sep() => new() { Width = 1, Margin = new Thickness(6, 7, 6, 7), Background = new SolidColorBrush(T.Border) };
 
@@ -292,7 +293,7 @@ class Overlay : Window
     {
         if (title == null) { empty.Visibility = Visibility.Collapsed; return; }
         emptyTitle.Text = title; emptySub.Text = sub ?? "";
-        emptyAct = act; emptyBtn.Content = btn;
+        emptyAct = act; emptyBtn.Content = btn == null ? null : L.T(btn);
         emptyBtn.Visibility = btn != null ? Visibility.Visible : Visibility.Collapsed;
         empty.Visibility = Visibility.Visible;
     }
@@ -337,7 +338,7 @@ class Overlay : Window
         "Return" or "Enter" => "Entrée", "Delete" => "Suppr", "Escape" => "Échap", "Left" => "←", "Right" => "→", "Up" => "↑", "Down" => "↓",
         "PageUp" or "Prior" => "Page préc.", "PageDown" or "Next" => "Page suiv.", "Back" => "Retour arrière", "Space" => "Espace", "Shift" => "Maj",
         _ => x.StartsWith("D") && x.Length == 2 && char.IsDigit(x[1]) ? x[1..] : x
-    }));
+    }).Select(L.T));
 
     void OnKey(object s, KeyEventArgs e)
     {
@@ -634,7 +635,7 @@ class Overlay : Window
         ShowEmpty(title, sub, btn, act);
     }
 
-    static string TypeLabel(string? t) => t switch { "video" => "VIDÉO", "scene" => "SCÈNE", "web" => "WEB", "application" => "APP", null or "" => "FOND", _ => t.ToUpperInvariant() };
+    static string TypeLabel(string? t) => L.T(t switch { "video" => "VIDÉO", "scene" => "SCÈNE", "web" => "WEB", "application" => "APP", null or "" => "FOND", _ => t.ToUpperInvariant() });
 
     Card MakeCard(Item it, CancellationToken ct)
     {
@@ -652,7 +653,7 @@ class Overlay : Window
         {
             var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "‹" : "›", FontSize = 56, Foreground = new SolidColorBrush(T.Text), HorizontalAlignment = HorizontalAlignment.Center });
-            sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "Page précédente" : "Page suivante", FontSize = 15, Foreground = new SolidColorBrush(T.Text), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0) });
+            sp.Children.Add(new TextBlock { Text = L.T(it.Nav < 0 ? "Page précédente" : "Page suivante"), FontSize = 15, Foreground = new SolidColorBrush(T.Text), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0) });
             c.Box.Background = new SolidColorBrush(T.Field);
             c.Box.Child = sp; c.Box.ClipToBounds = true;
         }
