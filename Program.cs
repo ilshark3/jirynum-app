@@ -172,6 +172,7 @@ static class Program
 
         MainWindow.Reopen = p => ShowMain(p);
         bool opening = false;
+        MainWindow.OpenGallery = () => { if (ov == null) Toggle(); };
         async void Toggle()
         {
             if (ov != null) { ov.Close(); return; }

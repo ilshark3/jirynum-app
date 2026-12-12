@@ -72,6 +72,7 @@ class MainWindow : Window
     readonly List<(Border B, bool First, bool Last)> panelCards = new();      // cartes des réglages : arrondi relu à chaque aperçu
     readonly ComboBox editTarget = Combo();
     readonly ComboBox lang = Combo();
+    public static Action? OpenGallery;                 // ouvre la galerie : fourni par Program
     public static Action<string>? Reopen;              // rouvre la fenêtre (changement de langue) : fourni par Program
     PageDef[] pages = Array.Empty<PageDef>();
 
@@ -130,6 +131,12 @@ class MainWindow : Window
         "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource WsField}'/><Setter TargetName='cp' Property='TextElement.Foreground' Value='{DynamicResource WsText}'/></Trigger>" +
         "<Trigger Property='IsChecked' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource WsAccentSoft}'/><Setter TargetName='cp' Property='TextElement.Foreground' Value='{DynamicResource WsText}'/><Setter TargetName='cp' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>" +
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +
+        "</ControlTemplate.Triggers></ControlTemplate>";
+
+    static readonly string GalleryBtnXaml =
+        $"<ControlTemplate {Ns} TargetType='Button'><Border x:Name='bg' Background='{{DynamicResource WsAccentSoft}}' CornerRadius='{{DynamicResource WsButtonRadius}}' Height='56'>" +
+        "<ContentPresenter VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText}'/></Border><ControlTemplate.Triggers>" +
+        "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Opacity' Value='.85'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>";
 
     // Pastille de thème cliquable
@@ -849,7 +856,16 @@ class MainWindow : Window
             col.Children.Add(Items(s));
             if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = L.T(s.Note), Margin = new Thickness(20, 10, 20, 0) }));
         }
-        Content = Res(new Border { Child = Dock3(null, navBox, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
+        // Bouton « Galerie » en bas à gauche, sous les pages, teinté de l'accent comme la page active
+        var open = new Button { Template = Tpl(GalleryBtnXaml), Cursor = Cursors.Hand, FocusVisualStyle = null, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(12, 0, 12, 20) };
+        var ol = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        ol.Children.Add(Glyph("\uE8B9", 20));
+        ol.Children.Add(new TextBlock { Text = L.T("Galerie"), FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        open.Content = ol;
+        AutomationProperties.SetName(open, L.T("Ouvrir la galerie"));
+        open.Click += (_, _) => { Close(); OpenGallery?.Invoke(); };      // les paramètres se ferment (et s'enregistrent) : la galerie garde la main
+        var side = new Grid(); side.Children.Add(navBox); side.Children.Add(open);
+        Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
 
     IEnumerable<Section> Visible(PageDef p) => p.Sections.Where(s => editorOpen || !s.Editor);
