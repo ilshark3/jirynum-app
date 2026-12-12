@@ -38,6 +38,8 @@ class MainWindow : Window
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly Dictionary<string, TextBox> keys = new();
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    readonly DispatcherTimer autoSave = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    bool dirty;                                          // un champ texte a changé et n'est pas encore enregistré
     int infoVer;
 
     // Rotation
@@ -52,7 +54,7 @@ class MainWindow : Window
     List<List<string>>? dups;
     CancellationTokenSource? dupCts;
 
-    // Apparence : « look » est le thème en cours de modification (aperçu en direct, gardé par « Enregistrer »).
+    // Apparence : « look » est le thème en cours de modification (aperçu en direct, enregistré automatiquement).
     // « other » est l'autre thème quand galerie et paramètres ont chacun le leur ; editGallery : l'éditeur modifie celui de la galerie.
     Look look, other;
     int current;
@@ -127,22 +129,6 @@ class MainWindow : Window
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>";
 
-    // Bouton « Enregistrer » à la couleur d'accent
-    static readonly string AccentXaml =
-        $"<ControlTemplate {Ns} TargetType='Button'><Border x:Name='b' Background='{{DynamicResource WsAccent}}' BorderThickness='2' BorderBrush='Transparent' CornerRadius='8' Padding='{{TemplateBinding Padding}}'>" +
-        "<ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsOnAccent}' TextElement.FontWeight='SemiBold'/></Border><ControlTemplate.Triggers>" +
-        "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='.9'/></Trigger>" +
-        "<Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Opacity' Value='.8'/></Trigger>" +
-        "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='{DynamicResource WsText}'/></Trigger>" +
-        "</ControlTemplate.Triggers></ControlTemplate>";
-
-    Button SaveButton()
-    {
-        var b = new Button { Content = "Enregistrer", Template = Tpl(AccentXaml), Padding = new Thickness(16, 6, 16, 6), MinHeight = 32, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center };
-        b.Click += (_, _) => Save();
-        return b;
-    }
-
     // Pastille de thème cliquable
     static readonly ControlTemplate TileTpl = Tpl($"<ControlTemplate {Ns} TargetType='Button'><ContentPresenter x:Name='cp'/><ControlTemplate.Triggers>" +
         "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='cp' Property='Opacity' Value='.88'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
@@ -194,6 +180,15 @@ class MainWindow : Window
         weFolder.TextChanged += (_, _) => { debounce.Stop(); debounce.Start(); };
         Closed += (_, _) => { hotkeys.Resume(); dupCts?.Cancel(); debounce.Stop(); };
         SizeChanged += (_, _) => Zoom();
+        // Enregistrement automatique : un réglage changé est gardé ½ s après ; un champ texte, quand on le quitte ou à la fermeture
+        autoSave.Tick += (_, _) => Save();
+        AddHandler(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent, new RoutedEventHandler((_, e) => { if (e.OriginalSource is ComboBox) AutoSave(); }));
+        AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler((_, e) => { if (e.OriginalSource is CheckBox) AutoSave(); }));
+        AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler((_, e) => { if (e.OriginalSource is CheckBox) AutoSave(); }));
+        AddHandler(System.Windows.Controls.Primitives.RangeBase.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>((_, e) => { if (e.OriginalSource is Slider) AutoSave(); }));      // pas les barres de défilement
+        AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => { if (!loading && IsLoaded) dirty = true; }));
+        AddHandler(LostKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) => { if (dirty && e.OriginalSource is TextBox) AutoSave(); }));
+        Closing += (_, _) => { if (dirty || autoSave.IsEnabled) Save(); };
         // Le cadre du message n'apparaît que s'il y a un message
         DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(msg, (_, _) => ShowMsgBox());
 
@@ -264,7 +259,7 @@ class MainWindow : Window
             {
                 new Item("Dossier de fonds d'écran", info, FolderRow(folder, "Dossier de fonds d'écran", openF), true),
                 new Item("Collections GitHub", "Télécharge des packs de fonds d'écran dans ce dossier", packs),
-            }, "Dossier par défaut : " + Core.DefaultFolder + " (créé automatiquement). Dépose-y tes images (jpg, png, bmp, webp). Clique sur « Enregistrer » après un changement."),
+            }, "Dossier par défaut : " + Core.DefaultFolder + " (créé automatiquement). Dépose-y tes images (jpg, png, bmp, webp)."),
             new Section("Affichage", "", new[]
             {
                 new Item("Ajustement de l'image à l'écran", "« Remplir » couvre tout l'écran (bords recadrés) ; « Ajuster » montre l'image entière ; « Étendre » répartit une seule image sur tous les écrans.", fit),
@@ -433,7 +428,7 @@ class MainWindow : Window
                 new Item("Même thème pour la galerie et les paramètres", "Décoché : un thème pour chacune", sameBox),
                 new Item("", null, pickers, true),
                 new Item("", null, editorRow, true),
-            }, "Clique sur une pastille : l'aperçu est immédiat ici. « Enregistrer » garde le choix ; la galerie l'utilise à sa prochaine ouverture."),
+            }, "Le thème choisi est gardé tout de suite ; la galerie l'utilise à sa prochaine ouverture."),
             new Section("Galerie", "\uE8A9", new[]
             {
                 new Item("Disposition des cartes", "Arc, Bandes ou Cartes. Dans la galerie, la touche Tab change aussi de disposition", style),
@@ -588,6 +583,7 @@ class MainWindow : Window
     {
         if (same || gallery == editGallery) { look = t.Clone(); LoadLook(); }
         else { other = t.Clone(); Dispatcher.BeginInvoke(BuildPickers); }
+        AutoSave();
     }
 
     static Color Solid(Color c) => Color.FromRgb(c.R, c.G, c.B);
@@ -707,7 +703,7 @@ class MainWindow : Window
     }
 
     // =====================================================================================
-    // Mise en page : navigation à gauche, en-tête avec « Enregistrer », réglages groupés en panneaux.
+    // Mise en page : navigation à gauche, en-tête, réglages groupés en panneaux.
     // Les contrôles sont décrits une seule fois (pages) et replacés à chaque rendu.
     // =====================================================================================
     // Grande fenêtre (ex. agrandie sur un écran 1440p) : tout grandit avec elle au lieu de rester petit au milieu
@@ -735,17 +731,15 @@ class MainWindow : Window
         }
         var navBox = new Border { Width = 240, Child = nav };
 
-        // En-tête : titre de la page, message, « Enregistrer »
+        // En-tête : titre de la page et message
         var p = pages[current];
         var head = new DockPanel { Margin = new Thickness(32, 24, 32, 20) };
-        var save = SaveButton();
-        DockPanel.SetDock(save, Dock.Right);
         var m = Take(msg);
         m.Margin = new Thickness(16, 0, 16, 0); m.MaxWidth = 380; m.VerticalAlignment = VerticalAlignment.Center;
         msg.TextAlignment = TextAlignment.Right;
         msg.SetResourceReference(TextBlock.ForegroundProperty, "WsText2"); msg.SetResourceReference(TextBlock.FontSizeProperty, "WsSmall");
         DockPanel.SetDock(m, Dock.Right);
-        head.Children.Add(save); head.Children.Add(m);
+        head.Children.Add(m);
         head.Children.Add(new TextBlock { Text = p.Name, FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
 
         // Sections : titre, puis un panneau dont les réglages sont séparés par un filet
@@ -959,8 +953,11 @@ class MainWindow : Window
         cacheInfo.Text = "Taille actuelle : " + Walls.Mo(b);
     }
 
+    void AutoSave() { if (loading || !IsLoaded) return; autoSave.Stop(); autoSave.Start(); }
+
     void Save()
     {
+        autoSave.Stop(); dirty = false;
         static bool Time(string s) => TimeSpan.TryParse(s, out var t) && t >= TimeSpan.Zero && t < TimeSpan.FromDays(1);
         if (!Time(dayStart.Text.Trim()) || !Time(nightStart.Text.Trim())) { msg.Text = "⚠ Heures jour / nuit invalides : utilise le format HH:MM (ex. 07:00)."; return; }
 
@@ -982,7 +979,7 @@ class MainWindow : Window
         if (!SaveConfig()) return;
         try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
         rot.Restart();
-        msg.Text = "✓ Enregistré";
+        msg.Text = "✓ Enregistré automatiquement";
         RefreshInfo();
     }
 }
