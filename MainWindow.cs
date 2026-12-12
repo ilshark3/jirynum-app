@@ -539,7 +539,7 @@ class MainWindow : Window
     {
         var path = Theme.WallpaperPath();
         var pal = Theme.Wallpaper().Palette;
-        var img = Res(new Border { Width = 176, Height = 99, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) }, Border.BorderBrushProperty, "WsBorder");
+        var img = Res(new Border { Width = 176, Height = 99, CornerRadius = new CornerRadius(14) }, Border.BorderBrushProperty, "WsBorder");
         img.SetResourceReference(Border.BackgroundProperty, "WsField");
         string size = "";
         if (path != null)
@@ -559,7 +559,7 @@ class MainWindow : Window
         var dots = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
         foreach (var c in pal)
         {
-            var d = Res(new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 0, 6, 0), BorderThickness = new Thickness(1), Background = new SolidColorBrush(c), ToolTip = $"#{c.R:X2}{c.G:X2}{c.B:X2}" }, Border.BorderBrushProperty, "WsBorder");
+            var d = Res(new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(7), Margin = new Thickness(0, 0, 6, 0), Background = new SolidColorBrush(c), ToolTip = $"#{c.R:X2}{c.G:X2}{c.B:X2}" }, Border.BorderBrushProperty, "WsBorder");
             dots.Children.Add(d);
         }
         info.Children.Add(dots);
@@ -598,8 +598,8 @@ class MainWindow : Window
         sp.Children.Add(new TextBlock { Text = label, Foreground = new SolidColorBrush(th.Text), FontSize = 13, Margin = new Thickness(0, 10, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
         var box = new Border
         {
-            Width = 148, Margin = new Thickness(0, 0, 8, 8), Child = sp, CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(sel ? 11 : 12), BorderThickness = new Thickness(sel ? 2 : 1),
+            Width = 148, Margin = new Thickness(0, 0, 8, 8), Child = sp, CornerRadius = new CornerRadius(18),
+            Padding = new Thickness(sel ? 12 : 14), BorderThickness = new Thickness(sel ? 2 : 0),      // seul le thème choisi a un contour (accent)
             Background = new SolidColorBrush(bg), BorderBrush = new SolidColorBrush(Color.FromArgb(40, th.Text.R, th.Text.G, th.Text.B))
         };
         if (sel) box.SetResourceReference(Border.BorderBrushProperty, "WsAccent");
@@ -724,6 +724,7 @@ class MainWindow : Window
         foreach (var k in FluentAccent) w.Resources[k] = B(t.Accent);
         foreach (var k in new[] { "TextOnAccentFillColorPrimaryBrush", "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed" }) w.Resources[k] = B(on);
         w.Resources["AccentControlElevationBorderBrush"] = Brushes.Transparent;
+        foreach (var k in new[] { "ControlElevationBorderBrush", "TextControlElevationBorderBrush", "CircleElevationBorderBrush", "ControlStrokeColorDefaultBrush", "CardStrokeColorDefaultBrush" }) w.Resources[k] = Brushes.Transparent;      // aucun contour
         return (bg, panel);
     }
 
@@ -779,20 +780,17 @@ class MainWindow : Window
         msg.SetResourceReference(TextBlock.ForegroundProperty, "WsText2"); msg.SetResourceReference(TextBlock.FontSizeProperty, "WsSmall");
         DockPanel.SetDock(m, Dock.Right);
         head.Children.Add(m);
-        head.Children.Add(new TextBlock { Text = L.T(p.Name), FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = L.T(p.Name), FontSize = 34, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
 
-        // Sections : titre, puis un panneau dont les réglages sont séparés par un filet
+        // Sections : titre, puis une carte arrondie par réglage, sans contour, séparées par un petit espace
         var col = new StackPanel { MaxWidth = 920, Margin = new Thickness(32, 0, 32, 32) };
         bool first = true;
         foreach (var s in Visible(p))
         {
-            col.Children.Add(new TextBlock { Text = L.T(s.Title), FontWeight = FontWeights.SemiBold, Margin = new Thickness(4, first ? 0 : 24, 0, 8) });
+            col.Children.Add(new TextBlock { Text = L.T(s.Title), FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(20, first ? 4 : 32, 0, 12) });
             first = false;
-            var card = Res(new Border { BorderThickness = new Thickness(1), Child = Items(s) }, Border.BackgroundProperty, "WsPanel");
-            card.SetResourceReference(Border.BorderBrushProperty, "WsBorder");
-            card.SetResourceReference(Border.CornerRadiusProperty, "WsPanelRadius");
-            col.Children.Add(card);
-            if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = L.T(s.Note), Margin = new Thickness(4, 8, 0, 0) }));
+            col.Children.Add(Items(s));
+            if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = L.T(s.Note), Margin = new Thickness(20, 10, 20, 0) }));
         }
         Content = Res(new Border { Child = Dock3(null, navBox, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
@@ -803,7 +801,7 @@ class MainWindow : Window
     {
         if (it.Title == "" && it.Desc == null) return null;
         var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        if (it.Title != "") sp.Children.Add(new TextBlock { Text = L.T(it.Title), TextWrapping = TextWrapping.Wrap });
+        if (it.Title != "") sp.Children.Add(new TextBlock { Text = L.T(it.Title), FontSize = 15, TextWrapping = TextWrapping.Wrap });
         if (it.Desc is string s) sp.Children.Add(Small(new TextBlock { Text = L.T(s) }));
         else if (it.Desc is TextBlock tb) sp.Children.Add(Small((TextBlock)Take(tb)));
         return sp;
@@ -840,17 +838,25 @@ class MainWindow : Window
         return g;
     }
 
-    /// <summary>Réglages d'une section, séparés par un filet. Contrôle à droite, sauf les réglages larges (contrôle dessous).</summary>
+    /// <summary>
+    /// Réglages d'une section : une carte par réglage, sans contour. Les cartes d'un groupe se suivent à 3 px ;
+    /// seuls le haut de la première et le bas de la dernière sont très arrondis. Un élément sans titre reste dans la carte du réglage au-dessus.
+    /// </summary>
     StackPanel Items(Section s)
     {
-        double pad = compact ? 8 : 12;
-        var sp = new StackPanel();
-        for (int i = 0; i < s.Items.Length; i++)
+        double pad = compact ? 12 : 18;
+        var cards = new List<StackPanel>();
+        foreach (var it in s.Items)
         {
-            var it = s.Items[i];
-            if (i > 0 && it.Title != "") sp.Children.Add(Res(new Border { Height = 1 }, Border.BackgroundProperty, "WsBorder"));
+            if (it.Title != "" || cards.Count == 0) cards.Add(new StackPanel());
             var c = it.Ctrl == null ? null : Take(it.Ctrl);
-            sp.Children.Add(Line(ItemText(it), c, !it.Wide, new Thickness(16, pad, 16, pad)));
+            cards[^1].Children.Add(Line(ItemText(it), c, !it.Wide, new Thickness(20, cards[^1].Children.Count == 0 ? pad : 0, 20, pad)));
+        }
+        var sp = new StackPanel();
+        for (int i = 0; i < cards.Count; i++)
+        {
+            double top = i == 0 ? 22 : 6, bot = i == cards.Count - 1 ? 22 : 6;
+            sp.Children.Add(Res(new Border { Child = cards[i], CornerRadius = new CornerRadius(top, top, bot, bot), Margin = new Thickness(0, i == 0 ? 0 : 3, 0, 0) }, Border.BackgroundProperty, "WsPanel"));
         }
         return sp;
     }
