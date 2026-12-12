@@ -258,10 +258,10 @@ class MainWindow : Window
         });
 
         // Raccourcis : globaux (partout dans Windows) et touches de la galerie
-        var resetKeys = Btn("Rétablir les touches par défaut");
+        var resetKeys = Btn("Rétablir");
         var galleryRows = Overlay.GalleryKeys.Select(g => new Item(g.Name, null, GalleryKeyField(g))).ToList();
         resetKeys.Click += (_, _) => { cfg.GalleryKeys.Clear(); if (SaveConfig()) { foreach (var tb in galleryKeyBoxes) tb.Text = Overlay.Pretty(Overlay.KeyOf(cfg, (string)tb.Tag)); msg.Text = ""; } };
-        galleryRows.Add(new Item("", null, resetKeys));
+        galleryRows.Add(new Item("Touches par défaut", "Remet toutes les touches de la galerie comme au départ", resetKeys));
         var shortcuts = new PageDef("Raccourcis", "\uE765", new[]
         {
             new Section("Partout dans Windows", "", new[]
@@ -692,38 +692,46 @@ class MainWindow : Window
     static readonly string[] FluentAccent = { "AccentFillColorDefaultBrush", "AccentButtonBackground", "AccentButtonBorderBrush", "AccentTextFillColorPrimaryBrush",
         "AccentFillColorSecondaryBrush", "AccentButtonBackgroundPointerOver", "AccentButtonBorderBrushPointerOver", "AccentFillColorTertiaryBrush", "AccentButtonBackgroundPressed", "AccentButtonBorderBrushPressed" };
 
-    void Preview()
+    /// <summary>Couleurs, police et arrondis du thème appliqués à une fenêtre (paramètres, collections GitHub).</summary>
+    internal static (Color Bg, Color Panel) Paint(Window w, Theme t)
     {
-        var t = Theme.From(look);
         var mode = t.Dark ? ThemeMode.Dark : ThemeMode.Light;
-        if (ThemeMode != mode) ThemeMode = mode;
+        if (w.ThemeMode != mode) w.ThemeMode = mode;
         static SolidColorBrush B(Color c) => new(c);
         var bg = Color.FromRgb(t.Background.R, t.Background.G, t.Background.B);        // la fenêtre n'est pas transparente
         var panel = Theme.Over(t.Panel, bg);
         if (Theme.Contrast(t.Accent, bg) < 1.6) t.Accent = t.Text;     // accent ≈ fond : titres, boutons et interrupteurs deviendraient invisibles
         var on = Theme.Contrast(Colors.White, t.Accent) >= Theme.Contrast(Colors.Black, t.Accent) ? Colors.White : Colors.Black;
 
-        Background = B(bg); Foreground = B(t.Text);
-        FontFamily = t.Font; FontSize = t.FontSize;
-        Resources["WsBg"] = B(bg); Resources["WsPanel"] = B(panel);
-        Resources["WsField"] = B(t.Field); Resources["WsFieldHover"] = B(t.FieldHover);
-        Resources["WsText"] = B(t.Text); Resources["WsText2"] = B(t.Text2); Resources["WsBorder"] = B(t.Border);
-        Resources["WsAccent"] = B(t.Accent); Resources["WsOnAccent"] = B(on);
-        Resources["WsPanelRadius"] = new CornerRadius(t.Radius); Resources["WsButtonRadius"] = new CornerRadius(t.ButtonRadius);
-        Resources["WsSmall"] = Math.Round(t.FontSize * .86);
-        Resources["ControlCornerRadius"] = new CornerRadius(Math.Min(t.ButtonRadius, 8));
+        w.Background = B(bg); w.Foreground = B(t.Text);
+        w.FontFamily = t.Font; w.FontSize = t.FontSize;
+        w.Resources["WsBg"] = B(bg); w.Resources["WsPanel"] = B(panel);
+        w.Resources["WsField"] = B(t.Field); w.Resources["WsFieldHover"] = B(t.FieldHover);
+        w.Resources["WsText"] = B(t.Text); w.Resources["WsText2"] = B(t.Text2); w.Resources["WsBorder"] = B(t.Border);
+        w.Resources["WsAccent"] = B(t.Accent); w.Resources["WsOnAccent"] = B(on);
+        w.Resources["WsPanelRadius"] = new CornerRadius(t.Radius); w.Resources["WsButtonRadius"] = new CornerRadius(t.ButtonRadius);
+        w.Resources["WsSmall"] = Math.Round(t.FontSize * .86);
+        w.Resources["ControlCornerRadius"] = new CornerRadius(Math.Min(t.ButtonRadius, 8));
 
         // Contrôles standard (listes, champs, curseurs, barres de défilement) : mêmes couleurs
-        Resources["CardBackgroundFillColorDefaultBrush"] = B(panel);
-        Resources["ControlFillColorDefaultBrush"] = B(t.Field);
-        Resources["ControlFillColorSecondaryBrush"] = B(t.FieldHover);
-        Resources["ControlFillColorTertiaryBrush"] = B(t.FieldPress);
-        Resources["CardStrokeColorDefaultBrush"] = Resources["DividerStrokeColorDefaultBrush"] = Resources["ControlStrokeColorDefaultBrush"] = B(t.Border);
-        Resources["TextFillColorPrimaryBrush"] = B(t.Text);
-        Resources["TextFillColorSecondaryBrush"] = B(t.Text2);
-        foreach (var k in FluentAccent) Resources[k] = B(t.Accent);
-        foreach (var k in new[] { "TextOnAccentFillColorPrimaryBrush", "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed" }) Resources[k] = B(on);
-        Resources["AccentControlElevationBorderBrush"] = Brushes.Transparent;
+        w.Resources["CardBackgroundFillColorDefaultBrush"] = B(panel);
+        w.Resources["ControlFillColorDefaultBrush"] = B(t.Field);
+        w.Resources["ControlFillColorSecondaryBrush"] = B(t.FieldHover);
+        w.Resources["ControlFillColorTertiaryBrush"] = B(t.FieldPress);
+        w.Resources["CardStrokeColorDefaultBrush"] = w.Resources["DividerStrokeColorDefaultBrush"] = w.Resources["ControlStrokeColorDefaultBrush"] = B(t.Border);
+        w.Resources["TextFillColorPrimaryBrush"] = B(t.Text);
+        w.Resources["TextFillColorSecondaryBrush"] = B(t.Text2);
+        foreach (var k in FluentAccent) w.Resources[k] = B(t.Accent);
+        foreach (var k in new[] { "TextOnAccentFillColorPrimaryBrush", "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed" }) w.Resources[k] = B(on);
+        w.Resources["AccentControlElevationBorderBrush"] = Brushes.Transparent;
+        return (bg, panel);
+    }
+
+    void Preview()
+    {
+        var t = Theme.From(look);
+        var (bg, panel) = Paint(this, t);
+        static SolidColorBrush B(Color c) => new(c);
 
         // Lisibilité : texte sur le fond, sur les panneaux et sur les champs
         double min = new[] { Theme.Contrast(t.Text, bg), Theme.Contrast(t.Text, panel), Theme.Contrast(t.Text, Theme.Over(t.Field, panel)) }.Min();

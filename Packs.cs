@@ -19,7 +19,7 @@ class PackWindow : Window
     public PackWindow(Config c)
     {
         cfg = c;
-        ThemeMode = ThemeMode.System;
+        MainWindow.Paint(this, Theme.From(Theme.SettingsLook(c)));      // mêmes couleurs que les paramètres
         Title = L.T("WallSwitch – Fonds d'écran locaux");
         L.Hook(info); L.Hook(detail);
         Width = 520; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;

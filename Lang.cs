@@ -73,7 +73,7 @@ static class L
         ("Appliquer le fond", "Apply the wallpaper"), ("Ajouter aux favoris / retirer", "Add to / remove from favorites"), ("Fond au hasard", "Random wallpaper"),
         ("Montrer dans l'Explorateur", "Show in File Explorer"), ("Mettre à la corbeille", "Move to the Recycle Bin"), ("Changer de disposition", "Change layout"),
         ("Aller à la recherche", "Go to search"), ("Page précédente", "Previous page"), ("Page suivante", "Next page"),
-        ("Rétablir les touches par défaut", "Restore default keys"), ("Appuie sur une touche…", "Press a key…"), ("Appuie sur la combinaison…", "Press the combination…"),
+        ("Rétablir", "Restore"), ("Touches par défaut", "Default keys"), ("Remet toutes les touches de la galerie comme au départ", "Puts every gallery key back as it was"), ("Appuie sur une touche…", "Press a key…"), ("Appuie sur la combinaison…", "Press the combination…"),
         ("(désactivé)", "(off)"), ("✓ Raccourci désactivé", "✓ Shortcut turned off"), ("⚠ Ajoute Ctrl, Alt, Maj ou Win à la touche.", "⚠ Add Ctrl, Alt, Shift or Win to the key."),
         ("⚠ {0} est déjà utilisé par un autre raccourci de WallSwitch.", "⚠ {0} is already used by another WallSwitch shortcut."),
         ("✓ Raccourci enregistré : {0}", "✓ Shortcut saved: {0}"), ("⚠ {0} est invalide ou déjà utilisé par une autre application.", "⚠ {0} is invalid or already used by another app."),
