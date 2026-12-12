@@ -158,7 +158,8 @@ static class Program
             try { while (show.WaitOne()) app.Dispatcher.InvokeAsync(() => ShowMain()); } catch { }
         }) { IsBackground = true }.Start();
 
-        // Premier lancement : ouvre directement la page de l'application
+        // Premier lancement : propose d'abord les collections de fonds d'écran, puis ouvre la page de l'application
+        if (!cfg.PacksAsked) _ = app.Dispatcher.InvokeAsync(() => new PackWindow(cfg).Show());
         if (!cfg.FirstRunDone) ShowMain("Fonds d'écran");
 
         app.Run();

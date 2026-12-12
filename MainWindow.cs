@@ -127,6 +127,9 @@ class MainWindow : Window
         row.Children.Add(openF); row.Children.Add(browse); row.Children.Add(folder);
         sp.Children.Add(row);
         sp.Children.Add(info);
+        var packs = new Button { Content = "Télécharger des collections de fonds d'écran (GitHub)…", Margin = new Thickness(0, 14, 0, 0), Padding = new Thickness(14, 5, 14, 5), HorizontalAlignment = HorizontalAlignment.Left };
+        packs.Click += (_, _) => { Core.EnsureFolder(cfg); new PackWindow(cfg).Show(); };      // utilise le dossier enregistré
+        sp.Children.Add(packs);
         sp.Children.Add(Hint("Dossier par défaut : " + Core.DefaultFolder + " (créé automatiquement). Dépose-y tes images (jpg, png, bmp, webp). Clique sur « Enregistrer » après un changement."));
         return sp;
     }

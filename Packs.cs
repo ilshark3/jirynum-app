@@ -1,0 +1,73 @@
+using System.Windows;
+using System.Windows.Controls;
+
+namespace WallSwitch;
+
+/// <summary>Propose de télécharger des collections de fonds d'écran (dépôts GitHub) dans le dossier local. Affichée au premier lancement, puis depuis les paramètres.</summary>
+class PackWindow : Window
+{
+    readonly Config cfg;
+    readonly CheckBox[] boxes;
+    readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0), MinHeight = 20 };
+    readonly ProgressBar bar = new() { IsIndeterminate = true, Height = 4, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
+    readonly Button go = new() { Content = "Télécharger", Padding = new Thickness(20, 6, 20, 6), Margin = new Thickness(0, 0, 8, 0) };
+    readonly Button later = new() { Content = "Plus tard", Padding = new Thickness(20, 6, 20, 6) };
+    CancellationTokenSource? cts;
+    bool working;
+
+    public PackWindow(Config c)
+    {
+        cfg = c;
+        ThemeMode = ThemeMode.System;
+        Title = "WallSwitch – Fonds d'écran locaux";
+        Width = 520; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen; Topmost = true;
+
+        var sp = new StackPanel { Margin = new Thickness(24) };
+        sp.Children.Add(new TextBlock { Text = "Ajouter des fonds d'écran locaux ?", FontSize = 20, FontWeight = FontWeights.SemiBold });
+        sp.Children.Add(new TextBlock
+        {
+            Text = "Ces collections GitHub peuvent être téléchargées dans ton dossier de fonds d'écran. Seules les images sont conservées, rangées dans un sous-dossier par collection.",
+            TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 8)
+        });
+        boxes = Core.Packs.Select(p =>
+        {
+            var cb = new CheckBox { Content = p, IsChecked = true, Margin = new Thickness(0, 6, 0, 0) };
+            sp.Children.Add(cb);
+            return cb;
+        }).ToArray();
+        sp.Children.Add(new TextBlock { Text = "Destination : " + cfg.Folder, Opacity = .6, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap });
+        sp.Children.Add(new TextBlock { Text = "La taille n'est pas connue à l'avance et peut atteindre plusieurs centaines de Mo. Les images appartiennent à leurs auteurs : vérifie les conditions de chaque dépôt.", Opacity = .6, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
+        sp.Children.Add(info); sp.Children.Add(bar);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        row.Children.Add(go); row.Children.Add(later);
+        sp.Children.Add(row);
+        Content = sp;
+
+        go.Click += async (_, _) => await Run();
+        later.Click += (_, _) => Close();
+        Closing += (_, _) => cts?.Cancel();
+        Closed += (_, _) => { cfg.PacksAsked = true; try { cfg.Save(); } catch { } };      // la question n'est posée qu'une fois
+    }
+
+    async Task Run()
+    {
+        if (working) return;
+        var chosen = Core.Packs.Where((_, i) => boxes[i].IsChecked == true).ToList();
+        if (chosen.Count == 0) { Close(); return; }
+        working = true; go.IsEnabled = false; foreach (var b in boxes) b.IsEnabled = false;
+        bar.Visibility = Visibility.Visible;
+        later.Content = "Annuler";
+        cts = new CancellationTokenSource();
+        int total = 0; var errors = new List<string>();
+        foreach (var repo in chosen)
+        {
+            try { total += await Core.DownloadPack(repo, cfg.Folder, s => Dispatcher.Invoke(() => info.Text = s), cts.Token); }
+            catch (OperationCanceledException) { info.Text = "Annulé."; break; }
+            catch (Exception ex) { Log.Ex("Collection " + repo, ex); errors.Add(repo + " : " + ex.Message); }
+        }
+        bar.Visibility = Visibility.Collapsed;
+        info.Text = errors.Count > 0 ? "Terminé avec des erreurs :\n" + string.Join("\n", errors) : cts.IsCancellationRequested ? "Annulé." : total + " image(s) ajoutée(s). Ouvre la galerie pour les voir.";
+        working = false; later.Content = "Fermer";
+    }
+}

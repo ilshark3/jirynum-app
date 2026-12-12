@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -23,6 +25,7 @@ public class Config
     public int Theme { get; set; }                    // thème graphique (0 = suit Windows)
     public int Blur { get; set; } = 1;                // flou de l'arrière-plan : 0 aucun, 1 léger, 2 moyen, 3 fort
     public bool FirstRunDone { get; set; }
+    public bool PacksAsked { get; set; }               // la proposition de collections GitHub a déjà été faite
     public Dictionary<string, string> Keys { get; set; } = new();   // clés API par source
 
     public string GetKey(string source) => Keys.TryGetValue(source, out var k) ? k : "";
@@ -65,7 +68,13 @@ public static class Core
         ("Unsplash",  "Photos libres de droits. Access Key gratuite requise.", "https://unsplash.com/oauth/applications"),
     };
 
-    static Core() { Http.DefaultRequestHeaders.UserAgent.ParseAdd("WallSwitch/1.0"); }
+    static readonly HttpClient Big = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };   // gros téléchargements : pas de délai global
+
+    static Core()
+    {
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("WallSwitch/1.0");
+        Big.DefaultRequestHeaders.UserAgent.ParseAdd("WallSwitch/1.0");
+    }
 
     [DllImport("user32", CharSet = CharSet.Unicode)]
     static extern bool SystemParametersInfo(int a, int b, string c, int d);
@@ -75,7 +84,7 @@ public static class Core
     // ---------- Dossier local ----------
     public static List<Item> ListImages(string folder) =>
         Directory.Exists(folder)
-            ? Directory.EnumerateFiles(folder)
+            ? Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
                 .Where(p => Ext.Contains(System.IO.Path.GetExtension(p).ToLowerInvariant()))
                 .OrderBy(p => p).Select(p => new Item { Local = p }).ToList()
             : new();
@@ -87,6 +96,66 @@ public static class Core
         if (!Directory.Exists(f)) return (2, 0);
         int n = ListImages(f).Count;
         return (n == 0 ? 3 : 0, n);
+    }
+
+    // ---------- Collections de fonds d'écran (dépôts GitHub) ----------
+    public static readonly string[] Packs = { "dharmx/walls", "vyrx-dev/Wallpapers" };
+
+    /// <summary>Télécharge l'archive du dépôt (branche par défaut) en flux, puis n'extrait QUE les images dans destRoot\nom-du-dépôt.
+    /// Relançable : les fichiers déjà présents et de même taille sont conservés. Retourne le nombre d'images.</summary>
+    public static async Task<int> DownloadPack(string repo, string destRoot, Action<string> report, CancellationToken ct)
+    {
+        var name = repo.Split('/')[1];
+        var dest = System.IO.Path.Combine(destRoot, name);
+        Directory.CreateDirectory(dest);
+        Directory.CreateDirectory(AppDir);
+        var tmp = System.IO.Path.Combine(AppDir, name + ".zip.part");
+        try
+        {
+            using (var res = await Big.GetAsync($"https://codeload.github.com/{repo}/zip/HEAD", HttpCompletionOption.ResponseHeadersRead, ct))
+            {
+                res.EnsureSuccessStatusCode();
+                long total = res.Content.Headers.ContentLength ?? -1;
+                await using var src = await res.Content.ReadAsStreamAsync(ct);
+                await using var fs = File.Create(tmp);
+                var buf = new byte[81920];
+                long done = 0, last = 0; int n;
+                var sw = Stopwatch.StartNew();
+                while ((n = await src.ReadAsync(buf, ct)) > 0)
+                {
+                    await fs.WriteAsync(buf.AsMemory(0, n), ct);
+                    done += n;
+                    if (sw.ElapsedMilliseconds - last > 400)
+                    {
+                        last = sw.ElapsedMilliseconds;
+                        report($"{name} : téléchargement {done / 1048576} Mo" + (total > 0 ? $" / {total / 1048576} Mo" : ""));
+                    }
+                }
+            }
+            report(name + " : extraction des images…");
+            return await Task.Run(() =>
+            {
+                using var zip = ZipFile.OpenRead(tmp);
+                int count = 0;
+                foreach (var e in zip.Entries)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (e.Name == "" || !Ext.Contains(System.IO.Path.GetExtension(e.Name).ToLowerInvariant())) continue;
+                    var file = string.Concat(e.Name.Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));   // jamais de chemin issu de l'archive
+                    var target = System.IO.Path.Combine(dest, file);
+                    if (File.Exists(target))
+                    {
+                        if (new FileInfo(target).Length == e.Length) { count++; continue; }     // déjà là
+                        var parent = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(e.FullName.Replace('/', '\\')) ?? "");
+                        target = System.IO.Path.Combine(dest, parent + "_" + file);              // même nom dans un autre dossier du dépôt
+                    }
+                    e.ExtractToFile(target, true);
+                    count++;
+                }
+                return count;
+            }, ct);
+        }
+        finally { try { File.Delete(tmp); } catch { } }
     }
 
     /// <summary>Dossier de base des fonds locaux : C:\Users\&lt;nom&gt;\wallpapers</summary>
