@@ -33,7 +33,8 @@ class MainWindow : Window
     readonly Rotation rot;
     readonly TextBox weFolder = new(), folder = new();
     readonly TextBlock weInfo = new(), info = new(), cacheInfo = new();
-    readonly ComboBox blur = Combo(), style = Combo(), fit = Combo();
+    readonly ComboBox blur = Combo(), style = Combo(), fit = Combo(), uiScale = Combo();
+    static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
     readonly CheckBox startup = Switch(), accent = Switch();
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly Dictionary<string, TextBox> keys = new();
@@ -185,6 +186,10 @@ class MainWindow : Window
         cacheMax.ItemsSource = CacheSizes.Select(x => Walls.Mo(x * 1048576L)).ToArray();
         int ci = Array.IndexOf(CacheSizes, c.CacheMB);
         cacheMax.SelectedIndex = ci >= 0 ? ci : 2;
+        uiScale.ItemsSource = UiScales.Select(x => x + " %").ToArray();
+        int ui = Array.IndexOf(UiScales, c.UiScale);
+        uiScale.SelectedIndex = ui >= 0 ? ui : 2;
+        uiScale.SelectionChanged += (_, _) => Zoom();      // aperçu immédiat
 
         // Le dossier n'est relu qu'une fois la frappe terminée, et hors du thread de l'interface
         debounce.Tick += (_, _) => { debounce.Stop(); RefreshInfo(); RefreshWe(); };
@@ -240,6 +245,7 @@ class MainWindow : Window
             new Section("Système", "", new[]
             {
                 new Item("Langue", null, lang),
+                new Item("Taille de l'interface", "Paramètres et barres de la galerie", uiScale),
                 new Item("Lancer WallSwitch au démarrage de Windows", null, startup),
                 new Item("Adapter la couleur d'accent de Windows", "Elle suit le fond d'écran choisi", accent),
             }),
@@ -733,7 +739,7 @@ class MainWindow : Window
     // =====================================================================================
     // Grande fenêtre (ex. agrandie sur un écran 1440p) : tout grandit avec elle au lieu de rester petit au milieu
     readonly ScaleTransform zoom = new();
-    void Zoom() { zoom.ScaleX = zoom.ScaleY = Math.Clamp(Math.Min(ActualWidth / 1300, ActualHeight / 820), 1, 1.75); }
+    void Zoom() { zoom.ScaleX = zoom.ScaleY = Math.Clamp(Math.Min(ActualWidth / 1300, ActualHeight / 820), 1, 1.75) * UiScales[Math.Max(0, uiScale.SelectedIndex)] / 100; }
 
     void Render()
     {
@@ -1020,6 +1026,7 @@ class MainWindow : Window
         cfg.DayStart = dayStart.Text.Trim(); cfg.NightStart = nightStart.Text.Trim();
         cfg.MinRes = Math.Max(0, minRes.SelectedIndex); cfg.Orientation = Math.Max(0, orient.SelectedIndex);
         cfg.CacheMB = CacheSizes[Math.Max(0, cacheMax.SelectedIndex)];
+        cfg.UiScale = UiScales[Math.Max(0, uiScale.SelectedIndex)];
         foreach (var (name, tb) in keys) cfg.SetKey(name, tb.Text.Trim());
         // Apparence
         cfg.Look = SLook.Clone(); cfg.SameStyle = same; cfg.GalleryLook = same ? null : GLook.Clone(); cfg.Compact = compact;

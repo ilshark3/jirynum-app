@@ -53,7 +53,7 @@ static class L
         ("Sources en ligne", "Online sources"), ("Apparence", "Appearance"), ("Paramètres", "Settings"),
 
         // Général
-        ("Système", "System"), ("Langue", "Language"), ("Automatique (langue de Windows)", "Automatic (Windows language)"),
+        ("Système", "System"), ("Langue", "Language"), ("Taille de l'interface", "Interface size"), ("Paramètres et barres de la galerie", "Settings and gallery bars"), ("Automatique (langue de Windows)", "Automatic (Windows language)"),
         ("Lancer WallSwitch au démarrage de Windows", "Start WallSwitch with Windows"),
         ("Adapter la couleur d'accent de Windows", "Match the Windows accent color"), ("Elle suit le fond d'écran choisi", "It follows the chosen wallpaper"),
         ("Stockage", "Storage"), ("Taille maximale du cache", "Maximum cache size"), ("Miniatures, images téléchargées, conversions", "Thumbnails, downloaded images, conversions"),

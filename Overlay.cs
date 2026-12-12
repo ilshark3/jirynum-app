@@ -122,7 +122,7 @@ class Overlay : Window
         root.Children.Add(bgA); root.Children.Add(bgB);
         root.Children.Add(cv);
         // Barre, pied de page et panneau central grandissent avec l'écran, comme les cartes (base : 1920 px de large)
-        double z = Math.Max(1, Width / 1920.0);
+        double z = Math.Max(1, Width / 1920.0) * Math.Clamp(cfg.UiScale, 50, 300) / 100.0;      // taille de l'interface (Général)
         foreach (var e in new[] { (FrameworkElement)MakeEmpty(), (FrameworkElement)MakeFoot(), (FrameworkElement)MakeBar() })
         {
             double s = e == bar ? z * T.BarScale : z;      // la barre a sa propre taille (Apparence)
