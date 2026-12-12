@@ -11,7 +11,7 @@ using Rectangle = System.Windows.Shapes.Rectangle;
 namespace WallSwitch;
 
 // Un style = quelques paramètres. Pour en ajouter un, ajoute une ligne dans Styles.
-//          nom, largeur/hauteur centre, largeur/hauteur côtés, écart, inclinaison, relevé, arrondi, reflet
+//          nom, largeur/hauteur centre, largeur/hauteur côtés, écart, inclinaison, relevé, arrondi, reflet (inutilisé)
 record St(string Name, double W0, double H0, double SW, double SH, double Gap,
           double Skew, double Rise, double Radius, bool Refl);
 
@@ -19,9 +19,7 @@ class Card
 {
     public Item It = null!;
     public Border Box = null!;
-    public Rectangle Refl = null!;
     public ImageBrush B = new() { Stretch = Stretch.UniformToFill };
-    public ImageBrush R = new() { Stretch = Stretch.UniformToFill };
     public CancellationToken Ct;   // annulé quand la liste est remplacée (page suivante, nouvelle recherche…)
     public int State;              // 0 vide, 1 chargement, 2 chargé, 3 erreur
     public bool Near, Hd;          // Hd : image pleine définition demandée (carte sélectionnée)
@@ -501,7 +499,7 @@ class Overlay : Window
             if (!Walls.Recycle(new[] { f })) { status.Text = "Suppression impossible (fichier utilisé ?)"; return; }
             Library.Forget(f);
             int i = cards.IndexOf(c);
-            cv.Children.Remove(c.Box); cv.Children.Remove(c.Refl);
+            cv.Children.Remove(c.Box);
             cards.Remove(c);
             wArr = Array.Empty<double>();
             if (cards.Count == 0) { _ = Reload(); return; }
@@ -640,7 +638,6 @@ class Overlay : Window
     Card MakeCard(Item it, CancellationToken ct)
     {
         var c = new Card { It = it, Ct = ct };
-        c.Refl = new Rectangle { IsHitTestVisible = false, Visibility = Visibility.Collapsed, RenderTransformOrigin = new Point(.5, .5) };
         c.Box = new Border { Background = Placeholder, Visibility = Visibility.Collapsed, RenderTransformOrigin = new Point(.5, .5), BorderBrush = Edge };
         c.Box.MouseLeftButtonDown += (_, e) =>
         {
@@ -667,7 +664,6 @@ class Overlay : Window
             };
             c.Box.ClipToBounds = true;
         }
-        cv.Children.Add(c.Refl);
         cv.Children.Add(c.Box);
         return c;
     }
@@ -726,21 +722,17 @@ class Overlay : Window
             c.Near = ad <= 40 && x + w > -60 && x < Width + 60;
             if (!c.Near)
             {
-                c.Box.Visibility = Visibility.Collapsed; c.Refl.Visibility = Visibility.Collapsed;
+                c.Box.Visibility = Visibility.Collapsed;
                 Unload(c);
                 continue;
             }
-            double op = Math.Max(.4, 1 - .09 * ad);
             Transform tr = s.Skew == 0 ? Transform.Identity : new SkewTransform(s.Skew, 0);
 
-            Place(c.Box, x, y, w, h, op);
+            Place(c.Box, x, y, w, h, 1);
             c.Box.CornerRadius = new CornerRadius((T.CardRadius >= 0 ? T.CardRadius : s.Radius) * k);
             c.Box.BorderThickness = new Thickness(T.EdgeWidth * (1 - t));
             c.Box.RenderTransform = tr;
             Panel.SetZIndex(c.Box, 100 - (int)(ad * 10));
-
-            if (s.Refl && T.Reflections) Place(c.Refl, x, y + h + 8, w, h * .5, op);
-            else c.Refl.Visibility = Visibility.Collapsed;
             EnsureLoaded(c);
         }
     }
@@ -751,7 +743,7 @@ class Overlay : Window
         var s = Styles[cfg.Style];
         double k = Width / 1920.0, mh = Math.Max(s.H0 * 1.25, s.SH) * k, cy = Height / 2 + 30;
         double top = cy - mh / 2 - s.Rise * k - 30;
-        double bot = cy + mh / 2 + (s.Refl && T.Reflections ? mh * .5 + 8 : 0) + 30;
+        double bot = cy + mh / 2 + 30;
         return y >= top && y <= bot;
     }
 
@@ -866,14 +858,14 @@ class Overlay : Window
         c.State = 1;
         try
         {
-            var (img, refl) = await Task.Run(() => Core.Thumb(c.It, c.Ct), c.Ct);
+            var img = await Task.Run(() => Core.Thumb(c.It, c.Ct), c.Ct);
             if (closed || !c.Near) { c.State = 0; return; }
-            c.B.ImageSource = img; c.R.ImageSource = refl;
+            c.B.ImageSource = img;
             // vraies dimensions si la source les donne : les miniatures en ligne sont souvent recadrées (Wallhaven : toujours 16:9)
             double a = Math.Clamp(c.It.W > 0 && c.It.H > 0 ? c.It.W / (double)c.It.H : img.PixelWidth / (double)img.PixelHeight, 0.5, 2.4);
             if (Math.Abs(a - c.Aspect) > .01 && !relayout) { relayout = true; _ = Dispatcher.BeginInvoke(() => { relayout = false; if (!closed) Layout(); }); }   // différé : on est peut-être dans Layout
             c.Aspect = a;
-            c.Box.Background = c.B; c.Refl.Fill = c.R;
+            c.Box.Background = c.B;
             c.State = 2;
         }
         catch { c.State = c.Ct.IsCancellationRequested ? 0 : 3; }
@@ -907,8 +899,8 @@ class Overlay : Window
     {
         c.Hd = false;
         if (c.State != 2) return;
-        c.B.ImageSource = null; c.R.ImageSource = null;
-        c.Box.Background = Placeholder; c.Refl.Fill = null;
+        c.B.ImageSource = null;
+        c.Box.Background = Placeholder;
         c.State = 0;
     }
 

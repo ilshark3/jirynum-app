@@ -495,7 +495,6 @@ class MainWindow : Window
                 new Item("Arrondi des cartes", null, Slide("Arrondi des cartes", -1, 40, 1, l => l.CardRadius, (l, v) => l.CardRadius = v, v => v < 0 ? L.T("selon la disposition") : Px(v))),
                 new Item("Épaisseur du contour", "Autour de la carte sélectionnée", Slide("Épaisseur du contour", 0, 6, 1, l => l.EdgeWidth, (l, v) => l.EdgeWidth = v, Px)),
                 new Item("Taille de la barre", null, Slide("Taille de la barre", 80, 150, 5, l => l.BarScale, (l, v) => l.BarScale = (int)v, Pct)),
-                new Item("Reflets sous les cartes", "Avec la disposition Cartes", Toggle("Reflets sous les cartes", l => l.Reflections, (l, v) => l.Reflections = v)),
                 new Item("Nom du fond en bas de la galerie", null, Toggle("Nom du fond en bas de la galerie", l => l.ShowFooter, (l, v) => l.ShowFooter = v)),
             }, null, true),
         });

@@ -452,7 +452,7 @@ public static class Core
         SendMessageTimeout(new IntPtr(0xFFFF), 0x1A, UIntPtr.Zero, "ImmersiveColorSet", 2, 200, out _);
     }
 
-    // ---------- Miniatures (640 px max, cache disque) + reflet pré-calculé ----------
+    // ---------- Miniatures (640 px max, cache disque) ----------
     static BitmapImage Decode(Action<BitmapImage> src)
     {
         var b = new BitmapImage();
@@ -461,28 +461,7 @@ public static class Core
         return b;
     }
 
-    // Reflet : moitié basse retournée, réduite, avec fondu intégré dans l'image
-    // (évite les OpacityMask, très lents sur une fenêtre transparente).
-    static BitmapSource MakeRefl(BitmapSource s)
-    {
-        int w = s.PixelWidth, h = s.PixelHeight;
-        var crop = new CroppedBitmap(s, new System.Windows.Int32Rect(0, h / 2, w, h - h / 2));
-        var flip = new TransformedBitmap(crop, new ScaleTransform(.5, -.5));
-        var conv = new FormatConvertedBitmap(flip, PixelFormats.Pbgra32, null, 0);
-        int rw = conv.PixelWidth, rh = conv.PixelHeight, stride = rw * 4;
-        var px = new byte[stride * rh];
-        conv.CopyPixels(px, stride, 0);
-        for (int y = 0; y < rh; y++)
-        {
-            double f = .5 * (1 - (double)y / rh);
-            for (int i = y * stride; i < (y + 1) * stride; i++) px[i] = (byte)(px[i] * f);
-        }
-        var res = BitmapSource.Create(rw, rh, 96, 96, PixelFormats.Pbgra32, null, px, stride);
-        res.Freeze();
-        return res;
-    }
-
-    public static (BitmapSource Img, BitmapSource Refl) Thumb(Item it, CancellationToken ct)
+    public static BitmapSource Thumb(Item it, CancellationToken ct)
     {
         BitmapSource img;
         var file = it.Local ?? it.Preview;
@@ -514,7 +493,7 @@ public static class Core
                 enc.Save(fs);
             }
         }
-        return (img, MakeRefl(img));
+        return img;
     }
 
     // ---------- Wallpaper Engine ----------

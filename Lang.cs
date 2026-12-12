@@ -159,7 +159,7 @@ static class L
         ("Formes et texte", "Shapes and text"), ("Arrondi des panneaux", "Panel corners"), ("Arrondi des boutons", "Button corners"), ("Police", "Font"), ("Taille du texte", "Text size"),
         ("Galerie : panneaux et cartes", "Gallery: panels and cards"), ("Opacité des panneaux", "Panel opacity"), ("Arrondi des cartes", "Card corners"), ("selon la disposition", "per layout"),
         ("Épaisseur du contour", "Outline width"), ("Autour de la carte sélectionnée", "Around the selected card"), ("Taille de la barre", "Bar size"),
-        ("Reflets sous les cartes", "Reflections under cards"), ("Avec la disposition Cartes", "With the Cards layout"), ("Nom du fond en bas de la galerie", "Wallpaper name at the bottom of the gallery"),
+        ("Nom du fond en bas de la galerie", "Wallpaper name at the bottom of the gallery"),
         ("⚠ Donne un nom au thème.", "⚠ Give the theme a name."),
         ("⚠ « {0} » est un thème prédéfini de ce style : choisis un autre nom.", "⚠ “{0}” is a built-in theme of this style: choose another name."),
         ("✓ Thème « {0} » enregistré dans le style {1}", "✓ Theme “{0}” saved in {1}"), ("✓ Thème dupliqué : « {0} »", "✓ Theme duplicated: “{0}”"),
