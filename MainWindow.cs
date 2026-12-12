@@ -120,15 +120,14 @@ class MainWindow : Window
         "</ControlTemplate.Triggers></ControlTemplate>");
     static CheckBox Switch() => new() { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
 
-    // Navigation : ligne de 36 px ; page active = fond un ton au-dessus et petit trait d'accent
+    // Navigation : pilules de 40 px ; survol = fond neutre, page active = fond teinté de l'accent (les deux ne se confondent pas)
     static readonly string NavXaml =
-        $"<ControlTemplate {Ns} TargetType='RadioButton'><Grid Background='Transparent' Height='36' Margin='8,1'>" +
-        "<Border x:Name='bg' CornerRadius='6' BorderBrush='Transparent' BorderThickness='1'/>" +
-        "<Border x:Name='ind' Width='3' Height='16' HorizontalAlignment='Left' CornerRadius='2' Background='{DynamicResource WsAccent}' Visibility='Hidden'/>" +
-        "<ContentPresenter x:Name='cp' Margin='12,0,8,0' VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText2}'/></Grid>" +
+        $"<ControlTemplate {Ns} TargetType='RadioButton'><Grid Background='Transparent' Height='40' Margin='12,2'>" +
+        "<Border x:Name='bg' CornerRadius='20' BorderBrush='Transparent' BorderThickness='1'/>" +
+        "<ContentPresenter x:Name='cp' Margin='16,0,12,0' VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText2}'/></Grid>" +
         "<ControlTemplate.Triggers>" +
-        "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource WsFieldHover}'/><Setter TargetName='cp' Property='TextElement.Foreground' Value='{DynamicResource WsText}'/></Trigger>" +
-        "<Trigger Property='IsChecked' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource WsField}'/><Setter TargetName='ind' Property='Visibility' Value='Visible'/><Setter TargetName='cp' Property='TextElement.Foreground' Value='{DynamicResource WsText}'/></Trigger>" +
+        "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource WsField}'/><Setter TargetName='cp' Property='TextElement.Foreground' Value='{DynamicResource WsText}'/></Trigger>" +
+        "<Trigger Property='IsChecked' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource WsAccentSoft}'/><Setter TargetName='cp' Property='TextElement.Foreground' Value='{DynamicResource WsText}'/><Setter TargetName='cp' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>" +
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>";
 
@@ -720,7 +719,7 @@ class MainWindow : Window
         w.Resources["WsBg"] = B(bg); w.Resources["WsPanel"] = B(panel);
         w.Resources["WsField"] = B(t.Field); w.Resources["WsFieldHover"] = B(t.FieldHover);
         w.Resources["WsText"] = B(t.Text); w.Resources["WsText2"] = B(t.Text2); w.Resources["WsBorder"] = B(t.Border);
-        w.Resources["WsAccent"] = B(t.Accent); w.Resources["WsOnAccent"] = B(on);
+        w.Resources["WsAccent"] = B(t.Accent); w.Resources["WsOnAccent"] = B(on); w.Resources["WsAccentSoft"] = B(Color.FromArgb(80, t.Accent.R, t.Accent.G, t.Accent.B));
         w.Resources["WsPanelRadius"] = new CornerRadius(t.Radius); w.Resources["WsButtonRadius"] = new CornerRadius(t.ButtonRadius);
         w.Resources["WsSmall"] = Math.Round(t.FontSize * .86);
         w.Resources["ControlCornerRadius"] = new CornerRadius(Math.Min(t.ButtonRadius, 8));
@@ -767,7 +766,7 @@ class MainWindow : Window
         rendered = look.Style;
         // Navigation : nom de l'application, palette du fond actuel (d'où viennent les couleurs), pages
         var nav = new StackPanel();
-        var brand = new StackPanel { Margin = new Thickness(20, 20, 20, 20) };
+        var brand = new StackPanel { Margin = new Thickness(28, 20, 20, 20) };      // aligné sur les icônes des pages
         brand.Children.Add(new TextBlock { Text = "WallSwitch", FontSize = 15, FontWeight = FontWeights.SemiBold });
         var sig = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0), ToolTip = L.T("Couleurs du fond d'écran actuel") };
         foreach (var c in Theme.Wallpaper().Palette) sig.Children.Add(new Border { Width = 12, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 0, 4, 0), Background = new SolidColorBrush(c) });
