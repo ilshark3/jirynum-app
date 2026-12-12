@@ -134,9 +134,10 @@ class MainWindow : Window
         "</ControlTemplate.Triggers></ControlTemplate>";
 
     static readonly string GalleryBtnXaml =
-        $"<ControlTemplate {Ns} TargetType='Button'><Border x:Name='bg' Background='{{DynamicResource WsAccentSoft}}' CornerRadius='{{DynamicResource WsButtonRadius}}' Height='56'>" +
+        $"<ControlTemplate {Ns} TargetType='Button'><Border x:Name='bg' Background='{{DynamicResource WsAccentSoft}}' CornerRadius='{{DynamicResource WsButtonRadius}}' Height='56' BorderThickness='2' BorderBrush='Transparent'>" +
         "<ContentPresenter VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText}'/></Border><ControlTemplate.Triggers>" +
         "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Opacity' Value='.85'/></Trigger>" +
+        "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +      // contour seulement au clavier (Tab)
         "</ControlTemplate.Triggers></ControlTemplate>";
 
     // Pastille de thème cliquable
