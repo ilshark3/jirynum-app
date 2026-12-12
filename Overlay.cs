@@ -245,7 +245,7 @@ class Overlay : Window
         row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(Sep());
         row.Children.Add(styleBtn); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
         row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
-        status.Width = 190; status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(12, 0, 8, 0); status.TextAlignment = TextAlignment.Right;   // largeur fixe : la barre ne bouge plus quand le texte change
+        status.Width = 190; status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(12, 0, 12, 0); status.TextAlignment = TextAlignment.Right; status.VerticalAlignment = VerticalAlignment.Center;   // largeur fixe : la barre ne bouge plus quand le texte change
         row.Children.Add(status);
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
@@ -603,6 +603,13 @@ class Overlay : Window
                                : "Essaie un autre mot-clé ou un type : video, scene, web.";
                     btn = none ? "Ouvrir la boutique" : "Effacer la recherche"; act = none ? OpenStore : ClearSearch;
                 }
+            }
+            else if (source != "Wallhaven" && cfg.GetKey(source) == "" && Core.Sources.Any(s => s.Name == source))
+            {
+                title = source + " n'est pas initialisé";
+                sub = "Il faut une clé API gratuite : crée-la sur le site, puis colle-la dans Paramètres › Sources en ligne.";
+                var url = Core.Sources.First(s => s.Name == source).Url;
+                btn = "Créer une clé"; act = () => { try { Core.OpenUrl(url); } catch (Exception ex) { Log.Ex("Lien de clé API", ex); } };
             }
             else
             {

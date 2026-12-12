@@ -332,15 +332,15 @@ public static class Core
     /// <summary>Sources sans pagination ni appel réseau (filtrage instantané).</summary>
     public static bool IsOffline(string src) => src is "Local" or WE or Fav or Recent;
 
+    public static void OpenUrl(string url) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+
     public static List<string> ActiveSources(Config c)
     {
         var l = new List<string> { "Local" };
         if (Library.Favorites.Count > 0) l.Add(Fav);
         if (Library.History.Count > 0) l.Add(Recent);
         if (FindWE(c) != null) l.Add(WE);
-        l.Add("Wallhaven");
-        foreach (var s in new[] { "Pexels", "Unsplash" })
-            if (c.GetKey(s) != "") l.Add(s);
+        foreach (var s in Sources) l.Add(s.Name);      // sans clé : proposée quand même, la galerie dit qu'elle n'est pas initialisée
         return l;
     }
 
