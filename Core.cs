@@ -402,6 +402,34 @@ public static class Core
         return best;
     }
 
+    /// <summary>Couleurs principales d'une image : la plus vive d'abord (celle de Dominant), puis les plus présentes, assez différentes entre elles.</summary>
+    public static Color[] Palette(string path, int n)
+    {
+        var (r0, g0, b0) = Dominant(path);
+        var bi = new BitmapImage();
+        bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 64;
+        bi.UriSource = new Uri(path); bi.EndInit();
+        var fc = new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
+        var px = new byte[fc.PixelWidth * fc.PixelHeight * 4];
+        fc.CopyPixels(px, fc.PixelWidth * 4, 0);
+        var acc = new Dictionary<int, double[]>();
+        for (int i = 0; i < px.Length; i += 4)
+        {
+            int k = (px[i + 2] >> 5) << 6 | (px[i + 1] >> 5) << 3 | (px[i] >> 5);
+            if (!acc.TryGetValue(k, out var a)) acc[k] = a = new double[4];
+            a[0]++; a[1] += px[i + 2]; a[2] += px[i + 1]; a[3] += px[i];
+        }
+        var res = new List<Color> { Color.FromRgb(r0, g0, b0) };
+        static double D(Color x, Color y) => Math.Sqrt((x.R - y.R) * (x.R - y.R) + (x.G - y.G) * (x.G - y.G) + (x.B - y.B) * (x.B - y.B));
+        foreach (var a in acc.Values.OrderByDescending(a => a[0]))
+        {
+            var c = Color.FromRgb((byte)(a[1] / a[0]), (byte)(a[2] / a[0]), (byte)(a[3] / a[0]));
+            if (res.All(x => D(x, c) > 48)) res.Add(c);
+            if (res.Count == n) break;
+        }
+        return res.ToArray();
+    }
+
     public static void SetAccent(byte r, byte g, byte b)
     {
         int abgr = unchecked((int)(0xFF000000u | (uint)b << 16 | (uint)g << 8 | r));

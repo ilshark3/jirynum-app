@@ -38,110 +38,120 @@ record StyleDef(string Id, string Name, string Desc, Look[] Themes);
 sealed class Theme
 {
     public bool Dark;
-    public string Style = "verre";
-    public Color Background, Panel, Field, FieldHover, FieldPress, Border, Text, Text2, Accent, Edge;
+    public string Style = "fixe";
+    public Color Background, Panel, Field, FieldHover, FieldPress, Border, Text, Text2, Accent, OnAccent, Edge;
     public double Radius, ButtonRadius, CardRadius, EdgeWidth, FontSize, BarScale;
     public FontFamily Font = new("Segoe UI");
-    public static readonly FontFamily Mono = new("Cascadia Mono, Consolas");      // petits libellés (Cyberpunk) et tout le texte (Terminal)
+    public static readonly FontFamily Mono = new("Cascadia Mono, Consolas");      // chiffres, tailles d'image, raccourcis
     public bool Reflections, ShowFooter;
 
-    // ---------- Les 5 styles et leurs thèmes ----------
-    static string A(string hex, int alpha) => $"#{alpha:X2}{hex.TrimStart('#')}";
-    static Look L(string style, string name, string bg, string panel, string field, string text, string text2, string accent)
+    // ---------- Thèmes : couleurs tirées du fond d'écran (« dynamique ») ou fixes ----------
+    static Look L(string style, string name, string bg, string panel, string field, string text, string text2, string accent) => new()
     {
-        var l = new Look { Style = style, Name = name, Background = bg, Panel = panel, Field = field, Text = text, Text2 = text2, Accent = accent, Font = "Segoe UI Variable Text", FontSize = 14 };
-        bool dark = Luminance(Parse(bg, Colors.Black)) < .5;
-        switch (style)
-        {
-            case "cyber":
-                l.Font = "Bahnschrift"; l.PanelRadius = 3; l.ButtonRadius = 2; l.CardRadius = 3; l.EdgeWidth = 2; l.PanelOpacity = 94; l.Reflections = false;
-                l.Border = A(accent, 0x66); break;
-            case "verre":
-                l.PanelRadius = 20; l.ButtonRadius = 14; l.CardRadius = 18; l.EdgeWidth = 2; l.PanelOpacity = 74; l.Reflections = true;
-                l.Border = dark ? "#38FFFFFF" : "#2A000000"; break;
-            case "nordique":
-                l.Font = "Segoe UI Variable Display"; l.PanelRadius = 6; l.ButtonRadius = 4; l.CardRadius = 6; l.EdgeWidth = 2; l.PanelOpacity = 100; l.Reflections = false;
-                l.Border = A(text, 0x22); break;
-            case "terminal":
-                l.Font = "Cascadia Mono"; l.PanelRadius = 0; l.ButtonRadius = 0; l.CardRadius = 0; l.EdgeWidth = 2; l.PanelOpacity = 96; l.Reflections = false;
-                l.Border = text2; break;
-            default:      // brutal
-                l.Font = "Segoe UI"; l.FontSize = 15; l.PanelRadius = 0; l.ButtonRadius = 0; l.CardRadius = 0; l.EdgeWidth = 4; l.PanelOpacity = 100; l.Reflections = false;
-                l.Border = text; l.Edge = text; break;
-        }
-        return l;
-    }
+        Style = style, Name = name, Background = bg, Panel = panel, Field = field, Text = text, Text2 = text2, Accent = accent,
+        Border = text.Length == 7 ? "#1A" + text[1..] : text,      // filet : couleur du texte à 10 %
+        Font = "Segoe UI Variable Text", FontSize = 14, PanelRadius = 12, ButtonRadius = 8, CardRadius = -1, EdgeWidth = 2, PanelOpacity = 94, Reflections = true
+    };
 
     public static readonly StyleDef[] Styles =
     {
-        new("cyber", "Cyberpunk sobre", "Fond très sombre, néon discret, coins coupés, libellés monospace", new[]
+        new("dynamique", "Couleurs du fond d'écran", "Teinte et accent tirés du fond d'écran actuel", new[]
         {
-            L("cyber", "Néon cyan",    "#0A0D12", "#10151C", "#18202A", "#E6F1FF", "#8A9BB0", "#00E5D4"),
-            L("cyber", "Magenta nuit", "#0D0A12", "#15101C", "#201828", "#F2E8FF", "#A595B8", "#FF3DA8"),
-            L("cyber", "Ambre",        "#0E0C08", "#16130D", "#221D14", "#FFF3E0", "#B5A487", "#FFB020"),
-            L("cyber", "Givre",        "#EEF2F6", "#F7F9FB", "#E2E8EF", "#0B1220", "#4A5568", "#00708A"),
+            L("dynamique", "Sombre", "", "", "", "", "", ""),
+            L("dynamique", "Clair",  "", "", "", "", "", ""),
         }),
-        new("verre", "Verre", "Panneaux translucides, coins très arrondis, ombres douces", new[]
+        new("fixe", "Thèmes fixes", "Toujours les mêmes couleurs", new[]
         {
-            L("verre", "Aurore", "#141826", "#1E2336", "#2A3048", "#FFFFFF", "#B4BCD6", "#8AB4FF"),
-            L("verre", "Lagune", "#0B1E24", "#12303A", "#1A3F4B", "#F0FBFF", "#A6C6CF", "#4FD1C5"),
-            L("verre", "Brume",  "#E8ECF4", "#F8FAFD", "#DDE3EE", "#141826", "#4E5670", "#2F5FCC"),
-            L("verre", "Rosée",  "#F6EEF2", "#FDF9FB", "#EBDDE4", "#2A1520", "#6E5562", "#B83A72"),
-        }),
-        new("nordique", "Minimal nordique", "Aplats, beaucoup d'espace, bordures rares, typographie fine", new[]
-        {
-            L("nordique", "Neige",   "#F7F7F5", "#FFFFFF", "#ECECE8", "#1F2328", "#5F6670", "#3D6E8F"),
-            L("nordique", "Bouleau", "#F3EFE8", "#FAF7F2", "#E7E1D6", "#2B2620", "#6B6257", "#5E6E42"),
-            L("nordique", "Fjord",   "#1B2229", "#222B33", "#2C3640", "#ECEFF2", "#9AA5B1", "#88B4D0"),
-            L("nordique", "Ardoise", "#2A2D31", "#32363B", "#3D4248", "#F2F2F0", "#A9AEB4", "#D9B38C"),
-        }),
-        new("terminal", "Rétro terminal", "Monospace partout, bordures de 1 px, couleurs phosphore", new[]
-        {
-            L("terminal", "Phosphore vert", "#050A05", "#081208", "#0E1E0E", "#33FF66", "#1FA845", "#66FF8C"),
-            L("terminal", "Ambre",          "#0A0700", "#120D02", "#1E1604", "#FFB000", "#B07A00", "#FFCC4D"),
-            L("terminal", "Bleu mainframe", "#001A33", "#002244", "#003060", "#CFE8FF", "#7FA8CC", "#4FC3F7"),
-            L("terminal", "Papier",         "#F2EFE4", "#F8F6EE", "#E6E1D0", "#1A1A1A", "#555048", "#1F7A3A"),
-        }),
-        new("brutal", "Néo-brutaliste", "Gros contours, ombres pleines décalées, couleurs franches", new[]
-        {
-            L("brutal", "Crème",  "#FFF4D6", "#FFFFFF", "#FFE066", "#111111", "#3A3A3A", "#FF5C39"),
-            L("brutal", "Menthe", "#D8F5E3", "#FFFFFF", "#A3E4FF", "#111111", "#333333", "#7B61FF"),
-            L("brutal", "Bonbon", "#FFD6E8", "#FFFFFF", "#FFF27A", "#111111", "#3A3A3A", "#2D7DFF"),
-            L("brutal", "Nuit",   "#161616", "#222222", "#2E2E2E", "#FFFFFF", "#CFCFCF", "#FFD23F"),
+            L("fixe", "Graphite", "#161618", "#1C1C1F", "#27272B", "#EDEDEF", "#A1A1A8", "#D9B86C"),
+            L("fixe", "Encre",    "#11141A", "#171B22", "#212630", "#E6EAF0", "#98A2B3", "#8DB4F0"),
+            L("fixe", "Papier",   "#F4F2EE", "#FBFAF7", "#E9E6E0", "#1F1D1A", "#5E5A54", "#8A5A1E"),
+            L("fixe", "Lin",      "#F3F4F6", "#FFFFFF", "#E7E9ED", "#17191C", "#555B65", "#2F5D9E"),
         }),
     };
     public static IEnumerable<Look> Builtins => Styles.SelectMany(s => s.Themes);
     public static StyleDef StyleOf(string id) => Styles.FirstOrDefault(s => s.Id == id) ?? Styles[1];
     public static bool IsBuiltin(Look l) => Builtins.Any(b => b.Style == l.Style && b.Name == l.Name);
 
-    /// <summary>Ancienne config (sans style) : « Minimal » va vers Nordique, le reste vers Verre. Couleurs et réglages gardés tels quels.</summary>
+    /// <summary>Thème d'une ancienne config (sans style, ou style supprimé) : rattaché aux thèmes fixes, couleurs et réglages gardés tels quels.</summary>
     public static void Fix(Look? l)
     {
-        if (l != null && Styles.All(s => s.Id != l.Style)) l.Style = l.Name == "Minimal" ? "nordique" : "verre";
+        if (l != null && Styles.All(s => s.Id != l.Style)) l.Style = "fixe";
     }
 
-    /// <summary>Thème par défaut quand config.json n'a pas encore d'apparence : d'après l'ancien préréglage « Theme » (0 auto, 1 verre sombre, 2 verre clair, 3 minimal).</summary>
-    public static Look Default(int oldTheme) => (oldTheme switch { 1 => Styles[1].Themes[0], 2 => Styles[1].Themes[2], 3 => Styles[2].Themes[2], _ => Styles[1].Themes[SystemLight() ? 2 : 0] }).Clone();
+    /// <summary>Thème par défaut quand config.json n'a pas encore d'apparence : couleurs du fond d'écran, en sombre ou en clair selon Windows.</summary>
+    public static Look Default(int oldTheme) => Styles[0].Themes[oldTheme == 2 || oldTheme == 0 && SystemLight() ? 1 : 0].Clone();
 
     public static Look SettingsLook(Config c) => c.Look ?? Default(c.Theme);
     public static Look GalleryLook(Config c) => !c.SameStyle && c.GalleryLook != null ? c.GalleryLook : SettingsLook(c);
 
-    /// <summary>Auto-contrôle : texte principal ≥ 4,5:1 sur le fond, les panneaux et les champs de chaque thème intégré. Renvoie les échecs.</summary>
+    // ---------- Couleurs du fond d'écran ----------
+    static string? seedPath;
+    static Color seed = Color.FromRgb(0x8D, 0xB4, 0xF0);
+    static Color[] palette = Array.Empty<Color>();
+
+    /// <summary>Image du fond d'écran actuel : dernier fond posé par WallSwitch, sinon celui de Windows.</summary>
+    public static string? WallpaperPath()
+    {
+        var cur = Library.Current;
+        foreach (var p in new[] { cur?.Image, cur?.Preview, Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop", "WallPaper", null) as string })
+            if (!string.IsNullOrEmpty(p) && System.IO.File.Exists(p)) return p;
+        return null;
+    }
+
+    /// <summary>Teinte de départ et palette (5 couleurs) du fond actuel ; recalculées seulement quand le fond change.</summary>
+    public static (Color Seed, Color[] Palette) Wallpaper()
+    {
+        var p = WallpaperPath();
+        if (p != seedPath)
+        {
+            seedPath = p;
+            try { if (p != null) { palette = Core.Palette(p, 5); seed = palette.Length > 0 ? palette[0] : seed; } }
+            catch { palette = Array.Empty<Color>(); }
+        }
+        return (seed, palette);
+    }
+
+    /// <summary>Palette tonale tirée d'une teinte : surfaces presque neutres teintées, accent pâle (sombre) ou profond (clair).</summary>
+    public static Look Tonal(Look l, Color s, bool dark)
+    {
+        var (h, sat, _) = Hsl(s);
+        double ns = Math.Min(sat, .5) * .3;      // surfaces : juste une nuance de la teinte
+        double a = Math.Clamp(sat, .35, .7);
+        var r = l.Clone();
+        if (dark) { r.Background = Hex6(FromHsl(h, ns, .085)); r.Panel = Hex6(FromHsl(h, ns, .115)); r.Field = Hex6(FromHsl(h, ns, .17)); r.Text = Hex6(FromHsl(h, .1, .93)); r.Text2 = Hex6(FromHsl(h, .08, .68)); r.Accent = Hex6(FromHsl(h, a, .76)); }
+        else { r.Background = Hex6(FromHsl(h, ns, .955)); r.Panel = Hex6(FromHsl(h, ns, .985)); r.Field = Hex6(FromHsl(h, ns, .9)); r.Text = Hex6(FromHsl(h, .15, .11)); r.Text2 = Hex6(FromHsl(h, .1, .37)); r.Accent = Hex6(FromHsl(h, a, .34)); }
+        r.Border = "#1A" + r.Text[1..];
+        return r;
+    }
+
+    /// <summary>Thème « couleurs du fond » rendu en couleurs fixes (base d'un thème perso).</summary>
+    public static Look Resolved(Look l) => l.Style != "dynamique" ? l : Tonal(l, Wallpaper().Seed, l.Name != "Clair");
+
+    /// <summary>Auto-contrôle : texte principal ≥ 4,5:1 sur le fond, les panneaux et les champs de chaque thème intégré,
+    /// et pour les thèmes « couleurs du fond », sur 24 teintes de départ (toutes les couleurs vives et ternes). Renvoie les échecs.</summary>
     public static List<string> Check()
     {
         var bad = new List<string>();
-        foreach (var l in Builtins)
+        var cases = Styles[1].Themes.Select(l => (l, l.Name));
+        for (int i = 0; i < 24; i++)
+        {
+            var s = FromHsl(i * 30 % 360, i < 12 ? .9 : .15, i < 12 ? .5 : .3);
+            cases = cases.Append((Tonal(Styles[0].Themes[0], s, true), $"Sombre, teinte {i}")).Append((Tonal(Styles[0].Themes[1], s, false), $"Clair, teinte {i}"));
+        }
+        foreach (var (l, name) in cases)
         {
             var t = From(l);
             var bg = t.Background; var pan = Over(t.Panel, bg); var fld = Over(t.Field, pan);
             foreach (var (what, c) in new[] { ("fond", bg), ("panneau", pan), ("champ", fld) })
-                if (Contrast(t.Text, c) < 4.5) bad.Add($"{StyleOf(l.Style).Name} / {l.Name} : texte sur {what} {Contrast(t.Text, c):0.00}:1");
+                if (Contrast(t.Text, c) < 4.5) bad.Add($"{name} : texte sur {what} {Contrast(t.Text, c):0.00}:1");
+            if (Contrast(t.OnAccent, t.Accent) < 4.5) bad.Add($"{name} : texte sur l'accent {Contrast(t.OnAccent, t.Accent):0.00}:1");
         }
         return bad;
     }
 
     public static Theme From(Look l)
     {
+        l = Resolved(l);
         var t = new Theme
         {
             Style = StyleOf(l.Style).Id,
@@ -154,13 +164,31 @@ sealed class Theme
         var p = Parse(l.Panel, Colors.Black);
         t.Panel = Color.FromArgb((byte)(Math.Clamp(l.PanelOpacity, 0, 100) * 255 / 100), p.R, p.G, p.B);
         t.Dark = Luminance(t.Background) < .5;
-        t.FieldHover = Mix(t.Field, t.Text, .12);
-        t.FieldPress = Mix(t.Field, t.Text, .25);
+        t.FieldHover = Mix(t.Field, t.Text, .08);
+        t.FieldPress = Mix(t.Field, t.Text, .16);
         t.Accent = l.Accent == "" ? AccentColor() : Parse(l.Accent, AccentColor());
+        t.OnAccent = Contrast(Colors.White, t.Accent) >= Contrast(Color.FromRgb(20, 20, 22), t.Accent) ? Colors.White : Color.FromRgb(20, 20, 22);
         t.Edge = l.Edge == "" ? t.Accent : Parse(l.Edge, t.Accent);
         try { t.Font = new FontFamily(l.Font + ", Segoe UI"); } catch { }
         return t;
     }
+
+    // Teinte / saturation / luminosité
+    static (double H, double S, double L) Hsl(Color c)
+    {
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0, mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b)), l = (mx + mn) / 2, d = mx - mn;
+        if (d < 1e-6) return (0, 0, l);
+        double s = d / (1 - Math.Abs(2 * l - 1));
+        double h = mx == r ? 60 * (((g - b) / d) % 6) : mx == g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+        return ((h + 360) % 360, s, l);
+    }
+    static Color FromHsl(double h, double s, double l)
+    {
+        double c = (1 - Math.Abs(2 * l - 1)) * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = l - c / 2;
+        var (r, g, b) = h < 60 ? (c, x, 0d) : h < 120 ? (x, c, 0d) : h < 180 ? (0d, c, x) : h < 240 ? (0d, x, c) : h < 300 ? (x, 0d, c) : (c, 0d, x);
+        return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
+    }
+    static string Hex6(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     /// <summary>Lit #RRGGBB / #AARRGGBB ; null si la valeur n'est pas une couleur.</summary>
     public static Color? TryParse(string s)
@@ -204,7 +232,7 @@ sealed class Theme
     /// <summary>Modèle des boutons : fond du thème, survol, et couleur d'accent quand on appuie.</summary>
     public string ButtonXaml() =>
         "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>" +
-        $"<Border x:Name='b' Background='{Hex(Field)}' CornerRadius='{(int)ButtonRadius}' Padding='14,6' BorderBrush='{Hex(Border)}' BorderThickness='{(Style == "brutal" ? 2 : Style == "terminal" ? 1 : 0)}'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+        $"<Border x:Name='b' Background='{Hex(Field)}' CornerRadius='{(int)ButtonRadius}' Padding='14,6' BorderBrush='{Hex(Border)}' BorderThickness='0'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
         $"<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{Hex(FieldHover)}'/></Trigger>" +
         $"<Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Background' Value='{Hex(Accent)}'/></Trigger></ControlTemplate.Triggers></ControlTemplate>";
 }
