@@ -137,8 +137,8 @@ class Overlay : Window
         PreviewKeyUp += (_, e) => { if (e.Key == Key.System || e.Key is Key.LeftAlt or Key.RightAlt) e.Handled = true; };
         searchTimer.Tick += (_, _) => { searchTimer.Stop(); _ = Reload(); };
         hdTimer.Tick += (_, _) => { hdTimer.Stop(); if (cards.Count > 0) LoadHd(cards[Math.Clamp(Sel, 0, cards.Count - 1)]); };
-        Deactivated += (_, _) => { if (!closed) { status.Text = "⚠ Fenêtre inactive : clique dessus pour taper"; Log.Write("Galerie désactivée"); } };
-        Activated += (_, _) => { if (status.Text.StartsWith("⚠")) status.Text = ""; };
+        Deactivated += (_, _) => { if (!closed) { status.Text = Inactive; Log.Write("Galerie désactivée"); } };
+        Activated += (_, _) => { if (status.Text == Inactive) status.Text = ""; };
         // « Tape pour chercher » : une lettre tapée hors du champ l'y envoie directement.
         PreviewTextInput += (_, e) =>
         {
@@ -157,6 +157,7 @@ class Overlay : Window
         };
     }
 
+    const string Inactive = "Fenêtre inactive : clique pour taper";
     static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     Button Btn(string t, Action a)
@@ -237,7 +238,7 @@ class Overlay : Window
         row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(Sep());
         row.Children.Add(styleBtn); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
         row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
-        status.Width = 190; status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(12, 0, 6, 0);   // largeur fixe : la barre ne bouge plus quand le texte change
+        status.Width = 190; status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(12, 0, 8, 0); status.TextAlignment = TextAlignment.Right;   // largeur fixe : la barre ne bouge plus quand le texte change
         row.Children.Add(status);
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
@@ -432,7 +433,7 @@ class Overlay : Window
                 if (!System.IO.File.Exists(image)) System.IO.File.Copy(dl, image);
             }
             Library.AddFavorite(Entry.From(it, image));
-            status.Text = "★ Ajouté aux favoris";
+            status.Text = "Ajouté aux favoris";
             capSel = -1; Layout();
         }
         catch (Exception ex) { Log.Ex("Favori", ex); status.Text = "Erreur : " + ex.Message; }
@@ -892,7 +893,7 @@ class Overlay : Window
             if (v != applyVer) return;
             pendingAccent = p;
             if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
-            status.Text = "✓ Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
+            status.Text = "Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
             if (cfg.Blur > 0 && p != null) _ = SwapBackdrop(p);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
