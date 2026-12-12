@@ -979,7 +979,7 @@ class MainWindow : Window
         if (!SaveConfig()) return;
         try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
         rot.Restart();
-        msg.Text = "✓ Enregistré automatiquement";
+        msg.Text = "";      // rien à signaler : seules les erreurs s'affichent
         RefreshInfo();
     }
 }
