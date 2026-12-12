@@ -294,7 +294,7 @@ sealed class TrayRenderer : Forms.ToolStripProfessionalRenderer
     {
         if (!e.Item.Selected || !e.Item.Enabled) return;
         int x = e.Item.Bounds.X;      // coordonnées de l'élément : on garde la même marge des deux côtés du menu
-        var r = new System.Drawing.Rectangle(0, 1, e.ToolStrip!.ClientSize.Width - 2 * x, e.Item.Height - 2);
+        var r = new System.Drawing.Rectangle(4, 1, e.ToolStrip!.ClientSize.Width - 2 * x - 8, e.Item.Height - 2);
         using var p = new System.Drawing.Drawing2D.GraphicsPath();
         int d = radius * 2;
         p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
@@ -307,8 +307,10 @@ sealed class TrayRenderer : Forms.ToolStripProfessionalRenderer
 
     protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e)
     {
-        e.TextColor = e.Item.Enabled ? text : text2;
-        base.OnRenderItemText(e);
+        // centré sur toute la hauteur de la ligne (comme le surlignage), pas dans la zone de texte calculée par Windows
+        var r = new System.Drawing.Rectangle(e.TextRectangle.X, 0, e.Item.Width - e.TextRectangle.X, e.Item.Height);
+        Forms.TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, r, e.Item.Enabled ? text : text2,
+            Forms.TextFormatFlags.VerticalCenter | Forms.TextFormatFlags.SingleLine | Forms.TextFormatFlags.NoPrefix | Forms.TextFormatFlags.NoPadding);
     }
 
     protected override void OnRenderItemCheck(Forms.ToolStripItemImageRenderEventArgs e)
