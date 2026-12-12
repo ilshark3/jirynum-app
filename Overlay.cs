@@ -147,10 +147,17 @@ class Overlay : Window
             search.Focus(); search.Text += e.Text; search.CaretIndex = search.Text.Length; e.Handled = true;
         };
         // On force le premier plan : sinon la frappe dans la recherche peut partir vers l'application précédente.
-        Loaded += async (_, _) => { BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));   // ouverture en fondu
+        Loaded += async (_, _) => { Motion.Run(this, OpacityProperty, 0, 1, 160); Motion.Enter(cv, 28, 320);   // ouverture : fondu, les cartes montent un peu
             ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus();
             Log.Write("Galerie ouverte (fenêtre active : " + IsActive + ")");
             await Reload(); };
+        bool fading = false;
+        Closing += (_, e) =>      // fermeture : court fondu, puis vraie fermeture
+        {
+            if (!Motion.On || fading) return;
+            e.Cancel = true; fading = true; IsHitTestVisible = false;
+            Motion.Run(this, OpacityProperty, Opacity, 0, 110, () => Dispatcher.BeginInvoke(Close));
+        };
         Closed += (_, _) => { closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
             var pa = pendingAccent;   // la couleur d'accent change à la fermeture : elle est cachée par la galerie, et la changer pendant l'affichage fait saccader l'interface
             if (cfg.Accent && pa != null) _ = Task.Run(() => Core.Accent(pa));
@@ -672,6 +679,7 @@ class Overlay : Window
     {
         if (cards.Count == 0) return;
         target = Math.Clamp(t, 0, cards.Count - 1);
+        if (!Motion.On) { pos = target; Layout(); return; }      // sans animations : on saute directement
         if (!ticking) { ticking = true; CompositionTarget.Rendering += Tick; }
     }
 
@@ -818,7 +826,7 @@ class Overlay : Window
         if (closed || v != bgVer || bs == null) return;
         double from = bgB.Opacity;
         bgB.Background = new ImageBrush(bs) { Stretch = Stretch.UniformToFill };
-        var anim = new System.Windows.Media.Animation.DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(450))
+        var anim = new System.Windows.Media.Animation.DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(Motion.On ? 450 : 0))
         { EasingFunction = new System.Windows.Media.Animation.QuadraticEase() };
         anim.Completed += (_, _) =>
         {

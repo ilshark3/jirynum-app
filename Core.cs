@@ -60,6 +60,7 @@ public class Config
     public bool SameStyle { get; set; } = true;        // même style et thème pour la galerie et les paramètres
     public Look? GalleryLook { get; set; }             // thème de la galerie quand SameStyle est faux
     public bool Compact { get; set; }
+    public bool Animations { get; set; } = true;      // fondus et transitions (paramètres et galerie)
 
     // Clés API : chiffrées pour l'utilisateur Windows (DPAPI) dans config.json. « Keys » n'est lu que pour migrer les anciens fichiers.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? Keys { get; set; }

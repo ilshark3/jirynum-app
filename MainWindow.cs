@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -13,6 +14,31 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace WallSwitch;
+
+/// <summary>Animations : courtes, avec un seul amorti. Coupées par Paramètres > Général > Animations.</summary>
+static class Motion
+{
+    public static bool On = true;
+    static readonly IEasingFunction Ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+    /// <summary>Durée pour les modèles XAML : nulle quand les animations sont coupées.</summary>
+    public static string Dur(int ms) => On ? TimeSpan.FromMilliseconds(ms).ToString(@"h\:m\:s\.fff") : "0:0:0";
+    public static void Run<T>(T target, DependencyProperty p, double from, double to, int ms, Action? done = null) where T : DependencyObject, IAnimatable
+    {
+        if (!On) { target.BeginAnimation(p, null); target.SetValue(p, to); done?.Invoke(); return; }
+        var a = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = Ease };
+        if (done != null) a.Completed += (_, _) => done();
+        target.BeginAnimation(p, a);
+    }
+    /// <summary>Entrée : fondu et petite montée.</summary>
+    public static void Enter(UIElement e, double rise, int ms)
+    {
+        if (!On) return;
+        var tt = new TranslateTransform();
+        e.RenderTransform = tt;
+        Run(e, UIElement.OpacityProperty, 0, 1, ms, () => e.BeginAnimation(UIElement.OpacityProperty, null));      // ensuite l'opacité redevient libre (chargement…)
+        Run(tt, TranslateTransform.YProperty, rise, 0, ms);
+    }
+}
 
 /// <summary>Fenêtre des paramètres. Les réglages (contrôles et pages) sont décrits une seule fois ;
 /// chaque style visuel (Theme.Styles) a sa mise en page (RenderCyber, RenderVerre…). L'apparence s'applique en direct (Preview).</summary>
@@ -35,7 +61,7 @@ class MainWindow : Window
     readonly TextBlock weInfo = new(), info = new(), cacheInfo = new();
     readonly ComboBox blur = Combo(), style = Combo(), fit = Combo(), uiScale = Combo();
     static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
-    readonly CheckBox startup = Switch(), accent = Switch();
+    readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch();
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly Dictionary<string, TextBox> keys = new();
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -69,7 +95,8 @@ class MainWindow : Window
     readonly StackPanel pickers = new();                // vignettes des styles et des thèmes
     readonly StackPanel editorRow = new() { Orientation = Orientation.Horizontal };
     readonly Button editorBtn = Btn("Modifier le thème"), createBtn = Btn("Créer un thème");
-    readonly List<(Border B, bool First, bool Last)> panelCards = new();      // cartes des réglages : arrondi relu à chaque aperçu
+    readonly List<(Border B, bool First, bool Last)> panelCards = new();
+    int shownPage = -1;      // page déjà affichée : pas de nouvelle animation d'entrée quand elle est seulement redessinée      // cartes des réglages : arrondi relu à chaque aperçu
     readonly ComboBox editTarget = Combo();
     readonly ComboBox lang = Combo();
     public static Action? OpenGallery;                 // ouvre la galerie : fourni par Program
@@ -108,35 +135,43 @@ class MainWindow : Window
     static ControlTemplate Tpl(string xaml) => (ControlTemplate)XamlReader.Parse(xaml);
 
     // Interrupteur : piste arrondie, pastille qui glisse, couleur d'accent quand il est activé
-    static readonly ControlTemplate SwitchTpl = Tpl(
+    static ControlTemplate SwitchTpl => Tpl(      // le rond glisse d'un côté à l'autre (durée nulle sans animations)
         $"<ControlTemplate {Ns} TargetType='CheckBox'><Grid Background='Transparent' Width='40' Height='20'>" +
         "<Border x:Name='track' CornerRadius='10' BorderThickness='1' Background='{DynamicResource WsField}' BorderBrush='{DynamicResource WsText2}'/>" +
-        "<Ellipse x:Name='knob' Width='12' Height='12' HorizontalAlignment='Left' Margin='4,0,0,0' Fill='{DynamicResource WsText2}'/></Grid>" +
+        "<Ellipse x:Name='knob' Width='12' Height='12' HorizontalAlignment='Left' Margin='4,0,0,0' Fill='{DynamicResource WsText2}'><Ellipse.RenderTransform><TranslateTransform/></Ellipse.RenderTransform></Ellipse></Grid>" +
         "<ControlTemplate.Triggers>" +
         "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='knob' Property='Width' Value='14'/><Setter TargetName='knob' Property='Height' Value='14'/></Trigger>" +
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='track' Property='BorderBrush' Value='{DynamicResource WsText}'/></Trigger>" +
-        "<Trigger Property='IsChecked' Value='True'><Setter TargetName='track' Property='Background' Value='{DynamicResource WsAccent}'/>" +
-        "<Setter TargetName='track' Property='BorderBrush' Value='{DynamicResource WsAccent}'/><Setter TargetName='knob' Property='Fill' Value='{DynamicResource WsOnAccent}'/>" +
-        "<Setter TargetName='knob' Property='HorizontalAlignment' Value='Right'/><Setter TargetName='knob' Property='Margin' Value='0,0,4,0'/></Trigger>" +
+        $"<Trigger Property='IsChecked' Value='True'>{Anim("knob", "(UIElement.RenderTransform).(TranslateTransform.X)", 20, 0, 160)}<Setter TargetName='track' Property='Background' Value='{{DynamicResource WsAccent}}'/>" +
+        "<Setter TargetName='track' Property='BorderBrush' Value='{DynamicResource WsAccent}'/><Setter TargetName='knob' Property='Fill' Value='{DynamicResource WsOnAccent}'/></Trigger>" +
         "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>");
     static CheckBox Switch() => new() { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
 
     // Navigation : lignes de 40 px, arrondi des boutons ; survol = fond neutre, page active = fond teinté de l'accent (les deux ne se confondent pas)
-    static readonly string NavXaml =
+    static string NavXaml =>      // propriété : la durée des fondus suit le réglage « Animations »
         $"<ControlTemplate {Ns} TargetType='RadioButton'><Grid Background='Transparent' Height='40' Margin='12,2'>" +
+        "<Border x:Name='hov' CornerRadius='{DynamicResource WsButtonRadius}' Background='{DynamicResource WsField}' Opacity='0'/>" +
+        "<Border x:Name='sel' CornerRadius='{DynamicResource WsButtonRadius}' Background='{DynamicResource WsAccentSoft}' Opacity='0'/>" +
         "<Border x:Name='bg' CornerRadius='{DynamicResource WsButtonRadius}' BorderBrush='Transparent' BorderThickness='1'/>" +
         "<ContentPresenter x:Name='cp' Margin='16,0,12,0' VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText2}'/></Grid>" +
         "<ControlTemplate.Triggers>" +
-        "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource WsField}'/><Setter TargetName='cp' Property='TextElement.Foreground' Value='{DynamicResource WsText}'/></Trigger>" +
-        "<Trigger Property='IsChecked' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource WsAccentSoft}'/><Setter TargetName='cp' Property='TextElement.Foreground' Value='{DynamicResource WsText}'/><Setter TargetName='cp' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>" +
+        $"<Trigger Property='IsMouseOver' Value='True'>{Fade("hov", 1, 120)}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/></Trigger>" +
+        $"<Trigger Property='IsChecked' Value='True'>{Fade("sel", 1, 180)}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/><Setter TargetName='cp' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>" +
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>";
 
+    /// <summary>Déclencheur XAML : anime une propriété vers « to » à l'entrée, et la ramène à « back » à la sortie.</summary>
+    static string Anim(string target, string prop, double to, double back, int ms) =>
+        $"<Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='{target}' Storyboard.TargetProperty='{prop}' To='{to.ToString(CultureInfo.InvariantCulture)}' Duration='{Motion.Dur(ms)}'><DoubleAnimation.EasingFunction><CubicEase EasingMode='EaseOut'/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>" +
+        $"<Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='{target}' Storyboard.TargetProperty='{prop}' To='{back.ToString(CultureInfo.InvariantCulture)}' Duration='{Motion.Dur(ms)}'><DoubleAnimation.EasingFunction><CubicEase EasingMode='EaseOut'/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions>";
+    static string Fade(string target, double to, int ms) => Anim(target, "Opacity", to, 0, ms);
+
     static readonly string GalleryBtnXaml =
-        $"<ControlTemplate {Ns} TargetType='Button'><Border x:Name='bg' Background='{{DynamicResource WsAccentSoft}}' CornerRadius='{{DynamicResource WsButtonRadius}}' Height='56' BorderThickness='2' BorderBrush='Transparent'>" +
+        $"<ControlTemplate {Ns} TargetType='Button'><Border x:Name='bg' RenderTransformOrigin='.5,.5' Background='{{DynamicResource WsAccentSoft}}' CornerRadius='{{DynamicResource WsButtonRadius}}' Height='56' BorderThickness='2' BorderBrush='Transparent'>" +
         "<ContentPresenter VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText}'/></Border><ControlTemplate.Triggers>" +
         "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Opacity' Value='.85'/></Trigger>" +
+        "<Trigger Property='IsPressed' Value='True'><Setter TargetName='bg' Property='RenderTransform'><Setter.Value><ScaleTransform ScaleX='.98' ScaleY='.98'/></Setter.Value></Setter></Trigger>" +
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +      // contour seulement au clavier (Tab)
         "</ControlTemplate.Triggers></ControlTemplate>";
 
@@ -162,7 +197,15 @@ class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         folder.Text = c.Folder; weFolder.Text = c.WeFolder;
-        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent;
+        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent; animations.IsChecked = c.Animations;
+        void AnimChanged()      // les modèles animés sont lus à la construction : la fenêtre est reconstruite, comme pour la langue
+        {
+            if (!IsLoaded || (animations.IsChecked == true) == cfg.Animations) return;
+            cfg.Animations = Motion.On = animations.IsChecked == true;
+            Save();
+            Dispatcher.BeginInvoke(() => { Close(); Reopen?.Invoke("Général"); });
+        }
+        animations.Checked += (_, _) => AnimChanged(); animations.Unchecked += (_, _) => AnimChanged();
         style.ItemsSource = Overlay.StyleNames.Select(L.T).ToArray();
         style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
         blur.ItemsSource = new[] { "Désactivé", "Léger", "Moyen", "Fort" }.Select(L.T).ToArray();
@@ -254,6 +297,7 @@ class MainWindow : Window
             {
                 new Item("Langue", null, lang),
                 new Item("Taille de l'interface", "Paramètres et barres de la galerie", uiScale),
+                new Item("Animations", "Fondus et transitions. Coupées, elles soulagent un peu le processeur", animations),
                 new Item("Lancer WallSwitch au démarrage de Windows", null, startup),
                 new Item("Adapter la couleur d'accent de Windows", "Elle suit le fond d'écran choisi", accent),
             }),
@@ -866,6 +910,7 @@ class MainWindow : Window
         AutomationProperties.SetName(open, L.T("Ouvrir la galerie"));
         open.Click += (_, _) => { Close(); OpenGallery?.Invoke(); };      // les paramètres se ferment (et s'enregistrent) : la galerie garde la main
         var side = new Grid(); side.Children.Add(navBox); side.Children.Add(open);
+        if (current != shownPage) { shownPage = current; Motion.Enter(col, 12, 220); }
         Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
 
