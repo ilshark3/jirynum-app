@@ -624,11 +624,42 @@ class MainWindow : Window
             dots.Children.Add(d);
         }
         info.Children.Add(dots);
+        // Changer le fond : explorateur ouvert sur le dossier de fonds ; ou un fond au hasard de ce dossier
+        var pick = Btn("Changer le fond…");
+        pick.Click += (_, _) =>
+        {
+            var d = new Microsoft.Win32.OpenFileDialog { Title = L.T("Changer le fond…"), Filter = L.T("Images") + "|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
+            if (Directory.Exists(cfg.Folder)) d.InitialDirectory = cfg.Folder;
+            if (d.ShowDialog(this) == true) _ = SetWallpaper(new WallSwitch.Item { Local = d.FileName });
+        };
+        var rnd = Btn("Au hasard");
+        rnd.Click += async (_, _) =>
+        {
+            var f = cfg.Folder;
+            var l = await Task.Run(() => Directory.Exists(f) ? Core.ListImages(f) : new List<WallSwitch.Item>());
+            if (l.Count == 0) { msg.Text = "⚠ Aucune image dans le dossier de fonds d'écran."; return; }
+            await SetWallpaper(l[Random.Shared.Next(l.Count)]);
+        };
+        rnd.Margin = new Thickness(8, 0, 0, 0);
+        var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        acts.Children.Add(pick); acts.Children.Add(rnd);
         var g = new Grid { Margin = new Thickness(0, 0, 0, 20) };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition());
-        Grid.SetColumn(info, 1);
-        g.Children.Add(img); g.Children.Add(info);
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(info, 1); Grid.SetColumn(acts, 2);
+        g.Children.Add(img); g.Children.Add(info); g.Children.Add(acts);
         return g;
+    }
+
+    /// <summary>Applique un fond depuis les paramètres, puis met à jour l'aperçu, la palette et les thèmes tirés du fond.</summary>
+    async Task SetWallpaper(WallSwitch.Item it)
+    {
+        try
+        {
+            var p = await Walls.ApplyAsync(Entry.From(it, it.Local), cfg, CancellationToken.None);
+            if (cfg.Accent && p != null) _ = Task.Run(() => Core.Accent(p));
+        }
+        catch (Exception ex) { Log.Ex("Fond d'écran (paramètres)", ex); msg.Text = "⚠ " + ex.Message; return; }
+        Preview(); BuildPickers(); _ = Dispatcher.BeginInvoke(Render);
     }
 
     void AddPicker(string? title, bool gallery)
@@ -1018,7 +1049,9 @@ class MainWindow : Window
         {
             e.Handled = true;
             var k = e.Key == Key.System ? e.SystemKey : e.Key;
-            if (k is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+            // Windows garde pour lui la plupart des Win + lettre (Win+W : widgets) : la lettre n'arrive jamais ici
+            if (k is Key.LWin or Key.RWin) { msg.Text = "⚠ Windows réserve la plupart des raccourcis Win + lettre (Win+W ouvre les widgets) : utilise plutôt Ctrl + Alt + une lettre."; return; }
+            if (k is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift) return;
             var m = Keyboard.Modifiers;
             if (k == Key.Escape && m == ModifierKeys.None) { Keyboard.ClearFocus(); return; }
             if (optional && k is Key.Delete or Key.Back && m == ModifierKeys.None)

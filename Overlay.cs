@@ -245,7 +245,11 @@ class Overlay : Window
         row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(Sep());
         row.Children.Add(styleBtn); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
         row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
-        status.Width = 190; status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(12, 0, 12, 0); status.TextAlignment = TextAlignment.Right; status.VerticalAlignment = VerticalAlignment.Center;   // largeur fixe : la barre ne bouge plus quand le texte change
+                status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(10, 0, 12, 0); status.VerticalAlignment = VerticalAlignment.Center;
+        // la barre prend la taille de son contenu : sans texte, le compteur disparaît (pas de vide à droite)
+        System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock))
+            .AddValueChanged(status, (_, _) => status.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible);
+        status.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible;
         row.Children.Add(status);
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
@@ -530,9 +534,9 @@ class Overlay : Window
         _ = Reload(false, dir);
     }
 
-    void SetLoading(bool on) { loading = on; cv.Opacity = on ? .35 : 1; Busy(); }
+    void SetLoading(bool on) { loading = on; Busy(); }
 
-    void Busy() => loadingBar.Visibility = loading || applying ? Visibility.Visible : Visibility.Collapsed;
+    void Busy() => loadingBar.Visibility = applying ? Visibility.Visible : Visibility.Collapsed;      // pas de barre au chargement d'une liste (changement de source…), seulement pendant l'application d'un fond
 
     // ---------- Chargement de la liste (le dernier appel gagne, les précédents sont annulés) ----------
     async Task Reload(bool resetPage = true, int dir = 0)
