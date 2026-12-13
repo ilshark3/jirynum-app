@@ -68,6 +68,7 @@ public class Config
     public Look? GalleryLook { get; set; }             // thème de la galerie quand SameStyle est faux
     public bool Compact { get; set; } = true;
     public bool Animations { get; set; } = true;      // fondus et transitions (paramètres et galerie)
+    public string InstallDir { get; set; } = "";      // dossier choisi dans l'assistant d'installation ("" = pas installé)
 
     // Clés API : chiffrées pour l'utilisateur Windows (DPAPI) dans config.json. « Keys » n'est lu que pour migrer les anciens fichiers.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? Keys { get; set; }
@@ -385,19 +386,26 @@ public static class Core
     }
 
     /// <summary>Raccourci .lnk vers WallSwitch (Bureau, menu Démarrer), créé par l'objet COM WScript.Shell de Windows.</summary>
-    public static void MakeShortcut(string lnk, string icon)
+    public static void MakeShortcut(string lnk, string icon, string? exe = null)      // exe : l'installateur vise l'exe installé, pas lui-même
     {
+        exe ??= Environment.ProcessPath!;
         dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
         dynamic s = sh.CreateShortcut(lnk);
-        s.TargetPath = Environment.ProcessPath; s.WorkingDirectory = AppContext.BaseDirectory; s.Description = "WallSwitch"; s.IconLocation = icon;
+        s.TargetPath = exe; s.WorkingDirectory = System.IO.Path.GetDirectoryName(exe); s.Description = "WallSwitch"; s.IconLocation = icon;
         s.Save();
     }
 
-    public static void SetStartup(bool on)
+    /// <summary>Cible d'un raccourci .lnk ("" s'il est illisible).</summary>
+    public static string ShortcutTarget(string lnk)
+    {
+        try { dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!; return (string)sh.CreateShortcut(lnk).TargetPath; } catch { return ""; }
+    }
+
+    public static void SetStartup(bool on, string? installed = null)
     {
         using var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
         if (!on) { k.DeleteValue("WallSwitch", false); return; }
-        var exe = Environment.ProcessPath!;
+        var exe = installed ?? Environment.ProcessPath!;
         if (System.IO.Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             exe = System.IO.Path.ChangeExtension(Environment.GetCommandLineArgs()[0], ".exe");
         k.SetValue("WallSwitch", "\"" + exe + "\" --demarrage");      // --demarrage : lancé par Windows (voir StartInBackground)

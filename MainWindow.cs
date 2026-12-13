@@ -113,9 +113,9 @@ class MainWindow : Window
 
     // ---------- Petites briques ----------
     static ComboBox Combo() => new() { MinWidth = 220 };
-    static Button Btn(string t) => new() { Content = L.T(t), Padding = new Thickness(14, 5, 14, 5) };
+    internal static Button Btn(string t) => new() { Content = L.T(t), Padding = new Thickness(14, 5, 14, 5) };
     static T Res<T>(T e, DependencyProperty p, string key) where T : FrameworkElement { e.SetResourceReference(p, key); return e; }
-    static TextBlock Small(TextBlock tb)
+    internal static TextBlock Small(TextBlock tb)
     {
         tb.TextWrapping = TextWrapping.Wrap;
         if (tb.Margin == default) tb.Margin = new Thickness(0, 2, 0, 0);      // une marge donnée par l'appelant est gardée
@@ -188,7 +188,7 @@ class MainWindow : Window
         "<Setter TargetName='track' Property='BorderBrush' Value='{DynamicResource WsAccent}'/><Setter TargetName='knob' Property='Fill' Value='{DynamicResource WsOnAccent}'/></Trigger>" +
         "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>");
-    static CheckBox Switch() => new() { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
+    internal static CheckBox Switch() => new() { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
 
     // Navigation : lignes de 40 px, arrondi des boutons ; survol = fond neutre, page active = fond teinté de l'accent (les deux ne se confondent pas)
     internal static string NavXaml => NavXamlH(40);

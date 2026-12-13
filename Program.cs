@@ -122,6 +122,18 @@ static class Program
             Log.Write($"Vérification des thèmes : {Theme.Builtins.Count()} thèmes, {bad.Count} échec(s)" + string.Concat(bad.Select(b => "\n  " + b)));
             Environment.Exit(bad.Count);
         }
+        // Assistant d'installation : exe publié lancé hors de son dossier d'installation, ou --installer ; --desinstaller depuis « Applications installées »
+        var args = Environment.GetCommandLineArgs();
+        if (args.Contains("--desinstaller") || args.Contains("--installer") || Setup.Needed(Config.Load()))
+        {
+            var sc = Config.Load();
+            try { L.WriteTexts(); } catch (Exception ex) { Log.Ex("Textes", ex); }
+            L.Set(sc.Language);
+            var sa = new Application();
+            sa.DispatcherUnhandledException += (_, e) => { Log.Ex("Installation", e.Exception); e.Handled = true; };
+            if (args.Contains("--desinstaller")) Setup.Uninstall(sc); else sa.Run(new Setup(sc));
+            return;
+        }
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "WallSwitch.Show");
         using var mutex = new Mutex(true, "WallSwitch.Single", out bool first);
         if (!first) { show.Set(); return; }   // 2e lancement : ouvre la page de l'app déjà active

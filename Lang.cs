@@ -249,6 +249,19 @@ static class L
         ("Ajouter le fond actuel aux favoris", "Add the current wallpaper to favorites"), ("Retirer le fond actuel des favoris", "Remove the current wallpaper from favorites"),
         ("Rotation automatique (chaque minute)", "Automatic rotation (every minute)"), ("Rotation automatique (toutes les {0} min)", "Automatic rotation (every {0} min)"), ("Quitter", "Quit"),
 
+        // Installation
+        ("Installation de WallSwitch", "WallSwitch setup"), ("Précédent", "Previous"), ("Suivant", "Next"), ("Passer", "Skip"), ("Installer", "Install"), ("Terminer", "Finish"),
+        ("Bienvenue", "Welcome"), ("WallSwitch change ton fond d'écran : images, vidéos, fonds en ligne et Wallpaper Engine, depuis une galerie qui s'ouvre d'un raccourci.", "WallSwitch changes your wallpaper: images, videos, online wallpapers and Wallpaper Engine, from a gallery that opens with a shortcut."),
+        ("Emplacement", "Location"), ("Emplacement de WallSwitch", "WallSwitch location"), ("Dossier où WallSwitch sera installé. Aucun droit administrateur n'est demandé.", "Folder where WallSwitch will be installed. No administrator rights needed."),
+        ("Où retrouver WallSwitch.", "Where to find WallSwitch."), ("Menu Démarrer", "Start menu"), ("Lancer au démarrage de Windows", "Start with Windows"),
+        ("Laisse vide pour créer {0}.", "Leave empty to create {0}."), ("Installer des collections ?", "Install collections?"), ("Des fonds d'écran gratuits venant de GitHub, téléchargés dans ton dossier de fonds.", "Free wallpapers from GitHub, downloaded into your wallpaper folder."),
+        ("Facultatives : Wallhaven marche sans clé, Pexels en demande une gratuite.", "Optional: Wallhaven works without a key, Pexels needs a free one."), ("Obtenir une clé {0}", "Get a {0} key"),
+        ("Prêt à installer", "Ready to install"), ("Vérifie, puis clique sur Installer.", "Check, then click Install."), ("Emplacement : {0}", "Location: {0}"), ("Fonds d'écran : {0}", "Wallpapers: {0}"), ("Collections : {0}", "Collections: {0}"), ("Clés API : {0}", "API keys: {0}"),
+        ("Choisis un dossier complet, par exemple C:\\Programmes\\WallSwitch.", "Choose a full folder path, for example C:\\Programs\\WallSwitch."),
+        ("Copie de WallSwitch…", "Copying WallSwitch…"), ("Réglages…", "Settings…"), ("WallSwitch est installé", "WallSwitch is installed"), ("Lancer WallSwitch", "Launch WallSwitch"),
+        ("Collections non téléchargées : {0}. Réessaie depuis Paramètres › Fonds d'écran.", "Collections not downloaded: {0}. Try again from Settings › Wallpapers."), ("Installation impossible : {0}", "Installation failed: {0}"), ("Collection {0} : extraction des images…", "Collection {0}: extracting images…"), ("Collection {0} : téléchargement…", "Collection {0}: downloading…"),
+        ("Arrêter l'installation ?", "Stop the installation?"), ("Quitter l'installation ?", "Quit the installation?"),
+        ("Désinstaller WallSwitch ?", "Uninstall WallSwitch?"), ("Effacer aussi les réglages, les favoris et l'historique ?\nTes images ne sont pas touchées.", "Also delete settings, favorites and history?\nYour images are not touched."), ("WallSwitch a été désinstallé.", "WallSwitch has been uninstalled."),
         // Collections GitHub
         ("Télécharger", "Download"), ("Plus tard", "Later"), ("Annuler", "Cancel"), ("Fermer", "Close"), ("Trier par", "Sort by"), ("Plus récents", "Newest"), ("Plus anciens", "Oldest"), ("Aléatoire", "Random"), ("Populaires", "Popular"), ("Plus vus", "Most viewed"), ("Plus aimés", "Most liked"), ("Tendances", "Trending"), ("Réduire", "Minimize"), ("Agrandir", "Maximize"), ("WallSwitch – Fonds d'écran locaux", "WallSwitch – Local wallpapers"),
         ("Ajouter des fonds d'écran locaux ?", "Add local wallpapers?"),
