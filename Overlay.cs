@@ -131,7 +131,7 @@ class Overlay : Window
         Content = root;
         PlaceBar();
 
-        MouseLeftButtonDown += (_, e) => { if (!bar.IsMouseOver && !empty.IsMouseOver && !InBand(e.GetPosition(this).Y)) Close(); };
+        MouseLeftButtonDown += (_, e) => { if (!bar.IsMouseOver && !empty.IsMouseOver && !(cards.Count > 0 && InBand(e.GetPosition(this).Y))) Close(); };      // la bande des cartes ne retient le clic que s'il y a des fonds affichés
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
         PreviewKeyDown += OnKey;
         // Alt relâché seul = « menu système » Windows, qui avale la frappe suivante : on l'ignore.
