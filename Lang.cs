@@ -113,7 +113,7 @@ static class L
 
         // Sources en ligne
         ("Filtres", "Filters"), ("Résolution minimale", "Minimum resolution"), ("Aucune", "None"), ("Orientation", "Orientation"), ("Paysage", "Landscape"), ("Portrait", "Portrait"),
-        ("Pour Wallhaven, Pexels et Unsplash.", "For Wallhaven, Pexels and Unsplash."),
+        ("Pour Wallhaven et Pexels.", "For Wallhaven and Pexels."),
         ("Fonds installés", "Installed wallpapers"),
         ("Ils apparaissent dans la galerie. Wallpaper Engine se lance tout seul pour les scènes.", "They appear in the gallery. Wallpaper Engine starts by itself for scenes."),
         ("Dossier de Wallpaper Engine", "Wallpaper Engine folder"), ("Seulement si la détection automatique échoue.", "Only if automatic detection fails."),
@@ -189,7 +189,7 @@ static class L
         ("Clé API invalide ou refusée : vérifie-la dans Paramètres › Sources en ligne.", "Invalid or rejected API key: check it in Settings › Online sources."),
         ("VIDÉO", "VIDEO"), ("SCÈNE", "SCENE"), ("FOND", "WALLPAPER"),
         ("Fond d'écran appliqué", "Wallpaper applied"), ("Fond d'écran appliqué (écran {0})", "Wallpaper applied (screen {0})"), ("Impossible d'appliquer ce fond", "Can't apply this wallpaper"),
-        ("Pexels · photo de {0}", "Pexels · photo by {0}"), ("Unsplash · photo de {0}", "Unsplash · photo by {0}"),
+        ("Pexels · photo de {0}", "Pexels · photo by {0}"),
 
         // Messages venant de Core, Walls, Rotation, Live
         ("Ce type de fond (scène, web, application) nécessite Wallpaper Engine, introuvable ici", "This wallpaper type (scene, web, app) needs Wallpaper Engine, which wasn't found"),

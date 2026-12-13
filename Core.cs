@@ -162,7 +162,6 @@ public class Item
     public string Id = "";
     public int Nav;   // 0 = fond d'écran, -1 = carte « page précédente », 1 = carte « page suivante »
     public int W, H;  // dimensions annoncées par la source en ligne (0 = inconnues)
-    public string? DownloadPing;   // Unsplash : adresse à signaler lors d'un téléchargement (exigé par leur API)
     public string? OrigKey;        // fond venant des favoris / de l'historique : identité d'origine (ex. « wh-xxxx » pour une image Wallhaven)
     /// <summary>Identité stable du fond (favoris, historique) : projet Wallpaper Engine, fichier local ou identifiant en ligne.</summary>
     public string Key => OrigKey ?? Project ?? Local ?? Id;
@@ -182,7 +181,6 @@ public static class Core
     {
         ("Wallhaven", "Aucune clé requise : fonctionne déjà. Une clé est optionnelle.", "https://wallhaven.cc/settings/account"),
         ("Pexels",    "Photos libres de droits. Clé API gratuite requise.", "https://www.pexels.com/api/"),
-        ("Unsplash",  "Photos libres de droits. Access Key gratuite requise.", "https://unsplash.com/oauth/applications"),
     };
 
     static readonly HttpClient Big = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };   // gros téléchargements : pas de délai global
@@ -773,7 +771,7 @@ public static class Core
     }
 
     // ---------- Sources en ligne ----------
-    public const int PerPage = 24;   // Pexels / Unsplash. Wallhaven fixe lui-même (24, 32 ou 64 selon le compte).
+    public const int PerPage = 24;   // Pexels. Wallhaven fixe lui-même (24, 32 ou 64 selon le compte).
 
     static async Task<JsonDocument> Json(string url, CancellationToken ct, string? auth = null)
     {
@@ -795,14 +793,14 @@ public static class Core
     // Filtres : résolution minimale et orientation (réglages), couleur (bouton de la galerie)
     public static readonly (string Name, int W, int H)[] Resolutions = { ("Aucune", 0, 0), ("1920 × 1080", 1920, 1080), ("2560 × 1440", 2560, 1440), ("3840 × 2160 (4K)", 3840, 2160) };
     public static readonly string[] Orientations = { "Paysage", "Portrait", "Toutes" };
-    //                                    nom affiché,  Wallhaven (palette imposée), Pexels,     Unsplash
-    public static readonly (string Name, string Wh, string Px, string Us)[] Colors =
+    //                                    nom affiché,  Wallhaven (palette imposée), Pexels
+    public static readonly (string Name, string Wh, string Px)[] Colors =
     {
-        ("Toutes", "", "", ""),
-        ("Rouge", "cc0000", "red", "red"), ("Orange", "ff9900", "orange", "orange"), ("Jaune", "ffff00", "yellow", "yellow"),
-        ("Vert", "669900", "green", "green"), ("Turquoise", "66cccc", "turquoise", "teal"), ("Bleu", "0066cc", "blue", "blue"),
-        ("Violet", "663399", "violet", "purple"), ("Rose", "ea4c88", "pink", "magenta"), ("Noir", "000000", "black", "black"),
-        ("Blanc", "ffffff", "white", "white"),
+        ("Toutes", "", ""),
+        ("Rouge", "cc0000", "red"), ("Orange", "ff9900", "orange"), ("Jaune", "ffff00", "yellow"),
+        ("Vert", "669900", "green"), ("Turquoise", "66cccc", "turquoise"), ("Bleu", "0066cc", "blue"),
+        ("Violet", "663399", "violet"), ("Rose", "ea4c88", "pink"), ("Noir", "000000", "black"),
+        ("Blanc", "ffffff", "white"),
     };
 
     public static async Task<(List<Item> Items, bool HasNext)> Online(string src, string q, int page, int color, Config cfg, CancellationToken ct)
@@ -857,30 +855,6 @@ public static class Core
                 }).Where(Fits).ToList();
                 return (items, d.RootElement.TryGetProperty("next_page", out _));
             }
-            case "Unsplash":
-            {
-                var query = q != "" ? e : filtered || orient != 2 ? "wallpaper" : "";
-                var k = Uri.EscapeDataString(key);
-                var url = (query == "" ? $"https://api.unsplash.com/photos?per_page={PerPage}&client_id={k}"
-                                       : $"https://api.unsplash.com/search/photos?query={query}&per_page={PerPage}&client_id={k}"
-                                         + (orient == 2 ? "" : orient == 0 ? "&orientation=landscape" : "&orientation=portrait")
-                                         + (col.Us != "" ? "&color=" + col.Us : "")) + $"&page={page}";
-                using var d = await Json(url, ct);
-                var arr = query == "" ? d.RootElement : d.RootElement.GetProperty("results");
-                int raw = arr.GetArrayLength();
-                var items = arr.EnumerateArray().Select(x => new Item
-                {
-                    Id = "us-" + x.GetProperty("id").GetString(),
-                    Title = x.TryGetProperty("user", out var u) && u.TryGetProperty("name", out var un) ? "Unsplash · photo de " + un.GetString() : "Unsplash",
-                    FullUrl = x.GetProperty("urls").GetProperty("full").GetString(),
-                    ThumbUrl = x.GetProperty("urls").GetProperty("small").GetString(),
-                    W = x.TryGetProperty("width", out var w) ? w.GetInt32() : 0,
-                    H = x.TryGetProperty("height", out var h) ? h.GetInt32() : 0,
-                    DownloadPing = x.TryGetProperty("links", out var ln) && ln.TryGetProperty("download_location", out var dl) ? dl.GetString() + (dl.GetString()!.Contains('?') ? "&" : "?") + "client_id=" + k : null,
-                }).Where(Fits).ToList();
-                bool next = d.RootElement.TryGetProperty("total_pages", out var tp) ? page < tp.GetInt32() : raw == PerPage;
-                return (items, next);
-            }
             default: return (new List<Item>(), false);
         }
     }
@@ -893,7 +867,6 @@ public static class Core
         var dest = System.IO.Path.Combine(DlDir, it.Id + ext);
         if (File.Exists(dest)) return dest;
         Directory.CreateDirectory(DlDir);
-        if (it.DownloadPing != null) _ = Http.GetAsync(it.DownloadPing).ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); });
         var tmp = dest + ".part";
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromMinutes(2));
