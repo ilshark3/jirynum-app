@@ -408,17 +408,18 @@ public static class Core
             if (!acc.TryGetValue(k, out var a)) acc[k] = a = new double[4];
             a[0]++; a[1] += r; a[2] += g; a[3] += b;
         }
-        (byte, byte, byte) best = (0, 120, 215);
-        double bs = -1;
+        (byte, byte, byte) best = (0, 120, 215), most = best;
+        double bs = -1, bestS = 0, mostN = 0;
         foreach (var a in acc.Values)
         {
             double r = a[1] / a[0], g = a[2] / a[0], b = a[3] / a[0];
             double mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b));
             double s = mx < 1 ? 0 : (mx - mn) / mx, v = mx / 255;
             double sc = Math.Sqrt(a[0]) * s * Math.Min(1, v * 2) * (v > .15 ? 1 : 0);
-            if (sc > bs) { bs = sc; best = ((byte)r, (byte)g, (byte)b); }
+            if (sc > bs) { bs = sc; bestS = s; best = ((byte)r, (byte)g, (byte)b); }
+            if (a[0] > mostN) { mostN = a[0]; most = ((byte)r, (byte)g, (byte)b); }
         }
-        return best;
+        return bestS < .15 ? most : best;      // image presque sans couleur (noir et blanc…) : la couleur la plus présente, pas une teinte au hasard
     }
 
     /// <summary>Couleurs principales d'une image : la plus vive d'abord (celle de Dominant), puis les plus présentes, assez différentes entre elles.</summary>

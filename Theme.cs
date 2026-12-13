@@ -129,7 +129,7 @@ sealed class Theme
     {
         var (h, sat, _) = Hsl(s);
         double ns = Math.Min(sat, .5) * .3;      // surfaces : juste une nuance de la teinte
-        double a = Math.Clamp(sat, .35, .7);
+        double a = sat < .12 ? sat : Math.Clamp(sat, .35, .7);      // fond gris : accent gris aussi (sinon la teinte 0 donnerait du rose)
         var r = l.Clone();
         if (dark) { r.Background = Hex6(FromHsl(h, ns, .085)); r.Panel = Hex6(FromHsl(h, ns, .115)); r.Field = Hex6(FromHsl(h, ns, .17)); r.Text = Hex6(FromHsl(h, .1, .93)); r.Text2 = Hex6(FromHsl(h, .08, .68)); r.Accent = Hex6(FromHsl(h, a, .76)); }
         else { r.Background = Hex6(FromHsl(h, ns, .955)); r.Panel = Hex6(FromHsl(h, ns, .985)); r.Field = Hex6(FromHsl(h, ns, .9)); r.Text = Hex6(FromHsl(h, .15, .11)); r.Text2 = Hex6(FromHsl(h, .1, .37)); r.Accent = Hex6(FromHsl(h, a, .34)); }
