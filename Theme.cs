@@ -151,7 +151,7 @@ sealed class Theme
     /// <summary>Thème « couleurs du fond » rendu en couleurs fixes (base d'un thème perso).</summary>
     public static Look Resolved(Look l) => l.Style != "dynamique" ? l : Dyn(l, Wallpaper().Seed, Wallpaper().Palette is { Length: > 1 } p ? p[1] : Wallpaper().Seed);
 
-    // Variantes « couleurs du fond » : sombre ou clair, teinte des surfaces, profondeur du noir, accent tiré de la 2e couleur du fond
+    // Variantes du style « Thèmes » : sombre ou clair, teinte des surfaces, profondeur du noir, accent tiré de la 2e couleur du fond
     static readonly Dictionary<string, (bool Dark, double Tint, double Depth, bool Duo)> Variants = new()
     {
         ["Sombre"] = (true, .3, 0, false), ["Noir"] = (true, .12, -.06, false), ["Intense"] = (true, .8, 0, false), ["Duo sombre"] = (true, .3, 0, true),
@@ -209,7 +209,6 @@ sealed class Theme
         return t;
     }
 
-    // Teinte / saturation / luminosité
     static (double H, double S, double L) Hsl(Color c)
     {
         double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0, mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b)), l = (mx + mn) / 2, d = mx - mn;
@@ -233,7 +232,6 @@ sealed class Theme
     }
     static Color Parse(string s, Color def) => TryParse(s) ?? def;
 
-    // Mélange a -> b (canaux et opacité)
     static Color Mix(Color a, Color b, double f) => Color.FromArgb((byte)(a.A + (b.A - a.A) * f), (byte)(a.R + (b.R - a.R) * f), (byte)(a.G + (b.G - a.G) * f), (byte)(a.B + (b.B - a.B) * f));
 
     /// <summary>Couleur posée sur un fond opaque (pour mesurer le contraste réel).</summary>

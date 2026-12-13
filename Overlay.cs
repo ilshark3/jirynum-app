@@ -12,9 +12,9 @@ using Rectangle = System.Windows.Shapes.Rectangle;
 namespace WallSwitch;
 
 // Un style = quelques paramètres. Pour en ajouter un, ajoute une ligne dans Styles.
-//          nom, largeur/hauteur centre, largeur/hauteur côtés, écart, inclinaison, relevé, arrondi, reflet (inutilisé)
+//          nom, largeur/hauteur centre, largeur/hauteur côtés, écart, inclinaison, relevé, arrondi
 record St(string Name, double W0, double H0, double SW, double SH, double Gap,
-          double Skew, double Rise, double Radius, bool Refl);
+          double Skew, double Rise, double Radius);
 
 class Card
 {
@@ -31,13 +31,13 @@ class Overlay : Window
 {
     internal static readonly St[] Styles =
     {
-        new("Arc",     640, 360, 200, 340,  16, -9,  0, 14, false),
-        new("Bandes",  560, 320,  60, 320,  10,  0,  0,  6, false),
-        new("Cartes",  600, 338, 420, 236, -90,  0, 50, 22, true),
-        new("Pellicule", 560, 315, 320, 180, 12,  0,  0,  4, false),
-        new("Vitrine", 960, 540, 180, 100,  24,  0,  0, 16, false),
-        new("Cascade", 600, 338, 300, 170,  20,  0, -60, 14, false),
-        new("Inclinées", 600, 338, 300, 338, 8, 12,  0, 10, false),
+        new("Arc",     640, 360, 200, 340,  16, -9,  0, 14),
+        new("Bandes",  560, 320,  60, 320,  10,  0,  0,  6),
+        new("Cartes",  600, 338, 420, 236, -90,  0, 50, 22),
+        new("Pellicule", 560, 315, 320, 180, 12,  0,  0,  4),
+        new("Vitrine", 960, 540, 180, 100,  24,  0,  0, 16),
+        new("Cascade", 600, 338, 300, 170,  20,  0, -60, 14),
+        new("Inclinées", 600, 338, 300, 338, 8, 12,  0, 10),
     };
     internal static string[] StyleNames => Styles.Select(s => s.Name).ToArray();
 
@@ -208,7 +208,7 @@ class Overlay : Window
         b.BorderBrush = new SolidColorBrush(T.Border); b.BorderThickness = new Thickness(1);
         return b;
     }
-    // Barre : [Source] | [ 🔍 recherche ✕ ] [Couleur] | [Style] [Écran] [Boutique] | [⚙]  état + barre de chargement
+    // Barre : [Source] | [ 🔍 recherche ✕ ] [Couleur] [Tri] | [Disposition] [Favoris] | [⚙]  état + barre de chargement
     UIElement MakeBar()
     {
         sourceBtn = IconBtn("", source, "Source des fonds d'écran (clic pour changer)", ShowSources);
@@ -450,10 +450,8 @@ class Overlay : Window
         Layout();
     }
 
-    // Clic sur la source : liste de toutes les sources, pour aller directement à celle voulue
     void ShowSources() => ShowMenu(sourceBtn, Core.ActiveSources(cfg).Where(s => s != source).Select(s => (s, (string?)null, (Action)(() => SetSource(s)))));
 
-    // Clic sur la couleur : liste des couleurs, chacune avec sa pastille
     void ShowColors() => ShowMenu(colorBtn, Enumerable.Range(0, Core.Colors.Length).Where(i => i != color)
         .Select(i => (Core.Colors[i].Name, i == 0 ? null : "#" + Core.Colors[i].Wh, (Action)(() => SetColor(i)))));
 
@@ -466,7 +464,7 @@ class Overlay : Window
         if (chevron) ((StackPanel)b.Content).Children.Add(new TextBlock { Text = "", FontFamily = IconFont, FontSize = 10, Opacity = .6, Margin = new Thickness(8, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center });
     }
 
-    // Liste déroulante sous un bouton de la barre (sources, couleurs)
+    // Liste déroulante sous un bouton de la barre (sources, couleurs, tri)
     System.Windows.Controls.Primitives.Popup? menu;
     long menuClosedAt;
     void ShowMenu(Button btn, IEnumerable<(string Label, string? Swatch, Action Pick)> items)

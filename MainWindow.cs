@@ -671,7 +671,6 @@ class MainWindow : Window
     // L'éditeur passe du thème des paramètres à celui de la galerie (et inversement)
     void SwapTarget() { (look, other) = (other, look); editGallery = !editGallery; }
 
-    // Un réglage d'apparence a changé : on met à jour « look » puis l'aperçu
     void Changed(Action<Look> apply) { if (loading) return; apply(look); Preview(); }
 
     void LoadLook()
@@ -707,7 +706,7 @@ class MainWindow : Window
         return thumb.Img;
     }
 
-    // Aperçu du fond d'écran actuel, sa taille et les 5 couleurs dont les thèmes « Couleurs du fond d'écran » tirent leur teinte
+    // Aperçu du fond d'écran actuel, sa taille et les 5 couleurs dont les thèmes dynamiques tirent leur teinte
     UIElement CurrentWallpaper()
     {
         var path = Theme.WallpaperPath();
@@ -1087,7 +1086,7 @@ class MainWindow : Window
     {
         rendered = look.Style;
         panelCards.Clear();
-        // Navigation : nom de l'application, palette du fond actuel (d'où viennent les couleurs), pages
+        // Navigation : pages
         var nav = new StackPanel();
         nav.Margin = new Thickness(0, 16, 0, 0);      // logo et nom : dans la barre de titre
 
@@ -1101,7 +1100,6 @@ class MainWindow : Window
         }
         var navBox = new Border { Width = compact ? 200 : 240, Child = nav };
 
-        // En-tête : titre de la page et message
         var p = pages[current];
         double side0 = compact ? 20 : 32;      // marge du contenu ; compact : tout est resserré, rien n'est retiré
         var head = new DockPanel { Margin = compact ? new Thickness(side0, 10, side0, 10) : new Thickness(32, 24, 32, 20) };
@@ -1131,7 +1129,7 @@ class MainWindow : Window
         open.Content = ol;
         AutomationProperties.SetName(open, L.T("Ouvrir la galerie"));
         open.Click += (_, _) => { Close(); OpenGallery?.Invoke(); };      // les paramètres se ferment (et s'enregistrent) : la galerie garde la main
-        // Sous « Galerie » : aperçu du fond actuel et ses couleurs (d'où viennent les teintes des thèmes « couleurs du fond »)
+        // Sous « Galerie » : aperçu du fond actuel et ses couleurs (d'où viennent les teintes des thèmes dynamiques)
         open.Margin = new Thickness(0); open.Height = compact ? 40 : 56;
         var bottom = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 12, 12 - side0, compact ? 8 : 12) };      // le contenu commence 32 px après la barre : -20 laisse 12 px à droite, comme à gauche
         bottom.Children.Add(open);
@@ -1241,7 +1239,7 @@ class MainWindow : Window
     }
 
     // =====================================================================================
-    // Raccourcis, dossiers, doublons, enregistrement (inchangés)
+    // Raccourcis, dossiers, doublons, enregistrement
     // =====================================================================================
     /// <summary>Champ de saisie d'un raccourci global. Les raccourcis optionnels se désactivent avec Suppr ou Retour arrière.</summary>
     UIElement HotkeyField(int id, Func<string> get, Action<string> set, bool optional)
