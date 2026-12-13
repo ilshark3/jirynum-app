@@ -246,7 +246,8 @@ class MainWindow : Window
         debounce.Tick += (_, _) => { debounce.Stop(); RefreshInfo(); RefreshWe(); };
         folder.TextChanged += (_, _) => { debounce.Stop(); debounce.Start(); };
         weFolder.TextChanged += (_, _) => { debounce.Stop(); debounce.Start(); };
-        Closed += (_, _) => { hotkeys.Resume(); dupCts?.Cancel(); debounce.Stop(); };
+        Core.WallpaperChanged += OnWallpaperChanged;
+        Closed += (_, _) => { hotkeys.Resume(); dupCts?.Cancel(); debounce.Stop(); Core.WallpaperChanged -= OnWallpaperChanged; };
         SizeChanged += (_, _) => Zoom();
         // Enregistrement automatique : un réglage changé est gardé ½ s après ; un champ texte, quand on le quitte ou à la fermeture
         autoSave.Tick += (_, _) => Save();
@@ -664,11 +665,12 @@ class MainWindow : Window
         try
         {
             var p = await Walls.ApplyAsync(Entry.From(it, it.Local), cfg, CancellationToken.None);
-            Core.SyncAccent(cfg, p);
+            Core.SyncAccent(cfg, p);      // met aussi à jour cette fenêtre (WallpaperChanged)
         }
-        catch (Exception ex) { Log.Ex("Fond d'écran (paramètres)", ex); msg.Text = "⚠ " + ex.Message; return; }
-        Preview(); BuildPickers(); _ = Dispatcher.BeginInvoke(Render);
+        catch (Exception ex) { Log.Ex("Fond d'écran (paramètres)", ex); msg.Text = "⚠ " + ex.Message; }
     }
+
+    void OnWallpaperChanged() => Dispatcher.BeginInvoke(() => { Preview(); BuildPickers(); Render(); });
 
     void AddPicker(string? title, bool gallery)
     {

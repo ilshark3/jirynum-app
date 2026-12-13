@@ -76,7 +76,7 @@ class Overlay : Window
     Action? confirmAct;              // Suppr : confirmation en attente
     Border empty = null!, bar = null!;
     readonly Border bgA = new() { IsHitTestVisible = false }, bgB = new() { IsHitTestVisible = false, Opacity = 0 };   // fond flou + calque de fondu
-    string? pendingAccent;
+
     readonly TextBlock caption = new() { Foreground = Brushes.White, FontSize = 20, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 900 };
     int capSel = -1, capCount = -1;
     double[] wArr = Array.Empty<double>(), hArr = Array.Empty<double>(), xArr = Array.Empty<double>();
@@ -159,8 +159,6 @@ class Overlay : Window
             Motion.Run(this, OpacityProperty, Opacity, 0, 110, () => Dispatcher.BeginInvoke(Close));
         };
         Closed += (_, _) => { closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
-            var pa = pendingAccent;   // la couleur d'accent change à la fermeture : elle est cachée par la galerie, et la changer pendant l'affichage fait saccader l'interface
-            Core.SyncAccent(cfg, pa);
         };
     }
 
@@ -941,7 +939,7 @@ class Overlay : Window
             if (!we && screen >= 0 && screen < monitors.Count) e.Monitor = monitors[screen].Id;
             var p = await Walls.ApplyAsync(e, cfg, ct, t => status.Text = t);     // p : image servant à la couleur d'accent et au flou
             if (v != applyVer) return;
-            pendingAccent = p;
+            Core.SyncAccent(cfg, p);      // couleurs de Windows et paramètres ouverts : tout de suite
             if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
             status.Text = "Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
             if (cfg.Blur > 0 && p != null) _ = SwapBackdrop(p);

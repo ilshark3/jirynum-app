@@ -469,8 +469,10 @@ public static class Core
     }
 
     /// <summary>Après un changement de fond : couleurs du thème si elles pilotent Windows, sinon l'accent tiré de l'image (si activé).</summary>
+    public static event Action? WallpaperChanged;      // les paramètres ouverts mettent à jour l'aperçu et les thèmes tirés du fond
     public static void SyncAccent(Config c, string? path)
     {
+        WallpaperChanged?.Invoke();
         if (c.WindowsColors) WindowsColors(c);
         else if (c.Accent && path != null) _ = Task.Run(() => Accent(path));
     }
