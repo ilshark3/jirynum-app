@@ -135,6 +135,19 @@ class MainWindow : Window
         return d;
     }
 
+    /// <summary>Logo en fichier .ico (PNG 256 px dans un en-tête ICO) pour les raccourcis du Bureau et du menu Démarrer : l'exe n'a pas d'icône à lui.</summary>
+    internal static string LogoIco(Color a)
+    {
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(LogoBitmap(a, 256)));
+        using var ms = new MemoryStream(); enc.Save(ms); var png = ms.ToArray();
+        var path = System.IO.Path.Combine(Core.AppDir, "WallSwitch.ico");
+        using var w = new BinaryWriter(File.Create(path));
+        w.Write((short)0); w.Write((short)1); w.Write((short)1);      // en-tête : icône, 1 image
+        w.Write(0); w.Write((short)1); w.Write((short)32); w.Write(png.Length); w.Write(22);      // 256 × 256 (0, 0), 32 bits, taille, PNG à l'octet 22
+        w.Write(png);
+        return path;
+    }
+
     /// <summary>Logo en image 32 px (icône des fenêtres dans la barre des tâches, et de la zone de notification).</summary>
     internal static System.Windows.Media.Imaging.BitmapSource LogoBitmap(Color a, int px = 32)
     {
@@ -176,8 +189,9 @@ class MainWindow : Window
     static CheckBox Switch() => new() { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
 
     // Navigation : lignes de 40 px, arrondi des boutons ; survol = fond neutre, page active = fond teinté de l'accent (les deux ne se confondent pas)
-    internal static string NavXaml =>      // propriété : la durée des fondus suit le réglage « Animations »
-        $"<ControlTemplate {Ns} TargetType='RadioButton'><Grid Background='Transparent' Height='40' Margin='12,2'>" +
+    internal static string NavXaml => NavXamlH(40);
+    internal static string NavXamlH(int h) =>      // méthode : la durée des fondus suit le réglage « Animations » ; h = hauteur des lignes (compact : plus basse)
+        $"<ControlTemplate {Ns} TargetType='RadioButton'><Grid Background='Transparent' Height='{h}' Margin='12,2'>" +
         "<Border x:Name='hov' CornerRadius='{DynamicResource WsButtonRadius}' Background='{DynamicResource WsField}' Opacity='0'/>" +
         "<Border x:Name='sel' CornerRadius='{DynamicResource WsButtonRadius}' Background='{DynamicResource WsAccentSoft}' Opacity='0'/>" +
         "<Border x:Name='bg' CornerRadius='{DynamicResource WsButtonRadius}' BorderBrush='Transparent' BorderThickness='1'/>" +
@@ -195,7 +209,7 @@ class MainWindow : Window
     static string Fade(string target, double to, int ms) => Anim(target, "Opacity", to, 0, ms);
 
     static readonly string GalleryBtnXaml =
-        $"<ControlTemplate {Ns} TargetType='Button'><Border x:Name='bg' RenderTransformOrigin='.5,.5' Background='{{DynamicResource WsAccentSoft}}' CornerRadius='{{DynamicResource WsButtonRadius}}' Height='56' BorderThickness='2' BorderBrush='Transparent'>" +
+        $"<ControlTemplate {Ns} TargetType='Button'><Border x:Name='bg' RenderTransformOrigin='.5,.5' Background='{{DynamicResource WsAccentSoft}}' CornerRadius='{{DynamicResource WsButtonRadius}}' Height='{{TemplateBinding Height}}' BorderThickness='2' BorderBrush='Transparent'>" +
         "<ContentPresenter VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText}'/></Border><ControlTemplate.Triggers>" +
         "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Opacity' Value='.85'/></Trigger>" +
         "<Trigger Property='IsPressed' Value='True'><Setter TargetName='bg' Property='RenderTransform'><Setter.Value><ScaleTransform ScaleX='.98' ScaleY='.98'/></Setter.Value></Setter></Trigger>" +
@@ -339,6 +353,26 @@ class MainWindow : Window
             resetDone = true; autoSave.Stop();
             Rebuild();      // fenêtre reconstruite avec les valeurs de base
         };
+        // Raccourcis Windows : un bouton Ajouter / Retirer par emplacement
+        Button ShortcutBtn(string lnk)
+        {
+            var b = Btn("");
+            void Upd() => b.Content = L.T(File.Exists(lnk) ? "Retirer" : "Ajouter");
+            Upd();
+            b.Click += (_, _) =>
+            {
+                try
+                {
+                    if (File.Exists(lnk)) { File.Delete(lnk); msg.Text = "✓ Raccourci retiré"; }
+                    else { Core.MakeShortcut(lnk, LogoIco(Theme.From(look).Accent)); msg.Text = "✓ Raccourci ajouté"; }
+                }
+                catch (Exception ex) { Log.Ex("Raccourci " + lnk, ex); msg.Text = "⚠ " + ex.Message; }
+                Upd();
+            };
+            return b;
+        }
+        var desk = ShortcutBtn(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WallSwitch.lnk"));
+        var startMenu = ShortcutBtn(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "WallSwitch.lnk"));
         var general = new PageDef("Général", "", new[]
         {
             new Section("Système", "", new[]
@@ -356,6 +390,11 @@ class MainWindow : Window
                 new Item("Vider le cache", cacheInfo, clear),
                 new Item("Journal de diagnostic", "Erreurs et événements notés par WallSwitch", log),
             }),
+            new Section("Accès rapide", "", new[]
+            {
+                new Item("Raccourci sur le Bureau", null, desk),
+                new Item("Menu Démarrer", "WallSwitch apparaît dans la liste des applications", startMenu),
+            }, "Pour épingler à la barre des tâches ou à l'accueil du menu Démarrer : clic droit sur WallSwitch dans le menu Démarrer, puis « Épingler ». Windows ne laisse pas une application s'épingler elle-même."),
             new Section("Réinitialisation", "", new[]
             {
                 new Item("Paramètres par défaut", "Favoris, historique, images, clés API et dossier de fonds sont gardés", reset),
@@ -1055,30 +1094,31 @@ class MainWindow : Window
             var g = Glyph(pages[i].Glyph, 16); g.Width = 20;
             label.Children.Add(g);
             label.Children.Add(new TextBlock { Text = L.T(pages[i].Name), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-            nav.Children.Add(Tab(NavXaml, label, i, L.T(pages[i].Name)));
+            nav.Children.Add(Tab(NavXamlH(compact ? 32 : 40), label, i, L.T(pages[i].Name)));
         }
-        var navBox = new Border { Width = 240, Child = nav };
+        var navBox = new Border { Width = compact ? 200 : 240, Child = nav };
 
         // En-tête : titre de la page et message
         var p = pages[current];
-        var head = new DockPanel { Margin = new Thickness(32, 24, 32, 20) };
+        double side0 = compact ? 20 : 32;      // marge du contenu ; compact : tout est resserré, rien n'est retiré
+        var head = new DockPanel { Margin = compact ? new Thickness(side0, 10, side0, 10) : new Thickness(32, 24, 32, 20) };
         var m = Take(msg);
         m.Margin = new Thickness(16, 0, 16, 0); m.MaxWidth = 380; m.VerticalAlignment = VerticalAlignment.Center;
         msg.TextAlignment = TextAlignment.Right;
         msg.SetResourceReference(TextBlock.ForegroundProperty, "WsText2"); msg.SetResourceReference(TextBlock.FontSizeProperty, "WsSmall");
         DockPanel.SetDock(m, Dock.Right);
         head.Children.Add(m);
-        head.Children.Add(new TextBlock { Text = L.T(p.Name), FontSize = 34, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = L.T(p.Name), FontSize = compact ? 24 : 34, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
 
         // Sections : titre, puis une carte arrondie par réglage, sans contour, séparées par un petit espace
-        var col = new StackPanel { MaxWidth = 920, Margin = new Thickness(32, 0, 32, 32) };
+        var col = new StackPanel { MaxWidth = 920, Margin = new Thickness(side0, 0, side0, side0) };
         bool first = true;
         foreach (var s in Visible(p))
         {
-            col.Children.Add(new TextBlock { Text = L.T(s.Title), FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(20, first ? 4 : 32, 0, 12) });
+            col.Children.Add(new TextBlock { Text = L.T(s.Title), FontSize = compact ? 14 : 15, FontWeight = FontWeights.SemiBold, Margin = compact ? new Thickness(14, first ? 0 : 14, 0, 6) : new Thickness(20, first ? 4 : 32, 0, 12) });
             first = false;
             col.Children.Add(Items(s));
-            if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = L.T(s.Note), Margin = new Thickness(20, 10, 20, 0) }));
+            if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = L.T(s.Note), Margin = compact ? new Thickness(14, 4, 14, 0) : new Thickness(20, 10, 20, 0) }));
         }
         // Bouton « Galerie » en bas à gauche, sous les pages, teinté de l'accent comme la page active
         var open = new Button { Template = Tpl(GalleryBtnXaml), Cursor = Cursors.Hand, FocusVisualStyle = null, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(12, 12, -20, 12) };      // le contenu commence 32 px après la barre : -20 laisse 12 px à droite, comme à gauche
@@ -1089,14 +1129,14 @@ class MainWindow : Window
         AutomationProperties.SetName(open, L.T("Ouvrir la galerie"));
         open.Click += (_, _) => { Close(); OpenGallery?.Invoke(); };      // les paramètres se ferment (et s'enregistrent) : la galerie garde la main
         // Sous « Galerie » : aperçu du fond actuel et ses couleurs (d'où viennent les teintes des thèmes « couleurs du fond »)
-        open.Margin = new Thickness(0);
-        var bottom = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 12, -20, 12) };      // le contenu commence 32 px après la barre : -20 laisse 12 px à droite, comme à gauche
+        open.Margin = new Thickness(0); open.Height = compact ? 40 : 56;
+        var bottom = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 12, 12 - side0, compact ? 8 : 12) };      // le contenu commence 32 px après la barre : -20 laisse 12 px à droite, comme à gauche
         bottom.Children.Add(open);
-        var wp = new Border { Height = 96, Margin = new Thickness(0, 10, 0, 0), Background = WallThumb() is ImageSource ws ? new ImageBrush(ws) { Stretch = Stretch.UniformToFill } : null, ToolTip = L.T("Fond d'écran actuel") };
+        var wp = new Border { Height = compact ? 64 : 96, Margin = new Thickness(0, compact ? 6 : 10, 0, 0), Background = WallThumb() is ImageSource ws ? new ImageBrush(ws) { Stretch = Stretch.UniformToFill } : null, ToolTip = L.T("Fond d'écran actuel") };
         wp.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
         if (wp.Background == null) wp.SetResourceReference(Border.BackgroundProperty, "WsField");
         bottom.Children.Add(wp);
-        var sig = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0), ToolTip = L.T("Couleurs du fond d'écran actuel") };
+        var sig = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, compact ? 5 : 8, 0, 0), ToolTip = L.T("Couleurs du fond d'écran actuel") };
         foreach (var c in Theme.Wallpaper().Palette) sig.Children.Add(new Border { Width = 16, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 0, 2, 0), Background = new SolidColorBrush(c) });
         bottom.Children.Add(sig);
         var side = new Grid(); side.Children.Add(navBox); side.Children.Add(bottom);
@@ -1110,7 +1150,7 @@ class MainWindow : Window
     {
         if (it.Title == "" && it.Desc == null) return null;
         var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        if (it.Title != "") sp.Children.Add(new TextBlock { Text = L.T(it.Title), FontSize = 15, TextWrapping = TextWrapping.Wrap });
+        if (it.Title != "") sp.Children.Add(new TextBlock { Text = L.T(it.Title), FontSize = compact ? 14 : 15, TextWrapping = TextWrapping.Wrap });
         if (it.Desc is string s) sp.Children.Add(Small(new TextBlock { Text = L.T(s) }));
         else if (it.Desc is TextBlock tb) sp.Children.Add(Small((TextBlock)Take(tb)));
         return sp;
@@ -1153,19 +1193,19 @@ class MainWindow : Window
     /// </summary>
     StackPanel Items(Section s)
     {
-        double pad = compact ? 12 : 18;
+        double pad = compact ? 6 : 18, inset = compact ? 14 : 20;
         var cards = new List<StackPanel>();
         var firstCtrl = new List<FrameworkElement?>();
         foreach (var it in s.Items)
         {
             var c = it.Ctrl == null ? null : Take(it.Ctrl);
             if (it.Title != "" || cards.Count == 0) { cards.Add(new StackPanel()); firstCtrl.Add(c); }
-            cards[^1].Children.Add(Line(ItemText(it), c, !it.Wide, new Thickness(20, cards[^1].Children.Count == 0 ? pad : 0, 20, pad)));
+            cards[^1].Children.Add(Line(ItemText(it), c, !it.Wide, new Thickness(inset, cards[^1].Children.Count == 0 ? pad : 0, inset, pad)));
         }
         var sp = new StackPanel();
         for (int i = 0; i < cards.Count; i++)
         {
-            var b = Res(new Border { Child = cards[i], Margin = new Thickness(0, i == 0 ? 0 : 3, 0, 0) }, Border.BackgroundProperty, "WsPanel");
+            var b = Res(new Border { Child = cards[i], Margin = new Thickness(0, i == 0 ? 0 : compact ? 2 : 3, 0, 0) }, Border.BackgroundProperty, "WsPanel");
             if (firstCtrl[i] is { } fc) b.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = fc });      // contrôle masqué = ligne masquée
             panelCards.Add((b, i == 0, i == cards.Count - 1));
             sp.Children.Add(b);

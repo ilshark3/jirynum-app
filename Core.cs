@@ -384,6 +384,15 @@ public static class Core
         lock (Gate) { try { var (r, g, b) = Dominant(path); SetAccent(r, g, b); } catch { } }
     }
 
+    /// <summary>Raccourci .lnk vers WallSwitch (Bureau, menu Démarrer), créé par l'objet COM WScript.Shell de Windows.</summary>
+    public static void MakeShortcut(string lnk, string icon)
+    {
+        dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        dynamic s = sh.CreateShortcut(lnk);
+        s.TargetPath = Environment.ProcessPath; s.WorkingDirectory = AppContext.BaseDirectory; s.Description = "WallSwitch"; s.IconLocation = icon;
+        s.Save();
+    }
+
     public static void SetStartup(bool on)
     {
         using var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
