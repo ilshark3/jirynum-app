@@ -69,7 +69,6 @@ class PackWindow : Window
         }).ToArray();
         sp.Children.Add(new TextBlock { Text = L.T("Destination : " + cfg.Folder), Opacity = .6, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap });
         sp.Children.Add(need);
-        sp.Children.Add(new TextBlock { Text = L.T("Les images restent à leurs auteurs."), Opacity = .6, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
         Total();
         sp.Children.Add(info); sp.Children.Add(bar); sp.Children.Add(detail);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
@@ -116,7 +115,8 @@ class PackWindow : Window
     {
         if (boxes == null) return;      // pendant la construction des lignes
         long sum = Core.Packs.Select((p, i) => boxes[i].IsChecked == true && Installed(p) == 0 ? Core.PackSizes[i] : 0).Sum();
-        need.Text = L.T("Espace nécessaire : " + (sum > 0 ? "≈ " + Size(sum) : "0"));
+        need.Text = L.T("Espace nécessaire : ≈ " + Size(sum));
+        need.Visibility = sum > 0 ? Visibility.Visible : Visibility.Collapsed;      // rien de coché : pas de ligne
     }
 
     static string Size(double b) => b >= 1 << 30 ? (b / (1 << 30)).ToString("0.00") + (L.En ? " GB" : " Go") : (b / 1048576).ToString("0.0") + (L.En ? " MB" : " Mo");
