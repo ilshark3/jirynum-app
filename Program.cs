@@ -93,35 +93,24 @@ static class Program
         SetProcessWorkingSetSize(System.Diagnostics.Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1));
     }
 
-    /// <summary>Icône de la zone de notification, dessinée au démarrage (paysage stylisé sur un carré arrondi aux couleurs d'accent).</summary>
-    static System.Drawing.Icon MakeIcon()
+    /// <summary>Icône de la zone de notification : le logo de l'appli (MainWindow.LogoImage) à la couleur d'accent du thème, en 32 px.</summary>
+    static System.Drawing.Icon MakeIcon(Config cfg)
     {
         try
         {
-            using var bmp = new System.Drawing.Bitmap(32, 32);
-            using (var g = System.Drawing.Graphics.FromImage(bmp))
-            {
-                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                using var path = new System.Drawing.Drawing2D.GraphicsPath();
-                int r = 8;
-                path.AddArc(1, 1, r * 2, r * 2, 180, 90); path.AddArc(31 - r * 2, 1, r * 2, r * 2, 270, 90);
-                path.AddArc(31 - r * 2, 31 - r * 2, r * 2, r * 2, 0, 90); path.AddArc(1, 31 - r * 2, r * 2, r * 2, 90, 90);
-                path.CloseFigure();
-                using var bg = new System.Drawing.Drawing2D.LinearGradientBrush(new System.Drawing.Point(0, 0), new System.Drawing.Point(0, 32),
-                    System.Drawing.Color.FromArgb(255, 70, 130, 235), System.Drawing.Color.FromArgb(255, 150, 80, 220));
-                g.FillPath(bg, path);
-                g.SetClip(path);
-                using var hill = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(235, 255, 255, 255));
-                g.FillPolygon(hill, new[] { new System.Drawing.Point(0, 30), new System.Drawing.Point(11, 14), new System.Drawing.Point(18, 22), new System.Drawing.Point(23, 17), new System.Drawing.Point(32, 28), new System.Drawing.Point(32, 32), new System.Drawing.Point(0, 32) });
-                using var sun = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(255, 255, 214, 90));
-                g.FillEllipse(sun, 20, 5, 7, 7);
-            }
+            var dv = new System.Windows.Media.DrawingVisual();
+            using (var dc = dv.RenderOpen()) dc.DrawImage(MainWindow.LogoImage(Theme.From(Theme.SettingsLook(cfg)).Accent), new Rect(0, 0, 32, 32));
+            var rt = new System.Windows.Media.Imaging.RenderTargetBitmap(32, 32, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rt.Render(dv);
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rt));
+            using var ms = new System.IO.MemoryStream(); enc.Save(ms); ms.Position = 0;
+            using var bmp = new System.Drawing.Bitmap(ms);
             var h = bmp.GetHicon();
             var ico = (System.Drawing.Icon)System.Drawing.Icon.FromHandle(h).Clone();
             DestroyIcon(h);
             return ico;
         }
-        catch { return System.Drawing.SystemIcons.Application; }
+        catch (Exception ex) { Log.Ex("Icône", ex); return System.Drawing.SystemIcons.Application; }
     }
 
     [DllImport("user32")] static extern bool DestroyIcon(IntPtr h);
@@ -149,7 +138,8 @@ static class Program
         Log.Write("Démarrage de WallSwitch");
         Core.EnsureFolder(cfg);       // dossier de fonds par défaut : C:\Users\<nom>\wallpapers
         var hk = new HotkeyHost();
-        var tray = new Forms.NotifyIcon { Icon = MakeIcon(), Visible = true, Text = "WallSwitch" };
+        var tray = new Forms.NotifyIcon { Icon = MakeIcon(cfg), Visible = true, Text = "WallSwitch" };
+        Core.WallpaperChanged += () => app.Dispatcher.BeginInvoke(() => { var old = tray.Icon; tray.Icon = MakeIcon(cfg); old?.Dispose(); });      // l'accent suit le fond d'écran
         var rot = new Rotation(cfg);
         Overlay? ov = null;
         MainWindow? main = null;

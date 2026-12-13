@@ -120,16 +120,25 @@ class MainWindow : Window
         tb.SetResourceReference(TextBlock.ForegroundProperty, "WsText2"); tb.SetResourceReference(TextBlock.FontSizeProperty, "WsSmall");
         return tb;
     }
-    /// <summary>Logo « bascule » : carré arrondi coupé en diagonale, une moitié pleine (passer d'un fond à l'autre), couleur d'accent du thème.</summary>
+    /// <summary>Logo de l'appli (le même que l'icône près de l'horloge) : paysage sur un carré arrondi à la couleur d'accent, deux crêtes pour la profondeur.</summary>
+    internal static DrawingImage LogoImage(Color a)
+    {
+        static Color Shade(Color c, double f) => Color.FromRgb((byte)(c.R * f), (byte)(c.G * f), (byte)(c.B * f));      // assombri : le blanc reste lisible même sur un accent pâle
+        var box = new RectangleGeometry(new Rect(0, 0, 32, 32), 8, 8);
+        var g = new DrawingGroup { ClipGeometry = box };
+        g.Children.Add(new GeometryDrawing(new LinearGradientBrush(Shade(a, .9), Shade(a, .55), 90), null, box));
+        g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(110, 255, 255, 255)), null, Geometry.Parse("M0,25 L8,17 L13,21 L21,12 L32,22 V32 H0 Z")));
+        g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(245, 255, 255, 255)), null, Geometry.Parse("M0,32 V27 L9,20 L15,25 L22,19 L32,27 V32 Z")));
+        g.Children.Add(new GeometryDrawing(Brushes.White, null, new EllipseGeometry(new Point(10, 9.5), 3.2, 3.2)));
+        var d = new DrawingImage(g); d.Freeze();
+        return d;
+    }
     internal static FrameworkElement Logo()
     {
-        var frame = new Border { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(2) };
-        frame.SetResourceReference(Border.BorderBrushProperty, "WsAccent");
-        var half = new System.Windows.Shapes.Path { Data = Geometry.Parse("M 7,4 H 19.5 A 4.5,4.5 0 0 1 24,8.5 V 21 Z") };
-        half.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "WsAccent");
-        var g = new Grid { Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "WallSwitch", Children = { frame, half } };
-        AutomationProperties.SetName(g, "WallSwitch");
-        return g;
+        var img = new Image { Width = 30, Height = 30, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "WallSwitch" };
+        img.Loaded += (_, _) => img.Source = LogoImage(img.TryFindResource("WsAccent") is SolidColorBrush b ? b.Color : Theme.AccentColor());
+        AutomationProperties.SetName(img, "WallSwitch");
+        return img;
     }
     internal static TextBlock Glyph(string g, double size) => new() { Text = g, FontFamily = new FontFamily(Icons), FontSize = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
