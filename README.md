@@ -4,7 +4,7 @@ Gestionnaire de fonds d'écran pour Windows 10 / 11 (.NET 10, WPF).
 
 ## Fonctionnalités
 
-- **Galerie plein écran** (raccourci `Ctrl+Alt+W` par défaut) : styles Arc, Bandes, Cartes ; fond flou ; recherche instantanée.
+- **Galerie plein écran** (raccourci `Ctrl+W` par défaut) : styles Arc, Bandes, Cartes ; fond flou ; recherche instantanée.
 - **Sources** : dossier local, Favoris, Récents (historique), Wallpaper Engine (vidéo, scène, web, application), Wallhaven, Pexels, Unsplash.
 - **Filtres en ligne** : résolution minimale, orientation (paramètres) et couleur dominante (bouton « Couleur » de la galerie).
 - **Rotation automatique** depuis le dossier ou les favoris, ordre aléatoire sans répétition, une image différente par écran.

@@ -16,7 +16,7 @@ namespace WallSwitch;
 
 public class Config
 {
-    public string Hotkey { get; set; } = "Ctrl+Alt+W";
+    public string Hotkey { get; set; } = "Ctrl+W";
     public string HotkeyNext { get; set; } = "Ctrl+Alt+N";     // fond suivant (sans ouvrir la galerie)
     public string HotkeyPrev { get; set; } = "Ctrl+Alt+B";     // fond précédent (historique)
     public string HotkeySettings { get; set; } = "Ctrl+Alt+S"; // ouvrir les paramètres
