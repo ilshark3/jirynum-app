@@ -701,7 +701,7 @@ public static class Core
                 var items = d.RootElement.GetProperty("data").EnumerateArray().Select(x => new Item
                 {
                     Id = "wh-" + x.GetProperty("id").GetString(),
-                    Title = "Wallhaven" + (x.TryGetProperty("category", out var cat) ? cat.GetString() switch { "anime" => " · Anime", "people" => " · Personnes", "general" => " · Général", _ => "" } : ""),
+                    Title = "Wallhaven" + (x.TryGetProperty("category", out var cat) ? cat.GetString() switch { "anime" => " · Anime", "people" => L.T(" · Personnes"), "general" => L.T(" · Général"), _ => "" } : ""),
                     FullUrl = x.GetProperty("path").GetString(),
                     ThumbUrl = x.GetProperty("thumbs").GetProperty("large").GetString(),
                     W = x.TryGetProperty("dimension_x", out var dx) ? dx.GetInt32() : 0,

@@ -390,7 +390,7 @@ class MainWindow : Window
         foreach (var s in Core.Sources)
         {
             var tb = new TextBox { Text = cfg.GetKey(s.Name) };
-            AutomationProperties.SetName(tb, "Clé " + s.Name);
+            AutomationProperties.SetName(tb, L.T("Clé " + s.Name));
             keys[s.Name] = tb;
             bool set = tb.Text != "";
             // clé déjà renseignée : champ bloqué, « Modifier » le débloque ; le lien vers la clé devient une petite icône
@@ -443,7 +443,7 @@ class MainWindow : Window
         dup.Click += (_, _) =>
         {
             var src = look.Clone();
-            string name = src.Name + " (copie)";
+            string name = src.Name + L.T(" (copie)");
             for (int n = 2; Exists(src.Style, name); n++) name = $"{src.Name} (copie {n})";
             src.Name = name;
             cfg.MyThemes.Add(src);
@@ -464,7 +464,7 @@ class MainWindow : Window
 
         // Même style partout, ou un style et un thème pour chacun
         sameBox.IsChecked = same;
-        AutomationProperties.SetName(sameBox, "Même thème pour la galerie et les paramètres");
+        AutomationProperties.SetName(sameBox, L.T("Même thème pour la galerie et les paramètres"));
         void SameChanged()      // Checked / Unchecked : marche aussi au clavier et avec les outils d'accessibilité
         {
             if (loading || same == (sameBox.IsChecked == true)) return;
@@ -476,7 +476,7 @@ class MainWindow : Window
         sameBox.Checked += (_, _) => SameChanged(); sameBox.Unchecked += (_, _) => SameChanged();
 
         // L'éditeur de thème n'apparaît qu'à la demande
-        AutomationProperties.SetName(editTarget, "Thème modifié");
+        AutomationProperties.SetName(editTarget, L.T("Thème modifié"));
         editTarget.ItemsSource = new[] { "Thème des paramètres", "Thème de la galerie" }.Select(L.T).ToArray();
         editTarget.Margin = new Thickness(12, 0, 0, 0);
         editTarget.SelectionChanged += (_, _) => { if (!loading && (editTarget.SelectedIndex == 1) != editGallery) { SwapTarget(); LoadLook(); } };
@@ -502,7 +502,7 @@ class MainWindow : Window
         createBtn.Margin = editorBtn.Margin = new Thickness(0, 0, 8, 0);
         editorRow.Children.Add(createBtn); editorRow.Children.Add(editorBtn); editorRow.Children.Add(editTarget);
 
-        AutomationProperties.SetName(compactBox, "Affichage compact");
+        AutomationProperties.SetName(compactBox, L.T("Affichage compact"));
         compactBox.IsChecked = compact;
         compactBox.Click += (_, _) => { compact = compactBox.IsChecked == true; Dispatcher.BeginInvoke(Render); };
 
@@ -708,7 +708,7 @@ class MainWindow : Window
         if (sel) box.SetResourceReference(Border.BorderBrushProperty, "WsAccent");
         box.SetResourceReference(Border.CornerRadiusProperty, "WsPanelRadius");
         var b = new Button { Content = box, Template = TileTpl, Cursor = Cursors.Hand };
-        AutomationProperties.SetName(b, label + (sel ? " (choisi)" : ""));
+        AutomationProperties.SetName(b, label + (sel ? L.T(" (choisi)") : ""));
         b.Click += (_, _) => pick();
         return b;
     }
@@ -724,7 +724,7 @@ class MainWindow : Window
         {
             e.Handled = true;
             var tb = new TextBox { Text = t.Name, FontSize = 13, Padding = new Thickness(2, 0, 2, 0), MinHeight = 0 };
-            AutomationProperties.SetName(tb, "Nom du thème");
+            AutomationProperties.SetName(tb, L.T("Nom du thème"));
             bool done = false;
             void End(bool ok)
             {
@@ -774,7 +774,7 @@ class MainWindow : Window
     UIElement ColorField(string name, Func<Look, string> get, Action<Look, string> set, bool allowEmpty)
     {
         var tb = new TextBox { Width = 120 };
-        AutomationProperties.SetName(tb, name + " (hexadécimal)");
+        AutomationProperties.SetName(tb, L.T(name) + L.T(" (hexadécimal)"));
         var sw = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         sw.SetResourceReference(Border.BorderBrushProperty, "WsText2");
         tb.TextChanged += (_, _) =>
@@ -803,7 +803,7 @@ class MainWindow : Window
     UIElement Slide(string name, double min, double max, double step, Func<Look, double> get, Action<Look, double> set, Func<double, string> fmt)
     {
         var s = new Slider { Minimum = min, Maximum = max, SmallChange = step, LargeChange = step * 4, TickFrequency = step, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(s, name);
+        AutomationProperties.SetName(s, L.T(name));
         var lbl = new TextBlock { Width = 100, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         s.ValueChanged += (_, _) => { lbl.Text = fmt(s.Value); Changed(l => set(l, s.Value)); };
         loaders.Add(() => { s.Value = Math.Clamp(get(look), min, max); lbl.Text = fmt(s.Value); });
@@ -815,7 +815,7 @@ class MainWindow : Window
     UIElement Toggle(string name, Func<Look, bool> get, Action<Look, bool> set)
     {
         var t = Switch();
-        AutomationProperties.SetName(t, name);
+        AutomationProperties.SetName(t, L.T(name));
         t.Click += (_, _) => Changed(l => set(l, t.IsChecked == true));
         loaders.Add(() => t.IsChecked = get(look));
         return t;
@@ -824,7 +824,7 @@ class MainWindow : Window
     UIElement Pick(string name, List<string> items, Func<Look, string> get, Action<Look, string> set)
     {
         var cb = Combo();
-        AutomationProperties.SetName(cb, name);
+        AutomationProperties.SetName(cb, L.T(name));
         cb.ItemsSource = items;
         cb.SelectionChanged += (_, _) => { if (cb.SelectedItem is string v) Changed(l => set(l, v)); };
         loaders.Add(() => cb.SelectedItem = items.FirstOrDefault(f => f.Equals(get(look), StringComparison.OrdinalIgnoreCase)));
@@ -940,7 +940,7 @@ class MainWindow : Window
             if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = L.T(s.Note), Margin = new Thickness(20, 10, 20, 0) }));
         }
         // Bouton « Galerie » en bas à gauche, sous les pages, teinté de l'accent comme la page active
-        var open = new Button { Template = Tpl(GalleryBtnXaml), Cursor = Cursors.Hand, FocusVisualStyle = null, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(12) };      // même marge sur les côtés et en bas
+        var open = new Button { Template = Tpl(GalleryBtnXaml), Cursor = Cursors.Hand, FocusVisualStyle = null, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(12, 12, -20, 12) };      // le contenu commence 32 px après la barre : -20 laisse 12 px à droite, comme à gauche
         var ol = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         ol.Children.Add(Glyph("\uE8B9", 20));
         ol.Children.Add(new TextBlock { Text = L.T("Galerie"), FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
@@ -1114,11 +1114,11 @@ class MainWindow : Window
     /// <summary>Ligne « champ + Parcourir… » pour choisir un dossier.</summary>
     DockPanel FolderRow(TextBox tb, string title, params Button[] extra)
     {
-        AutomationProperties.SetName(tb, title);
+        AutomationProperties.SetName(tb, L.T(title));
         var browse = Btn("Parcourir…");
         browse.Click += (_, _) =>
         {
-            var d = new OpenFolderDialog { Title = title };
+            var d = new OpenFolderDialog { Title = L.T(title) };
             if (Directory.Exists(tb.Text)) d.InitialDirectory = tb.Text;
             if (d.ShowDialog(this) == true) tb.Text = d.FolderName;
         };
@@ -1163,7 +1163,7 @@ class MainWindow : Window
         var ct = (dupCts = new CancellationTokenSource()).Token;
         var f = folder.Text.Trim();
         scan.IsEnabled = false; dupDelete.Visibility = Visibility.Collapsed; dups = null;
-        dupInfo.Text = "Analyse…"; dupInfo.Visibility = Visibility.Visible;
+        dupInfo.Text = L.T("Analyse…"); dupInfo.Visibility = Visibility.Visible;
         try
         {
             var groups = await Task.Run(() => Walls.Duplicates(f, (d, t) => Dispatcher.BeginInvoke(() => { if (!ct.IsCancellationRequested) dupInfo.Text = $"Analyse… {d} / {t}"; }), ct), ct);
