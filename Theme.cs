@@ -55,7 +55,7 @@ sealed class Theme
 
     public static readonly StyleDef[] Styles =
     {
-        new("dynamique", "Couleurs du fond d'écran", "Teinte et accent tirés du fond d'écran actuel", new[]
+        new("dynamique", "Thèmes", "Teinte et accent tirés du fond d'écran actuel", new[]
         {
             L("dynamique", "Sombre", "", "", "", "", "", ""),
             L("dynamique", "Noir", "", "", "", "", "", ""),
