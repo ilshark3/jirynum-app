@@ -559,10 +559,11 @@ public static class Core
     [DllImport("uxtheme.dll", EntryPoint = "#122")] static extern int SetUserColorPreference(ref ColorPref p, bool commit);
 
     // ---------- Miniatures (640 px max, cache disque) ----------
-    static BitmapImage Decode(Action<BitmapImage> src)
+    public static BitmapImage Load(string path, int w) => Decode(b => b.UriSource = new Uri(path), w);      // image réduite à w px de large, utilisable sur tout thread
+    static BitmapImage Decode(Action<BitmapImage> src, int w = 640)
     {
         var b = new BitmapImage();
-        b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = 640;
+        b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = w;
         src(b); b.EndInit(); b.Freeze();
         return b;
     }

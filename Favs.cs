@@ -40,12 +40,7 @@ class FavWindow : Window
         preview.Visibility = Visibility.Visible;
         if (it.Local == null) return;
         var path = it.Local;
-        _ = Task.Run(() =>
-        {
-            var b = new System.Windows.Media.Imaging.BitmapImage();
-            b.BeginInit(); b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; b.DecodePixelWidth = 2560; b.UriSource = new Uri(path); b.EndInit(); b.Freeze();
-            return b;
-        }, ct).ContinueWith(t => { if (t.IsCompletedSuccessfully && !ct.IsCancellationRequested) previewImg.Source = t.Result; }, TaskScheduler.FromCurrentSynchronizationContext());
+        _ = Task.Run(() => Core.Load(path, 2560), ct).ContinueWith(t => { if (t.IsCompletedSuccessfully && !ct.IsCancellationRequested) previewImg.Source = t.Result; }, TaskScheduler.FromCurrentSynchronizationContext());
     }
     void HidePreview() { previewCts?.Cancel(); preview.Visibility = Visibility.Collapsed; previewImg.Source = null; }      // la galerie se met à jour à la fermeture
 

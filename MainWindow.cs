@@ -619,9 +619,7 @@ class MainWindow : Window
         if (path != null)
             try
             {
-                var bi = new System.Windows.Media.Imaging.BitmapImage();
-                bi.BeginInit(); bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 352; bi.UriSource = new Uri(path); bi.EndInit();
-                img.Background = new ImageBrush(bi) { Stretch = Stretch.UniformToFill };
+                img.Background = new ImageBrush(Core.Load(path, 352)) { Stretch = Stretch.UniformToFill };
                 var fr = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(path), System.Windows.Media.Imaging.BitmapCreateOptions.DelayCreation, System.Windows.Media.Imaging.BitmapCacheOption.None);
                 size = fr.PixelWidth + " × " + fr.PixelHeight;
             }

@@ -964,13 +964,7 @@ class Overlay : Window
         try
         {
             var file = it.Local ?? await Core.Download(it, c.Ct);
-            var img = await Task.Run(() =>
-            {
-                var b = new BitmapImage();
-                b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = w; b.UriSource = new Uri(file); b.EndInit();
-                b.Freeze();
-                return b;
-            }, c.Ct);
+            var img = await Task.Run(() => Core.Load(file, w), c.Ct);
             if (closed || c.State != 2) return;
             c.B.ImageSource = img;
         }
