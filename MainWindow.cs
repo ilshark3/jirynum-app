@@ -59,9 +59,10 @@ class MainWindow : Window
     readonly Rotation rot;
     readonly TextBox weFolder = new(), folder = new();
     readonly TextBlock weInfo = new(), info = new(), cacheInfo = new();
-    readonly ComboBox blur = Combo(), style = Combo(), fit = Combo();
-    readonly Slider uiScale = new() { Minimum = 75, Maximum = 200, SmallChange = 5, LargeChange = 25, TickFrequency = 5, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock uiScaleLbl = new() { Width = 60, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly Slider blur = new() { Minimum = 0, Maximum = 100, SmallChange = 5, LargeChange = 20, TickFrequency = 5, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock blurLbl = new() { Width = 60, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly ComboBox style = Combo(), fit = Combo(), uiScale = Combo();
+    static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
     readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch(), bgStart = Switch();
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly Dictionary<string, TextBox> keys = new();
@@ -253,8 +254,9 @@ class MainWindow : Window
         animations.Checked += (_, _) => AnimChanged(); animations.Unchecked += (_, _) => AnimChanged();
         style.ItemsSource = Overlay.StyleNames.Select(L.T).ToArray();
         style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
-        blur.ItemsSource = Enumerable.Range(0, 11).Select(i => i * 10 + " %").ToArray();
-        blur.SelectedIndex = Math.Clamp((c.BlurLevel + 5) / 10, 0, 10);
+        blur.Value = Math.Clamp(c.BlurLevel, 0, 100); blurLbl.Text = blur.Value + " %";
+        AutomationProperties.SetName(blur, L.T("Flou de l'arrière-plan"));
+        blur.ValueChanged += (_, _) => blurLbl.Text = blur.Value + " %";
         fit.ItemsSource = Walls.FitNames.Select(L.T).ToArray();
         fit.SelectedIndex = Math.Clamp(c.Fit, 0, Walls.Fits.Length - 1);
         rotOn.IsChecked = c.RotateOn; rotShuffle.IsChecked = c.RotateShuffle; rotPerScreen.IsChecked = c.RotatePerMonitor;
@@ -282,9 +284,10 @@ class MainWindow : Window
         cacheMax.ItemsSource = CacheSizes.Select(x => Walls.Mo(x * 1048576L)).ToArray();
         int ci = Array.IndexOf(CacheSizes, c.CacheMB);
         cacheMax.SelectedIndex = ci >= 0 ? ci : 2;
-        uiScale.Value = Math.Clamp(c.UiScale, 75, 200); uiScaleLbl.Text = uiScale.Value + " %";
-        AutomationProperties.SetName(uiScale, L.T("Échelle de l'interface"));
-        uiScale.ValueChanged += (_, _) => { uiScaleLbl.Text = uiScale.Value + " %"; Zoom(); };      // aperçu immédiat
+        uiScale.ItemsSource = UiScales.Select(x => x + " %").ToArray();
+        int ui = Array.IndexOf(UiScales, c.UiScale);
+        uiScale.SelectedIndex = ui >= 0 ? ui : 2;
+        uiScale.SelectionChanged += (_, _) => Zoom();      // aperçu immédiat
 
         // Le dossier n'est relu qu'une fois la frappe terminée, et hors du thread de l'interface
         debounce.Tick += (_, _) => { debounce.Stop(); RefreshInfo(); RefreshWe(); };
@@ -380,7 +383,7 @@ class MainWindow : Window
             new Section("Système", "", new[]
             {
                 new Item("Langue", null, lang),
-                new Item("Échelle de l'interface", null, new StackPanel { Orientation = Orientation.Horizontal, Children = { uiScale, uiScaleLbl } }),
+                new Item("Échelle de l'interface", null, uiScale),
                 new Item("Animations", "Fondus et transitions", animations),
                 new Item("Lancer WallSwitch au démarrage de Windows", null, startup),
                 new Item("Démarrer en arrière-plan", null, bgStart),
@@ -626,7 +629,7 @@ class MainWindow : Window
             new Section("Galerie", "\uE8A9", new[]
             {
                 new Item("Disposition des cartes", "Tab dans la galerie change aussi la disposition", style),
-                new Item("Flou de l'arrière-plan", "Derrière la galerie, à son ouverture", blur),
+                new Item("Flou de l'arrière-plan", "Derrière la galerie, à son ouverture", new StackPanel { Orientation = Orientation.Horizontal, Children = { blur, blurLbl } }),
             }),
             new Section("Arrondis", "\uE8D2", new[]
             {
@@ -1080,7 +1083,7 @@ class MainWindow : Window
     // =====================================================================================
     // Grande fenêtre (ex. agrandie sur un écran 1440p) : tout grandit avec elle au lieu de rester petit au milieu
     readonly ScaleTransform zoom = new();
-    void Zoom() { zoom.ScaleX = zoom.ScaleY = Math.Clamp(Math.Min(ActualWidth / 1300, ActualHeight / 820), 1, 1.25) * uiScale.Value / 100; }
+    void Zoom() { zoom.ScaleX = zoom.ScaleY = Math.Clamp(Math.Min(ActualWidth / 1300, ActualHeight / 820), 1, 1.25) * UiScales[Math.Max(0, uiScale.SelectedIndex)] / 100; }
 
     void Render()
     {
@@ -1432,7 +1435,7 @@ class MainWindow : Window
         static bool Time(string s) => TimeSpan.TryParse(s, out var t) && t >= TimeSpan.Zero && t < TimeSpan.FromDays(1);
         if (!Time(dayStart.Text.Trim()) || !Time(nightStart.Text.Trim())) { msg.Text = "⚠ Heures jour / nuit invalides : utilise le format HH:MM (ex. 07:00)."; return; }
 
-        cfg.Folder = folder.Text.Trim(); cfg.BlurPct = Math.Max(0, blur.SelectedIndex) * 10; cfg.Blur = (cfg.BlurPct.Value * 3 + 50) / 100; cfg.WeFolder = weFolder.Text.Trim();
+        cfg.Folder = folder.Text.Trim(); cfg.BlurPct = (int)blur.Value; cfg.Blur = (cfg.BlurPct.Value * 3 + 50) / 100; cfg.WeFolder = weFolder.Text.Trim();
         cfg.Style = Math.Max(0, style.SelectedIndex);
         cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true; cfg.WindowsColors = winColors.IsChecked == true; cfg.StartInBackground = bgStart.IsChecked == true;
         cfg.Fit = Math.Max(0, fit.SelectedIndex);
@@ -1442,7 +1445,7 @@ class MainWindow : Window
         cfg.DayStart = dayStart.Text.Trim(); cfg.NightStart = nightStart.Text.Trim();
         cfg.MinRes = Math.Max(0, minRes.SelectedIndex); cfg.Orientation = Math.Max(0, orient.SelectedIndex);
         cfg.CacheMB = CacheSizes[Math.Max(0, cacheMax.SelectedIndex)];
-        cfg.UiScale = (int)uiScale.Value;
+        cfg.UiScale = UiScales[Math.Max(0, uiScale.SelectedIndex)];
         foreach (var (name, tb) in keys) cfg.SetKey(name, tb.Text.Trim());
         // Apparence
         foreach (var l in same ? new[] { look } : new[] { look, other })      // thème perso choisi : ses modifications y sont gardées
