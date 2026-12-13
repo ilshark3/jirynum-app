@@ -675,7 +675,7 @@ class MainWindow : Window
     /// <summary>Applique un fond depuis les paramètres, puis met à jour l'aperçu, la palette et les thèmes tirés du fond.</summary>
     // Favoris : nombre et quelques miniatures (un clic applique le fond), comme « Images récentes » dans Windows
     readonly TextBlock favCount = new();
-    readonly WrapPanel favStrip = new();
+    readonly WrapPanel favStrip = new() { Height = 84, ClipToBounds = true };      // une seule ligne : ce qui ne tient pas est masqué
     CancellationTokenSource? favCts;
     void FillFavStrip()
     {
