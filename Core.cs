@@ -163,6 +163,7 @@ public class Item
     public string Id = "";
     public int Nav;   // 0 = fond d'écran, -1 = carte « page précédente », 1 = carte « page suivante »
     public int W, H;  // dimensions annoncées par la source en ligne (0 = inconnues)
+    public long Size; // poids du fichier annoncé par la source (0 = inconnu)
     public string? OrigKey;        // fond venant des favoris / de l'historique : identité d'origine (ex. « wh-xxxx » pour une image Wallhaven)
     /// <summary>Identité stable du fond (favoris, historique) : projet Wallpaper Engine, fichier local ou identifiant en ligne.</summary>
     public string Key => OrigKey ?? Project ?? Local ?? Id;
@@ -820,6 +821,7 @@ public static class Core
                     ThumbUrl = x.GetProperty("thumbs").GetProperty("large").GetString(),
                     W = x.TryGetProperty("dimension_x", out var dx) ? dx.GetInt32() : 0,
                     H = x.TryGetProperty("dimension_y", out var dy) ? dy.GetInt32() : 0,
+                    Size = x.TryGetProperty("file_size", out var fs) ? fs.GetInt64() : 0,
                 }).ToList();
                 int last = d.RootElement.TryGetProperty("meta", out var m) && m.TryGetProperty("last_page", out var lp) ? lp.GetInt32() : page;
                 return (items, page < last);

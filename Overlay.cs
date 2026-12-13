@@ -404,7 +404,7 @@ class Overlay : Window
             : it.Title ?? (it.Local != null ? System.IO.Path.GetFileNameWithoutExtension(it.Local) : it.Id);
         bool hidden = it.Local != null && cfg.Hidden.Contains(it.Local, StringComparer.OrdinalIgnoreCase);
         caption.Text = (it.Nav == 0 && Library.IsFavorite(it.Key) ? "★ " : "") + (hidden ? "⊘ " : "") + name;
-        meta.Text = it.W > 0 ? it.W + " × " + it.H : "";
+        meta.Text = (it.W > 0 ? it.W + " × " + it.H : "") + (it.Size > 0 ? (it.W > 0 ? " · " : "") + (it.Size / 1048576.0).ToString("0.0") + (L.En ? " MB" : " Mo") : "");
         meta.Visibility = meta.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         status.Text = (Sel + 1) + " / " + cards.Count + (Core.IsOffline(source) ? "" : " · page " + page);      // position, à la place du nombre d'images
     }
