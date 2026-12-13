@@ -49,10 +49,10 @@ static class Sfx
     }
 
     // Notes de ré majeur (Hz)
-    const double A4 = 440, D5 = 587.33, Fs5 = 739.99, A5 = 880, D6 = 1174.66, A6 = 1760;
+    const double A4 = 440, D5 = 587.33, A5 = 880, A6 = 1760;
 
     // Activer = quinte qui monte (ré → la), désactiver = qui descend, un peu moins fort (retirer n'est pas négatif, juste neutre).
-    // Ouvrir = monte, fermer = descend. Appliquer = arpège ré-fa#-la-ré : le seul son à trois notes.
+    // Ouvrir = monte, fermer = descend. Clic et appliquer : frappes de clavier (Key).
     static float[] Make(Kind k, double pitch) => k switch
     {
         Kind.Tick => Tap(A6, 0.035, 0.02, 120),
@@ -61,7 +61,8 @@ static class Sfx
         Kind.Off => Mix(Tap(A5, 0.12, 0.036, 30), Tap(D5, 0.14, 0.036, 28), 0.05),
         Kind.Open => Mix(Tap(A4, 0.2, 0.05, 18), Tap(D5, 0.22, 0.05, 16), 0.06),
         Kind.Close => Mix(Tap(D5, 0.16, 0.045, 24), Tap(A4, 0.18, 0.045, 22), 0.05),
-        _ => Mix(Mix(Mix(Tap(D5, 0.22, 0.06, 14), Tap(Fs5, 0.2, 0.055, 14), 0.055), Tap(A5, 0.2, 0.055, 15), 0.11), Tap(D6, 0.22, 0.065, 12), 0.165),      // ≈ 390 ms
+        // Appliquer = frappe « creamy » : touche enfoncée (grave, ronde, étouffée) puis remontée plus légère, ≈ 200 ms ; le son le plus présent
+        _ => Mix(Key(1, 0.07, 165, 110, 0.7, 1.7, 0.13), Key(1.05, 0.1, 196, 131, 0.9, 0.7, 0.09), 0.085),
     };
 
     // Petite frappe douce (type marimba : fondamentale + partiel aigu qui s'éteint plus vite), aucun bruit de souffle.
@@ -80,20 +81,23 @@ static class Sfx
     }
     // Frappe de clavier mécanique à switch linéaire lubrifié (« thock ») : un claquement court et étouffé (bruit filtré, 3 ms)
     // posé sur un corps grave qui résonne à peine (la et ré graves de la gamme), rien d'aigu. Graine fixe : chaque variante sonne pareil.
-    static float[] Thock(double pitch)
+    static float[] Thock(double pitch) => Key(pitch, 0.18, 220, 147, 1, 0.6, 0.07);      // les graves paraissent moins forts : à peine plus d'énergie que l'ancien clic aigu, toujours le son le plus discret
+    // Une frappe : « tac » de bruit filtré (soft : plus petit = plus étouffé ; 0,18 ≈ 1,3 kHz) + corps grave sur deux notes ;
+    // damp < 1 : le corps résonne plus longtemps (son « creamy », rond).
+    static float[] Key(double pitch, double soft, double f1, double f2, double damp, double gain, double sec)
     {
-        int n = (int)(0.07 * Rate);
+        int n = (int)(sec * Rate);
         var s = new float[n];
         var rnd = new Random((int)(pitch * 1000));
         double low = 0;
         for (int i = 0; i < n; i++)
         {
             double t = (double)i / Rate;
-            low += (rnd.NextDouble() * 2 - 1 - low) * 0.18;      // bruit passé dans un filtre doux (≈ 1,3 kHz) : un « tac » mat, pas un cliquetis
+            low += (rnd.NextDouble() * 2 - 1 - low) * soft;
             double tac = low * Math.Exp(-t * 900) * 0.3;
-            double body = Math.Sin(2 * Math.PI * 220 * pitch * t) * Math.Exp(-t * 70) + 0.35 * Math.Sin(2 * Math.PI * 147 * pitch * t) * Math.Exp(-t * 55);
+            double body = Math.Sin(2 * Math.PI * f1 * pitch * t) * Math.Exp(-t * 70 * damp) + 0.35 * Math.Sin(2 * Math.PI * f2 * pitch * t) * Math.Exp(-t * 55 * damp);
             double attack = Math.Min(1, i / (0.0008 * Rate)), tail = 1 - Math.Pow((double)i / n, 4);
-            s[i] = (float)((tac + body * 0.055) * attack * tail * 0.6);      // les graves paraissent moins forts : à peine plus d'énergie que l'ancien clic aigu, toujours le son le plus discret
+            s[i] = (float)((tac + body * 0.055) * attack * tail * gain);
         }
         return s;
     }
