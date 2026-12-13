@@ -143,12 +143,6 @@ class MainWindow : Window
         var rt = new System.Windows.Media.Imaging.RenderTargetBitmap(px, px, 96, 96, PixelFormats.Pbgra32);
         rt.Render(dv); rt.Freeze();
         return rt;
-    }    internal static FrameworkElement Logo()
-    {
-        var img = new Image { Width = 30, Height = 30, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "WallSwitch" };
-        img.Loaded += (_, _) => img.Source = LogoImage(img.TryFindResource("WsAccent") is SolidColorBrush b ? b.Color : Theme.AccentColor());
-        AutomationProperties.SetName(img, "WallSwitch");
-        return img;
     }
     internal static TextBlock Glyph(string g, double size) => new() { Text = g, FontFamily = new FontFamily(Icons), FontSize = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
@@ -662,6 +656,15 @@ class MainWindow : Window
         if (!same) AddPicker("Galerie", true);
     }
 
+    // Miniature du fond actuel, relue seulement quand le fond change (la navigation se redessine à chaque page)
+    static (string? Path, ImageSource? Img) thumb;
+    static ImageSource? WallThumb()
+    {
+        var p = Theme.WallpaperPath();
+        if (p != thumb.Path) { thumb.Path = p; try { thumb.Img = p == null ? null : Core.Load(p, 352); } catch { thumb.Img = null; } }
+        return thumb.Img;
+    }
+
     // Aperçu du fond d'écran actuel, sa taille et les 5 couleurs dont les thèmes « Couleurs du fond d'écran » tirent leur teinte
     UIElement CurrentWallpaper()
     {
@@ -673,7 +676,7 @@ class MainWindow : Window
         if (path != null)
             try
             {
-                img.Background = new ImageBrush(Core.Load(path, 352)) { Stretch = Stretch.UniformToFill };
+                img.Background = new ImageBrush(WallThumb()) { Stretch = Stretch.UniformToFill };
                 var fr = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(path), System.Windows.Media.Imaging.BitmapCreateOptions.DelayCreation, System.Windows.Media.Imaging.BitmapCacheOption.None);
                 size = fr.PixelWidth + " × " + fr.PixelHeight;
             }
@@ -958,7 +961,7 @@ class MainWindow : Window
             Cap("min", "&#xE921;", "MinimizeWindowCommand", L.T("Réduire"), "{DynamicResource WsFieldHover}", "{DynamicResource WsText}") +
             Cap("max", "&#xE922;", "MaximizeWindowCommand", L.T("Agrandir"), "{DynamicResource WsFieldHover}", "{DynamicResource WsText}") +
             Cap("close", "&#xE8BB;", "CloseWindowCommand", L.T("Fermer"), "#C42B1C", "White") +
-            "</StackPanel><TextBlock Text='{TemplateBinding Title}' Margin='14,0,0,0' VerticalAlignment='Center' FontSize='{DynamicResource WsSmall}' Foreground='{DynamicResource WsText2}'/></DockPanel>" +
+            "</StackPanel><Image DockPanel.Dock='Left' Source='{TemplateBinding Icon}' Width='18' Height='18' Margin='12,0,0,0' VerticalAlignment='Center'/><TextBlock Text='{TemplateBinding Title}' Margin='8,0,0,0' VerticalAlignment='Center' FontSize='{DynamicResource WsSmall}' Foreground='{DynamicResource WsText2}'/></DockPanel>" +
             "<AdornerDecorator><ContentPresenter/></AdornerDecorator></DockPanel></Border>" +
             "<ControlTemplate.Triggers>" +
             "<Trigger Property='WindowState' Value='Maximized'><Setter TargetName='root' Property='Padding' Value='7'/><Setter TargetName='max' Property='Content' Value='&#xE923;'/></Trigger>" +
@@ -1045,12 +1048,8 @@ class MainWindow : Window
         panelCards.Clear();
         // Navigation : nom de l'application, palette du fond actuel (d'où viennent les couleurs), pages
         var nav = new StackPanel();
-        var brand = new StackPanel { Margin = new Thickness(28, 20, 20, 20) };      // aligné sur les icônes des pages
-        brand.Children.Add(Logo());
-        var sig = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0), ToolTip = L.T("Couleurs du fond d'écran actuel") };
-        foreach (var c in Theme.Wallpaper().Palette) sig.Children.Add(new Border { Width = 12, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 0, 4, 0), Background = new SolidColorBrush(c) });
-        brand.Children.Add(sig);
-        nav.Children.Add(brand);
+        nav.Margin = new Thickness(0, 16, 0, 0);      // logo et nom : dans la barre de titre
+
         for (int i = 0; i < pages.Length; i++)
         {
             var label = new StackPanel { Orientation = Orientation.Horizontal };
@@ -1090,7 +1089,18 @@ class MainWindow : Window
         open.Content = ol;
         AutomationProperties.SetName(open, L.T("Ouvrir la galerie"));
         open.Click += (_, _) => { Close(); OpenGallery?.Invoke(); };      // les paramètres se ferment (et s'enregistrent) : la galerie garde la main
-        var side = new Grid(); side.Children.Add(navBox); side.Children.Add(open);
+        // Sous « Galerie » : aperçu du fond actuel et ses couleurs (d'où viennent les teintes des thèmes « couleurs du fond »)
+        open.Margin = new Thickness(0);
+        var bottom = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 12, -20, 12) };      // le contenu commence 32 px après la barre : -20 laisse 12 px à droite, comme à gauche
+        bottom.Children.Add(open);
+        var wp = new Border { Height = 96, Margin = new Thickness(0, 10, 0, 0), Background = WallThumb() is ImageSource ws ? new ImageBrush(ws) { Stretch = Stretch.UniformToFill } : null, ToolTip = L.T("Fond d'écran actuel") };
+        wp.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
+        if (wp.Background == null) wp.SetResourceReference(Border.BackgroundProperty, "WsField");
+        bottom.Children.Add(wp);
+        var sig = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0), ToolTip = L.T("Couleurs du fond d'écran actuel") };
+        foreach (var c in Theme.Wallpaper().Palette) sig.Children.Add(new Border { Width = 16, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 0, 2, 0), Background = new SolidColorBrush(c) });
+        bottom.Children.Add(sig);
+        var side = new Grid(); side.Children.Add(navBox); side.Children.Add(bottom);
         if (current != shownPage) { shownPage = current; Motion.Enter(col, 12, 220); }
         Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
