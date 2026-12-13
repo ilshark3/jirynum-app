@@ -879,6 +879,8 @@ class MainWindow : Window
     static readonly string[] FluentAccent = { "AccentFillColorDefaultBrush", "AccentButtonBackground", "AccentButtonBorderBrush", "AccentTextFillColorPrimaryBrush",
         "AccentFillColorSecondaryBrush", "AccentButtonBackgroundPointerOver", "AccentButtonBorderBrushPointerOver", "AccentFillColorTertiaryBrush", "AccentButtonBackgroundPressed", "AccentButtonBorderBrushPressed" };
 
+    [System.Runtime.InteropServices.DllImport("dwmapi")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+
     /// <summary>Couleurs, police et arrondis du thème appliqués à une fenêtre (paramètres, collections GitHub).</summary>
     internal static (Color Bg, Color Panel) Paint(Window w, Theme t)
     {
@@ -892,6 +894,14 @@ class MainWindow : Window
 
         w.Background = B(bg); w.Foreground = B(t.Text);
         w.FontFamily = t.Font; w.FontSize = t.FontSize;
+        // Barre de titre Windows aux couleurs du thème (Windows 11 ; ignoré ailleurs)
+        void Caption()
+        {
+            int cap = bg.R | bg.G << 8 | bg.B << 16, txt = t.Text.R | t.Text.G << 8 | t.Text.B << 16;      // COLORREF : 0x00BBGGRR
+            var h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+            DwmSetWindowAttribute(h, 35, ref cap, 4); DwmSetWindowAttribute(h, 36, ref txt, 4);
+        }
+        if (new System.Windows.Interop.WindowInteropHelper(w).Handle == IntPtr.Zero) w.SourceInitialized += (_, _) => Caption(); else Caption();
         w.Resources["WsBg"] = B(bg); w.Resources["WsPanel"] = B(panel);
         w.Resources["WsField"] = B(t.Field); w.Resources["WsFieldHover"] = B(t.FieldHover);
         w.Resources["WsText"] = B(t.Text); w.Resources["WsText2"] = B(t.Text2); w.Resources["WsBorder"] = B(t.Border);
