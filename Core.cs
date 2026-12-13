@@ -69,6 +69,12 @@ public class Config
     public bool Compact { get; set; } = true;
     public bool Animations { get; set; } = true;      // fondus et transitions (paramètres et galerie)
     public bool Sounds { get; set; } = true;          // sons de l'interface (Sfx)
+    public int SoundVolume { get; set; } = 100;       // volume des sons de l'interface, 0 à 100
+    public int AnimSpeed { get; set; } = 1;           // vitesse des animations : 0 lente, 1 normale, 2 rapide
+    public bool AnimCascade { get; set; } = true;     // blocs et cartes qui arrivent en cascade
+    public bool AnimPress { get; set; } = true;       // boutons qui s'enfoncent à l'appui
+    public bool AnimRecede { get; set; } = true;      // la galerie recule pour montrer le bureau quand un fond est appliqué
+    public bool AnimWallFade { get; set; } = true;    // fondu enchaîné entre l'ancien et le nouveau fond d'écran
     public string InstallDir { get; set; } = "";      // dossier choisi dans l'assistant d'installation ("" = pas installé)
 
     // Clés API : chiffrées pour l'utilisateur Windows (DPAPI) dans config.json. « Keys » n'est lu que pour migrer les anciens fichiers.

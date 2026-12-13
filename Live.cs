@@ -137,7 +137,7 @@ static class Live
     {
         fadeWin?.Close(); fadeWin = null;
         var stretch = pos switch { 4 => Stretch.UniformToFill, 3 => Stretch.Uniform, 2 => Stretch.Fill, 0 => Stretch.None, _ => (Stretch?)null };
-        if (!Motion.On || media != null || stretch == null || from == null || !File.Exists(from) || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) { Log.Write($"Fondu sauté (animations {Motion.On}, vidéo {media != null}, ajustement {pos}, ancien « {from} »)"); return null; }
+        if (!Motion.On || !Motion.WallFadeOn || media != null || stretch == null || from == null || !File.Exists(from) || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) { Log.Write($"Fondu sauté (animations {Motion.On}, vidéo {media != null}, ajustement {pos}, ancien « {from} »)"); return null; }
         var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
         static ImageSource? Load(string p, int w) { try { var bi = new System.Windows.Media.Imaging.BitmapImage(); bi.BeginInit(); bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.DecodePixelWidth = w; bi.UriSource = new Uri(p); bi.EndInit(); bi.Freeze(); return bi; } catch { return null; } }
         var (a, n) = await Task.Run(() => (Load(from, b.Width), Load(to, b.Width)));

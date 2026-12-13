@@ -28,8 +28,13 @@ static class Motion
     public const int Quick = 150, Standard = 280, Slow = 420, Reveal = 650, Stagger = 30, StaggerSteps = 4;      // cascade : 280 + 4 × 30 = 400 ms au total
     public const double Rise = 12;
     public static int ExitOf(int enter) => enter * 2 / 3;
+    // Réglages (Paramètres › Général) : vitesse globale et familles d'animations qu'on peut couper une à une
+    public static readonly double[] Speeds = { 1.4, 1, 0.7 };      // lente, normale, rapide
+    public static double Speed = 1;
+    public static bool CascadeOn = true, PressOn = true, RecedeOn = true, WallFadeOn = true;
+    public static void Apply(Config c) { On = c.Animations; Speed = Speeds[Math.Clamp(c.AnimSpeed, 0, 2)]; CascadeOn = c.AnimCascade; PressOn = c.AnimPress; RecedeOn = c.AnimRecede; WallFadeOn = c.AnimWallFade; }
     /// <summary>Instant où un mouvement décéléré « se pose » à l'œil (90 % du trajet) : le son tombe là.</summary>
-    public static int Land(int ms) => On ? ms * 35 / 100 : 0;
+    public static int Land(int ms) => On ? (int)(ms * Speed * .35) : 0;
     public static readonly IEasingFunction Out = Frozen(new QuinticEase { EasingMode = EasingMode.EaseOut }),
         In = Frozen(new CubicEase { EasingMode = EasingMode.EaseIn }),
         Flow = Frozen(new SineEase { EasingMode = EasingMode.EaseInOut });
@@ -47,11 +52,11 @@ static class Motion
         t.Start();
     }
     /// <summary>Durée pour les modèles XAML : nulle quand les animations sont coupées.</summary>
-    public static string Dur(int ms) => On ? TimeSpan.FromMilliseconds(ms).ToString(@"h\:m\:s\.fff") : "0:0:0";
+    public static string Dur(int ms) => On ? TimeSpan.FromMilliseconds(ms * Speed).ToString(@"h\:m\:s\.fff") : "0:0:0";
     public static void Run<T>(T target, DependencyProperty p, double from, double to, int ms, Action? done = null, IEasingFunction? ease = null) where T : DependencyObject, IAnimatable
     {
         if (!On) { target.BeginAnimation(p, null); target.SetValue(p, to); done?.Invoke(); return; }
-        var a = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease ?? Out };
+        var a = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms * Speed)) { EasingFunction = ease ?? Out };
         if (done != null) a.Completed += (_, _) => done();
         target.BeginAnimation(p, a);
     }
@@ -67,8 +72,8 @@ static class Motion
     public static void Arrive<T>(T target, DependencyProperty p, double from, double to, int step, int ms = Standard) where T : DependencyObject, IAnimatable
     {
         if (!On) return;
-        var wait = TimeSpan.FromMilliseconds(Math.Min(step, StaggerSteps) * Stagger);
-        var a = new DoubleAnimationUsingKeyFrames { Duration = wait + TimeSpan.FromMilliseconds(ms) };
+        var wait = TimeSpan.FromMilliseconds(Math.Min(step, StaggerSteps) * Stagger * Speed);
+        var a = new DoubleAnimationUsingKeyFrames { Duration = wait + TimeSpan.FromMilliseconds(ms * Speed) };
         a.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         a.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(wait)));
         a.KeyFrames.Add(new EasingDoubleKeyFrame(to, KeyTime.FromTimeSpan(a.Duration.TimeSpan), Out));
@@ -78,7 +83,7 @@ static class Motion
     /// <summary>Entrée en cascade des enfants d'un panneau : fondu + montée de Rise (sens : +1 du bas, -1 du haut), le premier d'abord.</summary>
     public static void Cascade(Panel panel, int dir = 1)
     {
-        if (!On) return;
+        if (!On || !CascadeOn) return;
         int i = 0;
         foreach (UIElement c in panel.Children)
         {
@@ -94,7 +99,7 @@ static class Motion
     {
         static void Press(object s, bool down)
         {
-            if (!On || s is not Button b) return;
+            if (!On || !PressOn || s is not Button b) return;
             if (b.RenderTransform == Transform.Identity) { b.RenderTransformOrigin = new Point(.5, .5); b.RenderTransform = new ScaleTransform(1, 1); }
             if (b.RenderTransform is not ScaleTransform st || st.IsFrozen) return;
             double to = down ? .97 : 1; int ms = down ? ExitOf(Quick) : Quick;
@@ -155,6 +160,11 @@ class MainWindow : Window
     readonly ComboBox style = Combo(), fit = Combo(), uiScale = Combo();
     static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
     readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch(), bgStart = Switch(), sounds = Switch();
+    readonly CheckBox animCascade = Switch(), animPress = Switch(), animRecede = Switch(), animWallFade = Switch();
+    readonly ComboBox animSpeed = Combo();
+    readonly Slider soundVol = new() { Minimum = 0, Maximum = 100, SmallChange = 5, LargeChange = 20, TickFrequency = 5, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock soundVolLbl = ValueLbl();
+    StackPanel soundVolBox = null!;
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly Dictionary<string, TextBox> keys = new();
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -193,7 +203,7 @@ class MainWindow : Window
     // Pastille de la page active : elle glisse d'une ligne à l'autre en s'étirant (le bord avant part le premier, l'arrière rattrape).
     // Survit à la reconstruction de la barre : sa position se recalcule depuis l'heure du clic.
     Border? pill; double rowH = 44; int pillFrom, pillTo = -1; long pillStart; bool pillTicking;
-    const int PillMs = Motion.Slow;
+    static int PillMs => (int)(Motion.Slow * Motion.Speed);
     void Slide(int from, int to)
     {
         if (pillTo >= 0 && Environment.TickCount64 - pillStart < PillMs) from = pillTo;      // clic pendant un glissement : repart de la ligne visée
@@ -388,7 +398,18 @@ class MainWindow : Window
             Dispatcher.BeginInvoke(() => { Rebuild(); });
         }
         animations.Checked += (_, _) => AnimChanged(); animations.Unchecked += (_, _) => AnimChanged();
-        sounds.Click += (_, _) => { cfg.Sounds = Sfx.On = sounds.IsChecked == true; Save(); Sfx.Play(Sfx.Kind.On); };      // le son de l'interrupteur confirme qu'ils reviennent
+        sounds.Click += (_, _) => { cfg.Sounds = Sfx.On = sounds.IsChecked == true; Save(); Sfx.Play(Sfx.Kind.On); VolShown(); };      // le son de l'interrupteur confirme qu'ils reviennent
+        // Sons et animations : volume, vitesse, familles d'animations (cachés quand les sons ou les animations sont coupés)
+        soundVolBox = new StackPanel { Orientation = Orientation.Horizontal, Children = { soundVolLbl, soundVol } };
+        soundVol.Value = Math.Clamp(c.SoundVolume, 0, 100); soundVolLbl.Text = soundVol.Value + " %";
+        AutomationProperties.SetName(soundVol, L.T("Volume des sons"));
+        soundVol.ValueChanged += (_, _) => { soundVolLbl.Text = soundVol.Value + " %"; Sfx.Volume = soundVol.Value / 100; Sfx.Play(Sfx.Kind.Clic); };      // on entend le volume choisi
+        void VolShown() => soundVolBox.Visibility = sounds.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;      // la ligne suit (voir Items)
+        VolShown();
+        animSpeed.ItemsSource = new[] { "Lente", "Normale", "Rapide" }.Select(L.T).ToArray();
+        animSpeed.SelectedIndex = Math.Clamp(c.AnimSpeed, 0, 2);
+        animCascade.IsChecked = c.AnimCascade; animPress.IsChecked = c.AnimPress; animRecede.IsChecked = c.AnimRecede; animWallFade.IsChecked = c.AnimWallFade;
+        foreach (var e in new FrameworkElement[] { animSpeed, animCascade, animPress, animRecede, animWallFade }) e.Visibility = c.Animations ? Visibility.Visible : Visibility.Collapsed;      // sans animations : rien à régler (la fenêtre est reconstruite au changement)
         style.ItemsSource = Overlay.StyleNames.Select(L.T).ToArray();
         style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
         blur.Value = Math.Clamp(c.BlurLevel, 0, 100); blurLbl.Text = blur.Value + " %";
@@ -491,7 +512,7 @@ class MainWindow : Window
             if (!SaveConfig()) return;
             foreach (var (id, k) in new[] { (HotkeyHost.Gallery, cfg.Hotkey), (HotkeyHost.Next, cfg.HotkeyNext), (HotkeyHost.Prev, cfg.HotkeyPrev), (HotkeyHost.Settings, cfg.HotkeySettings) }) hotkeys.Register(id, k);
             try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
-            L.Set(cfg.Language); Motion.On = cfg.Animations; Sfx.On = cfg.Sounds; rot.Restart();
+            L.Set(cfg.Language); Motion.Apply(cfg); Sfx.On = cfg.Sounds; Sfx.Volume = cfg.SoundVolume / 100.0; rot.Restart();
             resetDone = true; autoSave.Stop();
             Rebuild();      // fenêtre reconstruite avec les valeurs de base
         };
@@ -523,11 +544,20 @@ class MainWindow : Window
             {
                 new Item("Langue", null, lang),
                 new Item("Échelle de l'interface", null, uiScale),
-                new Item("Animations", "Fondus et transitions", animations),
-                new Item("Sons de l'interface", null, sounds),
                 new Item("Lancer Jirynum au démarrage de Windows", null, startup),
                 new Item("Démarrer en arrière-plan", null, bgStart),
                 new Item("Adapter au thème Windows", null, accent),
+            }),
+            new Section("Animations et sons", "\uE767", new[]
+            {
+                new Item("Animations", "Fondus et transitions", animations),
+                new Item("Vitesse des animations", null, animSpeed),
+                new Item("Cascade", "Les blocs et les cartes arrivent l'un après l'autre", animCascade),
+                new Item("Boutons qui s'enfoncent", "Quand on appuie sur un bouton", animPress),
+                new Item("Recul de la galerie", "Quand un fond est appliqué, la galerie s'efface pour montrer le bureau", animRecede),
+                new Item("Fondu du fond d'écran", "L'ancien fond s'efface doucement sous le nouveau", animWallFade),
+                new Item("Sons de l'interface", null, sounds),
+                new Item("Volume des sons", null, soundVolBox),
             }),
             new Section("Stockage", "", new[]
             {
@@ -1599,6 +1629,9 @@ class MainWindow : Window
         cfg.MinRes = Math.Max(0, minRes.SelectedIndex); cfg.Orientation = Math.Max(0, orient.SelectedIndex);
         cfg.CacheMB = CacheSizes[Math.Max(0, cacheMax.SelectedIndex)];
         cfg.UiScale = UiScales[Math.Max(0, uiScale.SelectedIndex)];
+        cfg.SoundVolume = (int)soundVol.Value; cfg.AnimSpeed = Math.Max(0, animSpeed.SelectedIndex);
+        cfg.AnimCascade = animCascade.IsChecked == true; cfg.AnimPress = animPress.IsChecked == true; cfg.AnimRecede = animRecede.IsChecked == true; cfg.AnimWallFade = animWallFade.IsChecked == true;
+        Motion.Apply(cfg); Sfx.Volume = cfg.SoundVolume / 100.0;      // effet immédiat
         foreach (var (name, tb) in keys) cfg.SetKey(name, tb.Text.Trim());
         // Apparence
         foreach (var l in same ? new[] { look } : new[] { look, other })      // thème perso choisi : ses modifications y sont gardées

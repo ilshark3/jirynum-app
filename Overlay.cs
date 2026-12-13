@@ -480,6 +480,7 @@ class Overlay : Window
         var lbl = (TextBlock)((StackPanel)b.Content).Children[1];
         lbl.Loaded += (_, _) => lbl.MinWidth = choices.Max(s => new FormattedText(L.T(s), System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(lbl.FontFamily, lbl.FontStyle, lbl.FontWeight, lbl.FontStretch), lbl.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(lbl).PixelsPerDip).WidthIncludingTrailingWhitespace);
+        var still = new ScaleTransform(1, 1); still.Freeze(); b.RenderTransform = still;      // bouton à liste : ne s'enfonce pas à l'appui (Motion.HookPress l'ignore), sa liste reste collée au pixel près
         if (chevron) ((StackPanel)b.Content).Children.Add(new TextBlock { Text = "", FontFamily = IconFont, FontSize = 10, Opacity = .6, Margin = new Thickness(8, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center });
     }
 
@@ -514,7 +515,7 @@ class Overlay : Window
         // Le bouton reste tel quel ; la liste sort de son bord bas, exactement de sa largeur, coins du haut carrés : un seul bloc
         double r = T.ButtonRadius, w = btn.ActualWidth;
         var box = new Border { Background = new SolidColorBrush(bg), Width = w, Child = list,
-            CornerRadius = new CornerRadius(0, 0, r, r), LayoutTransform = bar.LayoutTransform };      // une Popup n'hérite pas de l'agrandissement de la barre
+            CornerRadius = new CornerRadius(0, 0, r, r), LayoutTransform = bar.LayoutTransform, UseLayoutRounding = true };      // une Popup n'hérite pas de l'agrandissement de la barre
         var face = (Border)btn.Template.FindName("b", btn);
         var chev = (TextBlock)((StackPanel)btn.Content).Children[2];
         face.CornerRadius = new CornerRadius(r, r, 0, 0); chev.Text = "\uE70E";
@@ -523,11 +524,6 @@ class Overlay : Window
             PlacementTarget = btn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
             StaysOpen = true, AllowsTransparency = true, Child = box      // StaysOpen : fermeture gérée ici (CloseMenu), pour pouvoir l'animer
         };
-        if (btn.RenderTransform is ScaleTransform press)      // le bouton sort juste de l'appui (0,97) : taille normale d'abord, sinon la liste se cale sur le bouton rétréci
-        {
-            press.BeginAnimation(ScaleTransform.ScaleXProperty, null); press.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            press.ScaleX = press.ScaleY = 1;
-        }
         if (btn.ToolTip is ToolTip tip) tip.IsOpen = false;
         ToolTipService.SetIsEnabled(btn, false);      // la bulle d'aide ne vient pas se poser sur la liste ouverte
         menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; ToolTipService.SetIsEnabled(btn, true); };
@@ -874,7 +870,7 @@ class Overlay : Window
     /// sens : +1 du bas, -1 du haut. Le carrousel reprend la main à la fin (Arrive libère opacité et position).</summary>
     void CascadeCards(int dir)
     {
-        if (!Motion.On) return;
+        if (!Motion.On || !Motion.CascadeOn) return;
         Motion.Measure("cascade cartes", Motion.Standard + Motion.StaggerSteps * Motion.Stagger);
         int sel = Sel;
         for (int i = 0; i < cards.Count; i++)
@@ -1028,7 +1024,7 @@ class Overlay : Window
         if (closed || v != bgVer || bs == null) return;
         double from = bgB.Opacity;
         bgB.Background = new ImageBrush(bs) { Stretch = Stretch.UniformToFill };
-        var anim = new System.Windows.Media.Animation.DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(Motion.On ? Motion.Slow : 0))
+        var anim = new System.Windows.Media.Animation.DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(Motion.On ? Motion.Slow * Motion.Speed : 0))
         { EasingFunction = Motion.Flow };      // fondu sur place : doux aux deux bouts
         anim.Completed += (_, _) =>
         {
@@ -1122,7 +1118,7 @@ class Overlay : Window
             status.Text = we || it.Local != null ? "Application…" : "Téléchargement…";
             string? image = we ? null : it.Local ?? await Core.Download(it, ct);
             status.Text = "Application…";
-            if (Motion.On) await Peek(true);      // la galerie se retire : on voit le bureau changer de fond
+            if (Motion.On && Motion.RecedeOn) await Peek(true);      // la galerie se retire : on voit le bureau changer de fond
             if (v != applyVer) return;
             var e = Entry.From(it, image);
             if (!we && screen >= 0 && screen < monitors.Count) e.Monitor = monitors[screen].Id;

@@ -9,6 +9,7 @@ namespace WallSwitch;
 static class Sfx
 {
     public static bool On = true;
+    public static double Volume = 1;      // Paramètres › Général › Volume des sons (0 à 1)
     public enum Kind { Tick, Clic, On, Off, Open, Close, Apply }
 
     /// <summary>Le clic partout : boutons, onglets, listes déroulantes et leurs choix.
@@ -37,8 +38,10 @@ static class Sfx
         try
         {
             int v = k == Kind.Clic ? Random.Shared.Next(Variants) : 0;      // clic : hauteur qui varie de ±3 %, pour éviter l'effet mitraillette
+            int vol = (int)Math.Round(Math.Clamp(Volume, 0, 1) * 20), key = ((int)k * 8 + v) * 32 + vol;      // volume par crans de 5 % : un son par cran, gardé (jamais libéré pendant qu'il joue)
+            if (vol == 0) return;
             byte[] wav;
-            lock (cache) if (!cache.TryGetValue((int)k * 8 + v, out wav!)) cache[(int)k * 8 + v] = wav = Pin(Wav(Make(k, 1 + (v - Variants / 2) * 0.015)));
+            lock (cache) if (!cache.TryGetValue(key, out wav!)) cache[key] = wav = Pin(Wav(Make(k, 1 + (v - Variants / 2) * 0.015), vol / 20.0));
             // Windows lit le son dans notre mémoire pendant qu'il joue : le tableau est épinglé (ne bouge jamais), sinon le ramasse-miettes
             // le déplace quand la galerie alloue beaucoup, et le son grésille ou se coupe. Asynchrone : un nouveau son remplace le précédent.
             PlaySound(System.Runtime.InteropServices.Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0), IntPtr.Zero, 0x0004 | 0x0001 | 0x0002);      // SND_MEMORY | SND_ASYNC | SND_NODEFAULT
@@ -107,7 +110,7 @@ static class Sfx
     [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     static byte[] Pin(byte[] src) { var a = GC.AllocateArray<byte>(src.Length, pinned: true); src.CopyTo(a, 0); return a; }      // tas épinglé : adresse fixe pour toujours
 
-    static byte[] Wav(float[] s)
+    static byte[] Wav(float[] s, double gain)
     {
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
@@ -115,7 +118,7 @@ static class Sfx
         w.Write("RIFF"u8); w.Write(36 + data); w.Write("WAVE"u8);
         w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(Rate); w.Write(Rate * 2); w.Write((short)2); w.Write((short)16);
         w.Write("data"u8); w.Write(data);
-        foreach (var v in s) w.Write((short)(Math.Clamp(v, -1f, 1f) * short.MaxValue));
+        foreach (var v in s) w.Write((short)(Math.Clamp(v * gain, -1, 1) * short.MaxValue));
         w.Flush();
         return ms.ToArray();
     }
