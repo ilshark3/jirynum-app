@@ -442,40 +442,40 @@ class Overlay : Window
     System.Windows.Controls.Primitives.Popup? srcMenu;
     void ShowSources()
     {
+        if (Environment.TickCount64 - srcClosedAt < 300) return;      // le clic qui vient de fermer la liste ne la rouvre pas
         static string Hex(Color c) => $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
         var bg = Theme.Over(T.Field, Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B));      // même couleur que le bouton, mais opaque : la liste passe par-dessus
         var rowTpl = (ControlTemplate)XamlReader.Parse(
             "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>" +
             $"<Border x:Name='b' Background='Transparent' CornerRadius='{(int)Math.Max(0, T.ButtonRadius - 4)}' Padding='10,0'><ContentPresenter VerticalAlignment='Center'/></Border>" +
             $"<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{Hex(T.FieldHover)}'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
-        var glyph = ((TextBlock)((StackPanel)sourceBtn.Content).Children[0]).Text;
-        var list = new StackPanel();
-        // En-tête : le bouton lui-même (icône, source, flèche vers le haut) ; un clic referme
-        var head = new StackPanel { Orientation = Orientation.Horizontal, Height = 34, Margin = new Thickness(14, 0, 14, 0), Cursor = Cursors.Hand, Background = Brushes.Transparent };
-        head.Children.Add(new TextBlock { Text = glyph, FontFamily = IconFont, FontSize = 15, VerticalAlignment = VerticalAlignment.Center });
-        head.Children.Add(new TextBlock { Text = L.T(source), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-        head.Children.Add(new TextBlock { Text = "\uE70E", FontFamily = IconFont, FontSize = 10, Opacity = .6, Margin = new Thickness(8, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-        head.MouseLeftButtonUp += (_, _) => srcMenu!.IsOpen = false;
-        list.Children.Add(head);
-        list.Children.Add(new Border { Height = 1, Margin = new Thickness(10, 0, 10, 4), Background = new SolidColorBrush(T.Border) });
+        var list = new StackPanel { Margin = new Thickness(0, 2, 0, 4) };
         foreach (var s in Core.ActiveSources(cfg).Where(s => s != source))
         {
             var b = new Button { Template = rowTpl, Height = 30, Margin = new Thickness(4, 0, 4, 2), Cursor = Cursors.Hand, Foreground = new SolidColorBrush(T.Text), HorizontalContentAlignment = HorizontalAlignment.Left,
-                Content = new TextBlock { Text = L.T(s), Margin = new Thickness(23, 0, 0, 0) } };      // 23 : aligné sur le texte du bouton (icône + espace)
+                Content = new TextBlock { Text = L.T(s), Margin = new Thickness(23, 0, 10, 0) } };      // 23 : aligné sur le texte du bouton (icône + espace)
             b.Click += (_, _) => { srcMenu!.IsOpen = false; SetSource(s); };
             list.Children.Add(b);
         }
-        list.Children.Add(new Border { Height = 2 });
         list.SetValue(TextElement.ForegroundProperty, new SolidColorBrush(T.Text));      // une Popup n'hérite pas du texte de la galerie
         list.SetValue(TextElement.FontFamilyProperty, T.Font); list.SetValue(TextElement.FontSizeProperty, T.FontSize);
+        // Le bouton reste tel quel ; la liste sort de son bord bas, même largeur au minimum, coins du haut carrés : un seul bloc
+        double r = T.ButtonRadius, w = sourceBtn.ActualWidth;
+        list.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var box = new Border { Background = new SolidColorBrush(bg), MinWidth = w, Child = list,
+            CornerRadius = new CornerRadius(0, list.DesiredSize.Width > w + 1 ? r : 0, r, r) };
+        var face = (Border)sourceBtn.Template.FindName("b", sourceBtn);
+        var chev = (TextBlock)((StackPanel)sourceBtn.Content).Children[2];
+        face.CornerRadius = new CornerRadius(r, r, 0, 0); chev.Text = "\uE70E";
         srcMenu = new System.Windows.Controls.Primitives.Popup
         {
-            PlacementTarget = sourceBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Relative,      // posée sur le bouton : la liste en est la suite
-            StaysOpen = false, AllowsTransparency = true,
-            Child = new Border { Background = new SolidColorBrush(bg), CornerRadius = new CornerRadius(T.ButtonRadius), MinWidth = sourceBtn.ActualWidth, Child = list }
+            PlacementTarget = sourceBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false, AllowsTransparency = true, Child = box
         };
+        srcMenu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; srcClosedAt = Environment.TickCount64; };
         srcMenu.IsOpen = true;
     }
+    long srcClosedAt;
     void CycleSource()
     {
         var l = Core.ActiveSources(cfg);
