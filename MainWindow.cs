@@ -317,7 +317,7 @@ class MainWindow : Window
         rb.Checked += (_, _) =>
         {
             if (current == i) return;
-            pageDir = i > current ? 1 : -1; Slide(current, i); current = i; Sfx.Play(Sfx.Kind.Tab);
+            pageDir = i > current ? 1 : -1; Slide(current, i); current = i;      // son : le clic commun (Sfx.HookClicks)
             if (shownCol != null && Motion.On) { var old = shownCol; shownCol = null; Motion.Exit(old, -10 * pageDir, 110, () => Dispatcher.BeginInvoke(Render)); }      // l'ancienne page part dans le sens opposé
             else Dispatcher.BeginInvoke(Render);
         };      // différé : l'onglet est remplacé pendant le rendu
@@ -846,6 +846,7 @@ class MainWindow : Window
         thumb.MouseLeave += (_, _) => Motion.Run(veil, UIElement.OpacityProperty, veil.Opacity, 0, 140);
         thumb.MouseLeftButtonUp += (_, _) =>
         {
+            Sfx.Play(Sfx.Kind.Clic);
             var d = new Microsoft.Win32.OpenFileDialog { Title = L.T("Changer le fond…"), Filter = L.T("Images") + "|*.jpg;*.jpeg;*.png;*.bmp;*.webp" };
             if (Directory.Exists(cfg.Folder)) d.InitialDirectory = cfg.Folder;
             if (d.ShowDialog(this) == true) _ = SetWallpaper(new WallSwitch.Item { Local = d.FileName });
@@ -1038,7 +1039,7 @@ class MainWindow : Window
         {
             var b = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Margin = new Thickness(2), BorderThickness = new Thickness(1), Background = new SolidColorBrush(Theme.TryParse(hex)!.Value), Cursor = Cursors.Hand, ToolTip = hex };
             b.SetResourceReference(Border.BorderBrushProperty, "WsText2");
-            b.MouseLeftButtonUp += (_, _) => tb.Text = hex;      // le champ hexadécimal reste l'accès au clavier
+            b.MouseLeftButtonUp += (_, _) => { Sfx.Play(Sfx.Kind.Clic); tb.Text = hex; };      // le champ hexadécimal reste l'accès au clavier
             picks.Children.Add(b);
         }
         row.Children.Add(picks);

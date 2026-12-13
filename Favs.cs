@@ -125,7 +125,7 @@ class FavWindow : Window
         Grid.SetRow(previewName, 1);
         pv.Children.Add(previewImg); pv.Children.Add(previewName);
         preview.Child = pv;
-        preview.MouseLeftButtonUp += (_, _) => HidePreview();
+        preview.MouseLeftButtonUp += (_, _) => { Sfx.Play(Sfx.Kind.Clic); HidePreview(); };
         var layers = new Grid();
         layers.Children.Add(body); layers.Children.Add(preview);
         Content = layers;
@@ -228,7 +228,7 @@ class FavWindow : Window
         var zoom = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Background = new SolidColorBrush(Color.FromArgb(120, 0, 0, 0)), ToolTip = L.T("Aperçu en grand"),
             Child = new TextBlock { Text = "\uE740", FontFamily = IconFont, FontSize = 12, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
-        zoom.MouseLeftButtonUp += (_, e) => { e.Handled = true; ShowPreview(it, img.Source, name); };      // Handled : ne coche pas le favori
+        zoom.MouseLeftButtonUp += (_, e) => { e.Handled = true; Sfx.Play(Sfx.Kind.Clic); ShowPreview(it, img.Source, name); };      // Handled : ne coche pas le favori
         System.Windows.Automation.AutomationProperties.SetName(zoom, L.T("Aperçu en grand"));
         g.Children.Add(img); g.Children.Add(shade); g.Children.Add(cap); g.Children.Add(badge); g.Children.Add(zoom);
         var tile = new Border { Width = 204, Height = 128, Margin = new Thickness(5), Child = g, Cursor = Cursors.Hand, BorderThickness = new Thickness(2) };      // pas d'info-bulle : le nom est déjà écrit sur la tuile
@@ -247,6 +247,7 @@ class FavWindow : Window
         tile.MouseLeftButtonUp += async (_, _) =>
         {
             if (busy) return;
+            Sfx.Play(Sfx.Kind.Clic);
             if (Library.IsFavorite(it.Key))      // retrait : en attente jusqu'à « Enregistrer » ; un second clic l'annule
             {
                 if (!removed.Remove(it.Key)) removed[it.Key] = it;

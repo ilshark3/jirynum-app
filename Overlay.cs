@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
@@ -199,7 +199,7 @@ class Overlay : Window
     TextBlock Glyph(string g, Action a)
     {
         var t = new TextBlock { Text = g, FontFamily = IconFont, FontSize = 14, Foreground = new SolidColorBrush(T.Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0), Cursor = Cursors.Hand, Opacity = .8 };
-        t.MouseLeftButtonUp += (_, _) => a();
+        t.MouseLeftButtonUp += (_, _) => { Sfx.Play(Sfx.Kind.Clic); a(); };
         return t;
     }
 
@@ -508,18 +508,21 @@ class Overlay : Window
         };
         menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; };
         menu.IsOpen = true;
+        var st = new ScaleTransform(1, 1); box.RenderTransformOrigin = new Point(.5, 0); box.RenderTransform = st;      // ouverture : la liste se déplie depuis le bouton, vite puis lentement
+        Motion.Run(st, ScaleTransform.ScaleYProperty, .82, 1, 240);
+        Motion.Run(box, OpacityProperty, 0, 1, 160);
     }
     void CycleSource()
     {
         var l = Core.ActiveSources(cfg);
-        SetSource(l[(l.IndexOf(source) + 1) % l.Count]);
+        Sfx.Play(Sfx.Kind.Clic); SetSource(l[(l.IndexOf(source) + 1) % l.Count]);      // au clavier : pas de bouton cliqué, donc pas de son automatique
     }
 
     void SetSource(string s)
     {
         if (s == source) return;
         var l = Core.ActiveSources(cfg);
-        srcEnter = l.IndexOf(s) >= l.IndexOf(source) ? 1 : -1; Sfx.Play(Sfx.Kind.Tab);
+        srcEnter = l.IndexOf(s) >= l.IndexOf(source) ? 1 : -1;
         source = s;
         SetLabel(sourceBtn, source);
         storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;

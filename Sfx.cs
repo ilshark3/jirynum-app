@@ -1,5 +1,4 @@
 using System.IO;
-using System.Media;
 
 namespace WallSwitch;
 
@@ -9,9 +8,17 @@ static class Sfx
     public static bool On = true;
     public enum Kind { Tick, Tab, On, Off, Open, Close, Apply, Clic }
 
-    /// <summary>Clic sur n'importe quel bouton de l'application ; onglets et interrupteurs (ToggleButton) gardent leur propre son.</summary>
-    public static void HookClicks() => System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Primitives.ButtonBase),
-        System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new System.Windows.RoutedEventHandler((s, _) => { if (s is not System.Windows.Controls.Primitives.ToggleButton) Play(Kind.Clic); }));
+    /// <summary>Le clic de l'utilisateur partout : boutons, onglets, listes déroulantes et leurs choix.
+    /// Pas sur les interrupteurs et cases (son activer / désactiver), ni les champs de saisie et curseurs.</summary>
+    public static void HookClicks()
+    {
+        static void Hook(Type t, System.Windows.RoutedEvent ev, Func<object, bool> when) =>
+            System.Windows.EventManager.RegisterClassHandler(t, ev, new System.Windows.RoutedEventHandler((s, _) => { if (when(s)) Play(Kind.Clic); }), true);
+        Hook(typeof(System.Windows.Controls.Primitives.ButtonBase), System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
+            s => s is not System.Windows.Controls.Primitives.ToggleButton || s is System.Windows.Controls.RadioButton);
+        Hook(typeof(System.Windows.Controls.ComboBox), System.Windows.UIElement.PreviewMouseLeftButtonDownEvent, s => !((System.Windows.Controls.ComboBox)s).IsDropDownOpen);
+        Hook(typeof(System.Windows.Controls.ComboBoxItem), System.Windows.UIElement.PreviewMouseLeftButtonUpEvent, _ => true);
+    }
     const int Rate = 44100;
     static readonly Dictionary<Kind, byte[]> cache = new();
     static long last;
@@ -25,9 +32,10 @@ static class Sfx
         try
         {
             byte[] wav;
-            lock (cache) if (!cache.TryGetValue(k, out wav!)) cache[k] = wav = k == Kind.Clic ? File("clic.wav") : Wav(Make(k));
-            using var p = new SoundPlayer(new MemoryStream(wav, false));
-            p.Play();      // asynchrone : un nouveau son remplace le précédent
+            lock (cache) if (!cache.TryGetValue(k, out wav!)) cache[k] = wav = Pin(k == Kind.Clic ? File("clic.wav") : Wav(Make(k)));
+            // Windows lit le son dans notre mémoire pendant qu'il joue : le tableau est épinglé (ne bouge jamais), sinon le ramasse-miettes
+            // le déplace quand la galerie alloue beaucoup, et le son grésille ou se coupe. Asynchrone : un nouveau son remplace le précédent.
+            PlaySound(System.Runtime.InteropServices.Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0), IntPtr.Zero, 0x0004 | 0x0001 | 0x0002);      // SND_MEMORY | SND_ASYNC | SND_NODEFAULT
         }
         catch (Exception ex) { Log.Ex("Son", ex); On = false; }      // pas de carte son : on n'insiste pas
     }
@@ -66,6 +74,9 @@ static class Sfx
         for (int i = 0; i < b.Length; i++) s[i + o] += b[i];
         return s;
     }
+
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
+    static byte[] Pin(byte[] src) { var a = GC.AllocateArray<byte>(src.Length, pinned: true); src.CopyTo(a, 0); return a; }      // tas épinglé : adresse fixe pour toujours
 
     static byte[] File(string name)      // WAV PCM intégré à l'exe (Sons\)
     {
