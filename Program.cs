@@ -83,8 +83,12 @@ static class Program
     [DllImport("kernel32")] static extern bool SetProcessWorkingSetSize(IntPtr h, IntPtr min, IntPtr max);
 
     // Après la fermeture d'une fenêtre : nettoie la mémoire .NET et rend la RAM à Windows (quelques Mo au repos).
-    static void Trim()
+    static void Trim() => System.Windows.Application.Current.Dispatcher.BeginInvoke(TrimNow, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+    static void TrimNow()
     {
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+        GC.WaitForPendingFinalizers();
         GC.Collect(2, GCCollectionMode.Forced, true, true);
         SetProcessWorkingSetSize(System.Diagnostics.Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1));
     }
