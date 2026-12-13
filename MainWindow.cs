@@ -383,8 +383,8 @@ class MainWindow : Window
                 new Item("Taille de l'interface", "Paramètres et barres de la galerie", uiScale),
                 new Item("Animations", "Fondus et transitions", animations),
                 new Item("Lancer WallSwitch au démarrage de Windows", null, startup),
-                new Item("Démarrer en arrière-plan", "Seulement l'icône près de l'horloge", bgStart),
-                new Item("Adapter la couleur d'accent de Windows", "Elle suit le fond d'écran choisi", accent),
+                new Item("Démarrer en arrière-plan", null, bgStart),
+                new Item("Adapter au thème Windows", null, accent),
             }),
             new Section("Stockage", "", new[]
             {

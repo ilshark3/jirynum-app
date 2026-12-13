@@ -470,6 +470,7 @@ public static class Core
     /// <summary>Couleurs de Windows d'après le thème des paramètres : mode sombre ou clair, et couleur d'accent. Rien n'est écrit si elles n'ont pas changé.</summary>
     public static void WindowsColors(Config c)
     {
+        if (!c.Accent) return;      // « Adapter au thème Windows » coupé : Windows n'est jamais modifié
         var t = System.Windows.Application.Current.Dispatcher.Invoke(() => Theme.From(Theme.SettingsLook(c)));
         if (lastWin == (t.Accent, t.Dark)) return;
         lastWin = (t.Accent, t.Dark);
@@ -493,8 +494,9 @@ public static class Core
     public static void SyncAccent(Config c, string? path)
     {
         WallpaperChanged?.Invoke();
+        if (!c.Accent) return;
         if (c.WindowsColors) WindowsColors(c);
-        else if (c.Accent && path != null) _ = Task.Run(() => Accent(path));
+        else if (path != null) _ = Task.Run(() => Accent(path));
     }
 
     // ---------- Couleur des images locales (filtre de couleur de la galerie), gardée dans colors.json ----------
