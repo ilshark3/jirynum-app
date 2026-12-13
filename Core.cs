@@ -491,8 +491,13 @@ public static class Core
         Put(dwm, "ColorPrevalence", 1);
         Put(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", "AccentColorMenu", abgr);
         Put(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "ColorPrevalence", 1);
+        // Windows 11 ne relit pas ces valeurs : la préférence de couleur (uxtheme, non documentée) régénère la palette et l'applique tout de suite
+        var pref = new ColorPref { Start = (uint)(r | g << 8 | b << 16), Accent = (uint)(r | g << 8 | b << 16) };
+        try { SetUserColorPreference(ref pref, true); } catch (Exception ex) { Log.Ex("Préférence de couleur", ex); }
         SendMessageTimeout(new IntPtr(0xFFFF), 0x1A, UIntPtr.Zero, "ImmersiveColorSet", 2, 200, out _);
     }
+    [StructLayout(LayoutKind.Sequential)] struct ColorPref { public uint Start, Accent; }      // COLORREF : 0x00BBGGRR
+    [DllImport("uxtheme.dll", EntryPoint = "#122")] static extern int SetUserColorPreference(ref ColorPref p, bool commit);
 
     // ---------- Miniatures (640 px max, cache disque) ----------
     static BitmapImage Decode(Action<BitmapImage> src)
