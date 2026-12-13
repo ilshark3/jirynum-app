@@ -207,11 +207,12 @@ class Overlay : Window
     UIElement MakeBar()
     {
         sourceBtn = IconBtn("", source, "Source des fonds d'écran (clic pour changer)", ShowSources);
-        ((StackPanel)sourceBtn.Content).Children.Add(new TextBlock { Text = "\uE70D", FontFamily = IconFont, FontSize = 10, Opacity = .6, Margin = new Thickness(8, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center });      // ▾ : ouvre la liste
+        AddChevron(sourceBtn, Core.ActiveSources(cfg));
         styleBtn = IconBtn("", Styles[cfg.Style].Name, "Disposition des cartes (Tab)", CycleStyle);
         storeBtn = IconBtn("", "Boutique", "Ouvrir la boutique Wallpaper Engine", OpenStore);
         storeBtn.Visibility = Visibility.Collapsed;      // visible seulement avec la source Wallpaper Engine
-        colorBtn = IconBtn("", Core.Colors[0].Name, "Filtrer par couleur dominante", CycleColor);
+        colorBtn = IconBtn("", Core.Colors[0].Name, "Filtrer par couleur dominante", ShowColors);
+        AddChevron(colorBtn, Core.Colors.Select(x => x.Name));
         colorBtn.Visibility = Visibility.Visible;      // source de départ : dossier local
         screenBtn = IconBtn("", "Tous les écrans", "Écran sur lequel appliquer l'image", CycleScreen);
         screenBtn.Visibility = monitors.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -438,44 +439,63 @@ class Overlay : Window
     }
 
     // Clic sur la source : liste de toutes les sources, pour aller directement à celle voulue
-    System.Windows.Controls.Primitives.Popup? srcMenu;
-    void ShowSources()
+    void ShowSources() => ShowMenu(sourceBtn, Core.ActiveSources(cfg).Where(s => s != source).Select(s => (s, (string?)null, (Action)(() => SetSource(s)))));
+
+    // Clic sur la couleur : liste des couleurs, chacune avec sa pastille
+    void ShowColors() => ShowMenu(colorBtn, Enumerable.Range(0, Core.Colors.Length).Where(i => i != color)
+        .Select(i => (Core.Colors[i].Name, i == 0 ? null : "#" + Core.Colors[i].Wh, (Action)(() => SetColor(i)))));
+
+    // ▾ : ouvre la liste. Le texte du bouton prend la largeur du plus long choix : la liste, de la même largeur, n'en coupe aucun
+    static void AddChevron(Button b, IEnumerable<string> choices)
     {
-        if (Environment.TickCount64 - srcClosedAt < 300) return;      // le clic qui vient de fermer la liste ne la rouvre pas
+        var lbl = (TextBlock)((StackPanel)b.Content).Children[1];
+        lbl.Loaded += (_, _) => lbl.MinWidth = choices.Max(s => new FormattedText(L.T(s), System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(lbl.FontFamily, lbl.FontStyle, lbl.FontWeight, lbl.FontStretch), lbl.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(lbl).PixelsPerDip).WidthIncludingTrailingWhitespace);
+        ((StackPanel)b.Content).Children.Add(new TextBlock { Text = "", FontFamily = IconFont, FontSize = 10, Opacity = .6, Margin = new Thickness(8, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+    }
+
+    // Liste déroulante sous un bouton de la barre (sources, couleurs)
+    System.Windows.Controls.Primitives.Popup? menu;
+    long menuClosedAt;
+    void ShowMenu(Button btn, IEnumerable<(string Label, string? Swatch, Action Pick)> items)
+    {
+        if (Environment.TickCount64 - menuClosedAt < 300) return;      // le clic qui vient de fermer la liste ne la rouvre pas
         static string Hex(Color c) => $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
         var bg = Theme.Over(T.Field, Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B));      // même couleur que le bouton, mais opaque : la liste passe par-dessus
         var rowTpl = (ControlTemplate)XamlReader.Parse(
             "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>" +
-            $"<Border x:Name='b' Background='Transparent' CornerRadius='{(int)Math.Max(0, T.ButtonRadius - 4)}' Padding='10,0'><ContentPresenter VerticalAlignment='Center'/></Border>" +
+            $"<Border x:Name='b' Background='Transparent' CornerRadius='{(int)Math.Max(0, T.ButtonRadius - 4)}' Padding='10,0,2,0'><ContentPresenter VerticalAlignment='Center'/></Border>" +
             $"<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{Hex(T.FieldHover)}'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
-        var lbl = (TextBlock)((StackPanel)sourceBtn.Content).Children[1];      // même texte que « Local »
+        var lbl = (TextBlock)((StackPanel)btn.Content).Children[1];      // même texte que le bouton
         var list = new StackPanel { Margin = new Thickness(0, 2, 0, 4) };
-        foreach (var s in Core.ActiveSources(cfg).Where(s => s != source))
+        foreach (var (label, swatch, pick) in items)
         {
-            var b = new Button { Template = rowTpl, Height = 30, Margin = new Thickness(4, 0, 4, 2), Cursor = Cursors.Hand, Foreground = new SolidColorBrush(T.Text), HorizontalContentAlignment = HorizontalAlignment.Left,
-                Content = new TextBlock { Text = L.T(s), Margin = new Thickness(23, 0, 10, 0), FontSize = lbl.FontSize, FontFamily = lbl.FontFamily } };      // 23 : aligné sur le texte du bouton (icône + espace)
-            b.Click += (_, _) => { srcMenu!.IsOpen = false; SetSource(s); };
+            var row = new DockPanel();      // le texte prend la place restante : trop long, il finit par « … »
+            if (swatch != null)      // pastille à la place de l'icône du bouton
+                row.Children.Add(new System.Windows.Shapes.Ellipse { Width = 11, Height = 11, Margin = new Thickness(2, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center,
+                    Fill = (Brush)new BrushConverter().ConvertFromString(swatch)!, Stroke = new SolidColorBrush(T.Border), StrokeThickness = 1 });
+            row.Children.Add(new TextBlock { Text = L.T(label), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(swatch == null ? 23 : 0, 0, 0, 0), FontSize = lbl.FontSize, FontFamily = lbl.FontFamily });      // 23 : aligné sur le texte du bouton (icône + espace)
+            var b = new Button { Template = rowTpl, Height = 30, Margin = new Thickness(4, 0, 2, 2), Cursor = Cursors.Hand, Foreground = new SolidColorBrush(T.Text), HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = row };
+            b.Click += (_, _) => { menu!.IsOpen = false; pick(); };
             list.Children.Add(b);
         }
         list.SetValue(TextElement.ForegroundProperty, new SolidColorBrush(T.Text));      // une Popup n'hérite pas du texte de la galerie
        
-        // Le bouton reste tel quel ; la liste sort de son bord bas, même largeur au minimum, coins du haut carrés : un seul bloc
-        double r = T.ButtonRadius, w = sourceBtn.ActualWidth;
-        list.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var box = new Border { Background = new SolidColorBrush(bg), MinWidth = w, Child = list,
-            CornerRadius = new CornerRadius(0, list.DesiredSize.Width > w + 1 ? r : 0, r, r), LayoutTransform = bar.LayoutTransform };      // une Popup n'hérite pas de l'agrandissement de la barre
-        var face = (Border)sourceBtn.Template.FindName("b", sourceBtn);
-        var chev = (TextBlock)((StackPanel)sourceBtn.Content).Children[2];
+        // Le bouton reste tel quel ; la liste sort de son bord bas, exactement de sa largeur, coins du haut carrés : un seul bloc
+        double r = T.ButtonRadius, w = btn.ActualWidth;
+        var box = new Border { Background = new SolidColorBrush(bg), Width = w, Child = list,
+            CornerRadius = new CornerRadius(0, 0, r, r), LayoutTransform = bar.LayoutTransform };      // une Popup n'hérite pas de l'agrandissement de la barre
+        var face = (Border)btn.Template.FindName("b", btn);
+        var chev = (TextBlock)((StackPanel)btn.Content).Children[2];
         face.CornerRadius = new CornerRadius(r, r, 0, 0); chev.Text = "\uE70E";
-        srcMenu = new System.Windows.Controls.Primitives.Popup
+        menu = new System.Windows.Controls.Primitives.Popup
         {
-            PlacementTarget = sourceBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            PlacementTarget = btn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
             StaysOpen = false, AllowsTransparency = true, Child = box
         };
-        srcMenu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; srcClosedAt = Environment.TickCount64; };
-        srcMenu.IsOpen = true;
+        menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; };
+        menu.IsOpen = true;
     }
-    long srcClosedAt;
     void CycleSource()
     {
         var l = Core.ActiveSources(cfg);
@@ -493,9 +513,10 @@ class Overlay : Window
         _ = Reload();
     }
 
-    void CycleColor()
+    void SetColor(int c)
     {
-        color = (color + 1) % Core.Colors.Length;
+        if (c == color) return;
+        color = c;
         SetLabel(colorBtn, Core.Colors[color].Name);
         _ = Reload();
     }
@@ -637,7 +658,7 @@ class Overlay : Window
                             sub = cfg.Folder + "\nDépose tes images dedans (jpg, png, bmp, webp), puis rouvre la galerie.";
                             btn = "Ouvrir le dossier"; act = () => { Core.OpenFolder(cfg.Folder); Close(); };
                             break;
-                        case 4: title = "Aucun résultat"; sub = "Aucune image " + Core.Colors[color].Name.ToLowerInvariant() + " dans ce dossier."; btn = "Toutes les couleurs"; act = () => { color = Core.Colors.Length - 1; CycleColor(); }; break;
+                        case 4: title = "Aucun résultat"; sub = "Aucune image " + Core.Colors[color].Name.ToLowerInvariant() + " dans ce dossier."; btn = "Toutes les couleurs"; act = () => SetColor(0); break;
                         default: title = "Aucun résultat"; sub = "Aucun fichier ne correspond à « " + q + " »."; btn = "Effacer la recherche"; act = ClearSearch; break;
                     }
                 }
