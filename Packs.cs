@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -13,6 +14,7 @@ class PackWindow : Window
     readonly TextBlock detail = new() { Opacity = .75, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
     readonly Button go = new() { Content = L.T("Télécharger"), Padding = new Thickness(20, 6, 20, 6), Margin = new Thickness(0, 0, 8, 0) };
     readonly Button later = new() { Content = L.T("Plus tard"), Padding = new Thickness(20, 6, 20, 6) };
+    readonly List<Action> refresh = new();
     CancellationTokenSource? cts;
     bool working;
 
@@ -32,10 +34,33 @@ class PackWindow : Window
             Text = L.T("Télécharge des collections dans ton dossier de fonds. Seules les images sont gardées."),
             TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 8)
         });
-        boxes = Core.Packs.Select(p =>
+        boxes = Core.Packs.Select((p, i) =>
         {
-            var cb = new CheckBox { Content = p, IsChecked = true, Margin = new Thickness(0, 6, 0, 0) };
-            sp.Children.Add(cb);
+            var cb = new CheckBox { Content = p, VerticalAlignment = VerticalAlignment.Center };
+            var state = new TextBlock { Opacity = .6, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            var del = new Button { Content = L.T("Désinstaller"), Padding = new Thickness(12, 3, 12, 3) };
+            var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+            DockPanel.SetDock(del, Dock.Right); DockPanel.SetDock(state, Dock.Right);
+            row.Children.Add(del); row.Children.Add(state); row.Children.Add(cb);
+            void Refresh()
+            {
+                int n = Installed(p);
+                state.Text = n > 0 ? L.T("Installé · " + n + " images") : "";
+                del.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+                cb.IsChecked = n == 0 && i < Core.DefaultPacks && !cfg.PacksAsked;      // déjà là : pas retéléchargé par défaut
+            }
+            del.Click += async (_, _) =>
+            {
+                if (working) return;
+                var dir = Dir(p);
+                if (MessageBox.Show(this, L.T("Mettre le dossier « " + dir + " » à la corbeille ?"), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                del.IsEnabled = false;
+                bool ok = await Task.Run(() => Walls.Recycle(new[] { dir }));
+                info.Text = ok ? L.T("✓ " + p + " désinstallé.") : L.T("Suppression impossible (fichier utilisé ?)");
+                del.IsEnabled = true; Refresh();
+            };
+            Refresh(); refresh.Add(Refresh);
+            sp.Children.Add(row);
             return cb;
         }).ToArray();
         sp.Children.Add(new TextBlock { Text = L.T("Destination : " + cfg.Folder), Opacity = .6, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap });
@@ -73,8 +98,12 @@ class PackWindow : Window
         }
         bar.Visibility = Visibility.Collapsed; detail.Visibility = Visibility.Collapsed;
         info.Text = errors.Count > 0 ? "Terminé avec des erreurs :\n" + string.Join("\n", errors) : cts.IsCancellationRequested ? "Annulé." : total + " image(s) ajoutée(s). Ouvre la galerie pour les voir.";
-        working = false; later.Content = L.T("Fermer");
+        working = false; later.Content = L.T("Fermer"); go.IsEnabled = true; foreach (var b in boxes) b.IsEnabled = true;
+        foreach (var r in refresh) r();
     }
+
+    string Dir(string repo) => System.IO.Path.Combine(cfg.Folder, Core.PackFolder(repo));
+    int Installed(string repo) { try { return Directory.Exists(Dir(repo)) ? Core.ImageFiles(Dir(repo)).Count() : 0; } catch { return 0; } }
 
     static string Size(double b) => b >= 1 << 30 ? (b / (1 << 30)).ToString("0.00") + (L.En ? " GB" : " Go") : (b / 1048576).ToString("0.0") + (L.En ? " MB" : " Mo");
 

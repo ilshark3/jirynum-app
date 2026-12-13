@@ -196,7 +196,7 @@ public static class Core
     // ---------- Dossier local ----------
     public static bool IsImage(string p) => Ext.Contains(System.IO.Path.GetExtension(p).ToLowerInvariant());
 
-    static IEnumerable<string> ImageFiles(string folder) =>
+    public static IEnumerable<string> ImageFiles(string folder) =>
         Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Where(IsImage);
 
     public static List<string> ImagePaths(string folder)
@@ -218,7 +218,16 @@ public static class Core
     }
 
     // ---------- Collections de fonds d'écran (dépôts GitHub) ----------
-    public static readonly string[] Packs = { "dharmx/walls", "vyrx-dev/Wallpapers" };
+    public static readonly string[] Packs = { "dharmx/walls", "vyrx-dev/Wallpapers", "D3Ext/aesthetic-wallpapers", "linuxdotexe/nordic-wallpapers", "orangci/walls-catppuccin-mocha",
+        "DenverCoder1/minimalistic-wallpaper-collection", "AngelJumbo/gruvbox-wallpapers", "rose-pine/wallpapers", "dracula/wallpaper" };
+    public const int DefaultPacks = 2;
+    /// <summary>Nom du dossier d'une collection : le nom du dépôt, préfixé du propriétaire s'il est déjà pris par une collection précédente (Windows ignore la casse).</summary>
+    public static string PackFolder(string repo)
+    {
+        var name = repo.Split('/')[1];
+        bool taken = Packs.TakeWhile(p => p != repo).Any(p => p.Split('/')[1].Equals(name, StringComparison.OrdinalIgnoreCase));
+        return taken ? repo.Replace('/', '-') : name;
+    }      // cochées d'office à la première proposition ; les autres au choix
 
     /// <summary>État d'un téléchargement de collection, pour la barre de progression.</summary>
     public record PackProgress(string Name, bool Extracting, long Done, long Total, bool Estimated, double BytesPerSec);
@@ -239,7 +248,7 @@ public static class Core
     /// Relançable : les fichiers déjà présents et identiques sont conservés. Retourne le nombre d'images.</summary>
     public static async Task<int> DownloadPack(string repo, string destRoot, Action<PackProgress> report, CancellationToken ct)
     {
-        var name = repo.Split('/')[1];
+        var name = PackFolder(repo);
         var dest = System.IO.Path.Combine(destRoot, name);
         Directory.CreateDirectory(dest);
         Directory.CreateDirectory(AppDir);
