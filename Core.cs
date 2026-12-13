@@ -57,7 +57,8 @@ public class Config
 
     // Apparence (null = préréglage « Theme ») et fenêtre des paramètres
     public Look? Look { get; set; }
-    public List<Look> MyThemes { get; set; } = new();  // thèmes perso nommés
+    public List<Look> MyThemes { get; set; } = new();
+    public List<string> Hidden { get; set; } = new();     // images exclues de la rotation (gardées sur le disque et dans la galerie)  // thèmes perso nommés
     public int SettingsDesign { get; set; }            // ancien choix Colonne / Tuiles : lu, plus utilisé (chaque style a sa mise en page)
     public bool SameStyle { get; set; } = true;        // même style et thème pour la galerie et les paramètres
     public Look? GalleryLook { get; set; }             // thème de la galerie quand SameStyle est faux

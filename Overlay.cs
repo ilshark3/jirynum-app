@@ -313,7 +313,7 @@ class Overlay : Window
         new("apply", "Appliquer le fond", "Enter"), new("fav", "Ajouter aux favoris / retirer", "Ctrl+D"),
         new("random", "Fond au hasard", "Ctrl+R"), new("reveal", "Montrer dans l'Explorateur", "Ctrl+E"),
         new("delete", "Mettre à la corbeille", "Delete"), new("layout", "Changer de disposition", "Tab"),
-        new("search", "Aller à la recherche", "Ctrl+F"), new("prevpage", "Page précédente", "PageUp"), new("nextpage", "Page suivante", "PageDown"),
+        new("search", "Aller à la recherche", "Ctrl+F"), new("hide", "Exclure de la rotation / remettre", "Ctrl+H"), new("prevpage", "Page précédente", "PageUp"), new("nextpage", "Page suivante", "PageDown"),
     };
     internal static string KeyOf(Config c, string id) => c.GalleryKeys.TryGetValue(id, out var k) ? k : GalleryKeys.First(g => g.Id == id).Default;
 
@@ -372,6 +372,7 @@ class Overlay : Window
             case "delete": AskDelete(); break;
             case "layout": CycleStyle(); break;
             case "search": search.Focus(); break;
+            case "hide": ToggleHidden(); break;
             case "prevpage": ChangePage(-1); break;
             case "nextpage": ChangePage(1); break;
         }
@@ -399,7 +400,8 @@ class Overlay : Window
         string name = it.Nav < 0 ? "Page précédente" : it.Nav > 0 ? "Page suivante"
             : it.Project != null ? TypeLabel(it.Type) + (it.Video == null ? " (WE)" : "") + " · " + it.Title
             : it.Title ?? (it.Local != null ? System.IO.Path.GetFileNameWithoutExtension(it.Local) : it.Id);
-        caption.Text = (it.Nav == 0 && Library.IsFavorite(it.Key) ? "★ " : "") + name;
+        bool hidden = it.Local != null && cfg.Hidden.Contains(it.Local, StringComparer.OrdinalIgnoreCase);
+        caption.Text = (it.Nav == 0 && Library.IsFavorite(it.Key) ? "★ " : "") + (hidden ? "⊘ " : "") + name;
         meta.Text = it.W > 0 ? it.W + " × " + it.H : "";
         meta.Visibility = meta.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         status.Text = (Sel + 1) + " / " + cards.Count + (Core.IsOffline(source) ? "" : " · page " + page);      // position, à la place du nombre d'images
@@ -483,6 +485,18 @@ class Overlay : Window
             capSel = -1; Layout();
         }
         catch (Exception ex) { Log.Ex("Favori", ex); status.Text = "Erreur : " + ex.Message; }
+    }
+
+    // Ctrl+H : exclut l'image de la rotation (ou l'y remet), sans la supprimer
+    void ToggleHidden()
+    {
+        var f = Current()?.It.Local;
+        if (f == null) { status.Text = "Seules les images locales passent dans la rotation."; return; }
+        bool was = cfg.Hidden.RemoveAll(h => string.Equals(h, f, StringComparison.OrdinalIgnoreCase)) > 0;
+        if (!was) cfg.Hidden.Add(f);
+        try { cfg.Save(); } catch (Exception ex) { Log.Ex("Exclusion", ex); }
+        status.Text = was ? "Remis dans la rotation" : "Exclu de la rotation";
+        capSel = -1; Layout();
     }
 
     // Ctrl+E : montre le fichier dans l'Explorateur (galerie fermée pour le laisser voir)

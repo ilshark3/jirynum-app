@@ -53,9 +53,10 @@ sealed class Rotation
         else if (cfg.RotateSource == 1)
         {
             var favs = Library.Favorites.Select(Clone).ToList();
-            return await Task.Run(() => favs.Where(e => e.Exists).ToList(), ct);
+            return await Task.Run(() => favs.Where(e => e.Exists && !cfg.Hidden.Contains(e.Image ?? "", StringComparer.OrdinalIgnoreCase)).ToList(), ct);
         }
-        return await Task.Run(() => Core.ImagePaths(folder).Select(p => new Entry { Key = p, Image = p }).ToList(), ct);
+        var hidden = new HashSet<string>(cfg.Hidden, StringComparer.OrdinalIgnoreCase);      // « exclure de la rotation » (Ctrl+H dans la galerie)
+        return await Task.Run(() => Core.ImagePaths(folder).Where(p => !hidden.Contains(p)).Select(p => new Entry { Key = p, Image = p }).ToList(), ct);
     }
 
     static Entry Clone(Entry e) => new() { Key = e.Key, Image = e.Image, Project = e.Project, Preview = e.Preview, Title = e.Title, Type = e.Type, Video = e.Video };
