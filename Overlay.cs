@@ -675,8 +675,9 @@ class Overlay : Window
                 int so = SortOf("Local");
                 if (so > 0 && items.Count > 1)
                 {
-                    var all = items;      // date = dernière modification du fichier (≈ date d'ajout ou de téléchargement)
-                    items = await Task.Run(() => so == 3 ? all.OrderBy(_ => Random.Shared.Next()).ToList()
+                    // date = dernière modification du fichier (≈ date d'ajout) ; à date égale (images ajoutées par lots), ordre aléatoire
+                    var all = items.OrderBy(_ => Random.Shared.Next()).ToList();
+                    items = await Task.Run(() => so == 3 ? all
                         : so == 1 ? all.OrderByDescending(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList()
                         : all.OrderBy(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList(), ct);
                 }
@@ -699,7 +700,8 @@ class Overlay : Window
             }
             else if (source is Core.Fav or Core.Recent)
             {
-                var src = source == Core.Fav ? Library.Favorites.ToList() : Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key).ToList();
+                // favoris : ordre aléatoire à chaque chargement
+                var src = source == Core.Fav ? Library.Favorites.OrderBy(_ => Random.Shared.Next()).ToList() : Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key).ToList();
                 items = await Task.Run(() => src.Where(e => e.Exists).Select(e => e.ToItem())
                     .Where(i => q == "" || (i.Title ?? System.IO.Path.GetFileName(i.Local ?? "")).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList(), ct);
                 if (items.Count == 0)
