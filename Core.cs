@@ -809,7 +809,7 @@ public static class Core
                 var url = $"https://wallhaven.cc/api/v1/search?q={e}&sorting={(q == "" ? "toplist" : "relevance")}&purity=100&page={page}"
                           + (orient == 2 ? "" : orient == 0 ? "&ratios=landscape" : "&ratios=portrait")
                           + (minW > 0 ? $"&atleast={minW}x{minH}" : "")
-                          + (col.Wh != "" ? "&colors=" + col.Wh : "")
+                          + (col.Wh != "" ? "&colors=" + col.Wh + "&topRange=1y" : "")      // le top du mois par défaut n'a qu'une page par couleur
                           + (key == "" ? "" : $"&apikey={Uri.EscapeDataString(key)}");
                 using var d = await Json(url, ct);
                 var items = d.RootElement.GetProperty("data").EnumerateArray().Select(x => new Item
