@@ -60,7 +60,7 @@ class MainWindow : Window
     readonly TextBox weFolder = new(), folder = new();
     readonly TextBlock weInfo = new(), info = new(), cacheInfo = new();
     readonly Slider blur = new() { Minimum = 0, Maximum = 100, SmallChange = 5, LargeChange = 20, TickFrequency = 5, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock blurLbl = new() { Width = 100, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };      // même largeur que les étiquettes d'arrondi : curseurs alignés
+    readonly TextBlock blurLbl = ValueLbl();
     readonly ComboBox style = Combo(), fit = Combo(), uiScale = Combo();
     static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
     readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch(), bgStart = Switch();
@@ -629,7 +629,7 @@ class MainWindow : Window
             new Section("Galerie", "\uE8A9", new[]
             {
                 new Item("Disposition des cartes", "Tab dans la galerie change aussi la disposition", style),
-                new Item("Flou de l'arrière-plan", "Derrière la galerie, à son ouverture", new StackPanel { Orientation = Orientation.Horizontal, Children = { blur, blurLbl } }),
+                new Item("Flou de l'arrière-plan", "Derrière la galerie, à son ouverture", new StackPanel { Orientation = Orientation.Horizontal, Children = { blurLbl, blur } }),
             }),
             new Section("Arrondis", "\uE8D2", new[]
             {
@@ -947,15 +947,18 @@ class MainWindow : Window
         return row;
     }
 
+    // Valeur à gauche du curseur : le curseur finit au bord droit, comme les listes et les interrupteurs
+    static TextBlock ValueLbl() => new() { Width = 64, Margin = new Thickness(0, 0, 12, 0), TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+
     UIElement Slide(string name, double min, double max, double step, Func<Look, double> get, Action<Look, double> set, Func<double, string> fmt)
     {
         var s = new Slider { Minimum = min, Maximum = max, SmallChange = step, LargeChange = step * 4, TickFrequency = step, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(s, L.T(name));
-        var lbl = new TextBlock { Width = 100, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var lbl = ValueLbl();
         s.ValueChanged += (_, _) => { lbl.Text = fmt(s.Value); Changed(l => set(l, s.Value)); };
         loaders.Add(() => { s.Value = Math.Clamp(get(look), min, max); lbl.Text = fmt(s.Value); });
         var p = new StackPanel { Orientation = Orientation.Horizontal };
-        p.Children.Add(s); p.Children.Add(lbl);
+        p.Children.Add(lbl); p.Children.Add(s);
         return p;
     }
 
