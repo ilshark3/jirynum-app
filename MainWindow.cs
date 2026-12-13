@@ -261,7 +261,7 @@ class MainWindow : Window
         AddHandler(LostKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) => { if (dirty && e.OriginalSource is TextBox) AutoSave(); }));
         Closing += (_, _) => { if (dirty || autoSave.IsEnabled) Save(); };
         // Le cadre du message n'apparaît que s'il y a un message
-        DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(msg, (_, _) => ShowMsgBox());
+        L.Watch(msg, ShowMsgBox);
         foreach (var tb in new[] { msg, info, weInfo, cacheInfo, dupInfo, contrast }) L.Hook(tb);      // messages traduits en anglais
 
         pages = BuildPages();

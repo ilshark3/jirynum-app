@@ -30,8 +30,17 @@ static class L
     }
 
     /// <summary>Traduit le texte d'un TextBlock à chaque fois qu'il change (messages, état, légendes).</summary>
-    public static void Hook(TextBlock tb) =>
-        DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(tb, (_, _) => { if (En) { var t = T(tb.Text); if (t != tb.Text) tb.Text = t; } });
+    public static void Hook(TextBlock tb) => Watch(tb, () => { if (En) { var t = T(tb.Text); if (t != tb.Text) tb.Text = t; } });
+
+    /// <summary>Appelle « a » quand le texte change, seulement tant que le TextBlock est affiché :
+    /// AddValueChanged seul garde le TextBlock, donc toute sa fenêtre fermée, en mémoire pour toujours.</summary>
+    public static void Watch(TextBlock tb, Action a)
+    {
+        var d = DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock));
+        EventHandler h = (_, _) => a();
+        tb.Loaded += (_, _) => { d.RemoveValueChanged(tb, h); d.AddValueChanged(tb, h); a(); };
+        tb.Unloaded += (_, _) => d.RemoveValueChanged(tb, h);
+    }
 
     static readonly List<(Regex, string)> Templates = new();
     static readonly Dictionary<string, string> Map = new();
