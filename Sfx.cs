@@ -3,11 +3,15 @@ using System.Media;
 
 namespace WallSwitch;
 
-/// <summary>Sons d'interface discrets, synthétisés en mémoire (aucun fichier audio). Coupés par Paramètres › Général › Sons de l'interface.</summary>
+/// <summary>Sons d'interface discrets, synthétisés en mémoire, sauf le clic des boutons (Sons\clic.wav, intégré à l'exe). Coupés par Paramètres › Général › Sons de l'interface.</summary>
 static class Sfx
 {
     public static bool On = true;
-    public enum Kind { Tick, Tab, On, Off, Open, Close, Apply }
+    public enum Kind { Tick, Tab, On, Off, Open, Close, Apply, Clic }
+
+    /// <summary>Clic sur n'importe quel bouton de l'application ; onglets et interrupteurs (ToggleButton) gardent leur propre son.</summary>
+    public static void HookClicks() => System.Windows.EventManager.RegisterClassHandler(typeof(System.Windows.Controls.Primitives.ButtonBase),
+        System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new System.Windows.RoutedEventHandler((s, _) => { if (s is not System.Windows.Controls.Primitives.ToggleButton) Play(Kind.Clic); }));
     const int Rate = 44100;
     static readonly Dictionary<Kind, byte[]> cache = new();
     static long last;
@@ -21,7 +25,7 @@ static class Sfx
         try
         {
             byte[] wav;
-            lock (cache) if (!cache.TryGetValue(k, out wav!)) cache[k] = wav = Wav(Make(k));
+            lock (cache) if (!cache.TryGetValue(k, out wav!)) cache[k] = wav = k == Kind.Clic ? File("clic.wav") : Wav(Make(k));
             using var p = new SoundPlayer(new MemoryStream(wav, false));
             p.Play();      // asynchrone : un nouveau son remplace le précédent
         }
@@ -61,6 +65,12 @@ static class Sfx
         for (int i = 0; i < a.Length; i++) s[i] += a[i];
         for (int i = 0; i < b.Length; i++) s[i + o] += b[i];
         return s;
+    }
+
+    static byte[] File(string name)      // WAV PCM intégré à l'exe (Sons\)
+    {
+        using var src = typeof(Sfx).Assembly.GetManifestResourceStream(name)!;
+        using var ms = new MemoryStream(); src.CopyTo(ms); return ms.ToArray();
     }
 
     static byte[] Wav(float[] s)

@@ -145,7 +145,7 @@ static class Program
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Ex("Tâche", e.Exception); e.SetObserved(); };
         var cfg = Config.Load();
         try { L.WriteTexts(); } catch (Exception ex) { Log.Ex("Textes", ex); }
-        L.Set(cfg.Language); Motion.On = cfg.Animations; Sfx.On = cfg.Sounds;
+        L.Set(cfg.Language); Motion.On = cfg.Animations; Sfx.On = cfg.Sounds; Sfx.HookClicks();
         Log.Write("Démarrage de Jirynum");
         try { Core.RepairStartup(cfg); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
         Core.EnsureFolder(cfg);       // dossier de fonds par défaut : C:\Users\<nom>\wallpapers

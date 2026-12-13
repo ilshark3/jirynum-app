@@ -17,6 +17,9 @@
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Sons\clic.wav" LogicalName="clic.wav" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Le ramasse-miettes privilégie une mémoire basse (un peu plus de CPU, négligeable pour cette application) -->
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
   </ItemGroup>
