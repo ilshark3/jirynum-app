@@ -393,7 +393,7 @@ class MainWindow : Window
             new Section("Accès rapide", "", new[]
             {
                 new Item("Raccourci sur le Bureau", null, desk),
-                new Item("Menu Démarrer", "WallSwitch apparaît dans la liste des applications", startMenu),
+                new Item("Ajouter au menu Démarrer", null, startMenu),
             }, "Pour épingler à la barre des tâches ou à l'accueil du menu Démarrer : clic droit sur WallSwitch dans le menu Démarrer, puis « Épingler ». Windows ne laisse pas une application s'épingler elle-même."),
             new Section("Réinitialisation", "", new[]
             {
