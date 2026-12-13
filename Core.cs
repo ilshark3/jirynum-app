@@ -25,7 +25,8 @@ public class Config
     public string Folder { get; set; } = "";          // vide = pas encore de dossier
     public int Style { get; set; }
     public bool Accent { get; set; } = true;
-    public bool WindowsColors { get; set; } = true;      // le thème des paramètres impose à Windows le mode sombre / clair et l'accent
+    public bool WindowsColors { get; set; } = true;
+    public bool StartInBackground { get; set; } = true;  // lancé avec Windows : seulement l'icône ; sinon les paramètres s'ouvrent      // le thème des paramètres impose à Windows le mode sombre / clair et l'accent
     public bool Startup { get; set; }
     public string LiveVideo { get; set; } = "";      // fond vidéo en cours (lu par l'application elle-même), relancé au démarrage
     public string WeFolder { get; set; } = "";       // dossier de Wallpaper Engine (vide = détection automatique via Steam)
@@ -385,7 +386,7 @@ public static class Core
         var exe = Environment.ProcessPath!;
         if (System.IO.Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             exe = System.IO.Path.ChangeExtension(Environment.GetCommandLineArgs()[0], ".exe");
-        k.SetValue("WallSwitch", "\"" + exe + "\"");
+        k.SetValue("WallSwitch", "\"" + exe + "\" --demarrage");      // --demarrage : lancé par Windows (voir StartInBackground)
     }
 
     public static (byte r, byte g, byte b) Dominant(string path)

@@ -61,7 +61,7 @@ class MainWindow : Window
     readonly TextBlock weInfo = new(), info = new(), cacheInfo = new();
     readonly ComboBox blur = Combo(), style = Combo(), fit = Combo(), uiScale = Combo();
     static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
-    readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch();
+    readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch(), bgStart = Switch();
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly Dictionary<string, TextBox> keys = new();
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -197,7 +197,9 @@ class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         folder.Text = c.Folder; weFolder.Text = c.WeFolder;
-        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent; animations.IsChecked = c.Animations; winColors.IsChecked = c.WindowsColors;
+        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent; animations.IsChecked = c.Animations; winColors.IsChecked = c.WindowsColors; bgStart.IsChecked = c.StartInBackground;
+        void BgShown() => bgStart.Visibility = startup.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;      // la ligne suit (voir Items)
+        BgShown(); startup.Checked += (_, _) => BgShown(); startup.Unchecked += (_, _) => BgShown();
         void AnimChanged()      // les modèles animés sont lus à la construction : la fenêtre est reconstruite, comme pour la langue
         {
             if (!IsLoaded || (animations.IsChecked == true) == cfg.Animations) return;
@@ -300,6 +302,7 @@ class MainWindow : Window
                 new Item("Taille de l'interface", "Paramètres et barres de la galerie", uiScale),
                 new Item("Animations", "Fondus et transitions. Coupées, elles soulagent un peu le processeur", animations),
                 new Item("Lancer WallSwitch au démarrage de Windows", null, startup),
+                new Item("Démarrer en arrière-plan", "Seulement l'icône près de l'horloge. Sinon, les paramètres s'ouvrent", bgStart),
                 new Item("Adapter la couleur d'accent de Windows", "Elle suit le fond d'écran choisi", accent),
             }),
             new Section("Stockage", "", new[]
@@ -1006,16 +1009,18 @@ class MainWindow : Window
     {
         double pad = compact ? 12 : 18;
         var cards = new List<StackPanel>();
+        var firstCtrl = new List<FrameworkElement?>();
         foreach (var it in s.Items)
         {
-            if (it.Title != "" || cards.Count == 0) cards.Add(new StackPanel());
             var c = it.Ctrl == null ? null : Take(it.Ctrl);
+            if (it.Title != "" || cards.Count == 0) { cards.Add(new StackPanel()); firstCtrl.Add(c); }
             cards[^1].Children.Add(Line(ItemText(it), c, !it.Wide, new Thickness(20, cards[^1].Children.Count == 0 ? pad : 0, 20, pad)));
         }
         var sp = new StackPanel();
         for (int i = 0; i < cards.Count; i++)
         {
             var b = Res(new Border { Child = cards[i], Margin = new Thickness(0, i == 0 ? 0 : 3, 0, 0) }, Border.BackgroundProperty, "WsPanel");
+            if (firstCtrl[i] is { } fc) b.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = fc });      // contrôle masqué = ligne masquée
             panelCards.Add((b, i == 0, i == cards.Count - 1));
             sp.Children.Add(b);
         }
@@ -1241,7 +1246,7 @@ class MainWindow : Window
 
         cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex); cfg.WeFolder = weFolder.Text.Trim();
         cfg.Style = Math.Max(0, style.SelectedIndex);
-        cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true; cfg.WindowsColors = winColors.IsChecked == true;
+        cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true; cfg.WindowsColors = winColors.IsChecked == true; cfg.StartInBackground = bgStart.IsChecked == true;
         cfg.Fit = Math.Max(0, fit.SelectedIndex);
         cfg.RotateOn = rotOn.IsChecked == true; cfg.RotateShuffle = rotShuffle.IsChecked == true; cfg.RotatePerMonitor = rotPerScreen.IsChecked == true;
         cfg.RotateMinutes = Intervals[Math.Max(0, rotEvery.SelectedIndex)]; cfg.RotateSource = Math.Max(0, rotSrc.SelectedIndex);

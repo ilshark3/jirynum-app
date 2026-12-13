@@ -253,6 +253,7 @@ static class Program
         // Premier lancement : propose d'abord les collections de fonds d'écran, puis ouvre la page de l'application
         if (!cfg.PacksAsked) _ = app.Dispatcher.InvokeAsync(() => new PackWindow(cfg).Show());
         if (!cfg.FirstRunDone) ShowMain("Fonds d'écran");
+        else if (!cfg.StartInBackground && Environment.GetCommandLineArgs().Contains("--demarrage")) ShowMain();
 
         app.Run();
     }
