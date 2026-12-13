@@ -220,6 +220,7 @@ class Overlay : Window
         colorBtn.Visibility = Visibility.Visible;      // source de départ : dossier local
         sortBtn = IconBtn("\uE8CB", Sorts["Local"][0], "Trier par", ShowSort);
         AddChevron(sortBtn, Sorts.Values.SelectMany(x => x));
+        AddChevron(styleBtn, StyleNames, false);      // largeur du plus long nom : changer de disposition ne change pas la barre
         UpdateSort();
         screenBtn = IconBtn("", "Tous les écrans", "Écran sur lequel appliquer l'image", CycleScreen);
         screenBtn.Visibility = monitors.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -267,16 +268,19 @@ class Overlay : Window
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 24, 0, 0)
         });
+        bar.Loaded += (_, _) => Dispatcher.BeginInvoke(PlaceBar, System.Windows.Threading.DispatcherPriority.Loaded);
         return bar;
     }
 
-    // La barre se place juste au-dessus de la bande des cartes (sa hauteur dépend de la disposition)
+    // La barre ne bouge jamais : hauteur = au-dessus de la plus haute des dispositions ; bord gauche fixé au premier affichage
+    // (un bouton qui apparaît ou un texte plus long l'allonge vers la droite, sans la décaler)
+    double barLeft = -1;
     void PlaceBar()
     {
-        var s = Styles[cfg.Style];
-        double k = Width / 1920.0, mh = Math.Max(s.H0 * 1.25, s.SH) * k, top = Height / 2 + 30 - mh / 2 - s.Rise * k;
+        double k = Width / 1920.0, top = Styles.Min(s => Height / 2 + 30 - Math.Max(s.H0 * 1.25, s.SH) * k / 2 - s.Rise * k);
         bar.VerticalAlignment = VerticalAlignment.Bottom;
-        bar.Margin = new Thickness(0, 0, 0, Math.Min(Height - top + 28 * k, Height - 90 * k));
+        if (barLeft < 0 && bar.IsLoaded) { barLeft = Math.Max(0, (ActualWidth - bar.TransformToAncestor(this).TransformBounds(new Rect(bar.RenderSize)).Width) / 2); bar.HorizontalAlignment = HorizontalAlignment.Left; }
+        bar.Margin = new Thickness(Math.Max(0, barLeft), 0, 0, Math.Min(Height - top + 28 * k, Height - 90 * k));
     }
 
     void ScheduleSearch()
@@ -453,12 +457,12 @@ class Overlay : Window
         .Select(i => (Core.Colors[i].Name, i == 0 ? null : "#" + Core.Colors[i].Wh, (Action)(() => SetColor(i)))));
 
     // ▾ : ouvre la liste. Le texte du bouton prend la largeur du plus long choix : la liste, de la même largeur, n'en coupe aucun
-    static void AddChevron(Button b, IEnumerable<string> choices)
+    static void AddChevron(Button b, IEnumerable<string> choices, bool chevron = true)
     {
         var lbl = (TextBlock)((StackPanel)b.Content).Children[1];
         lbl.Loaded += (_, _) => lbl.MinWidth = choices.Max(s => new FormattedText(L.T(s), System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(lbl.FontFamily, lbl.FontStyle, lbl.FontWeight, lbl.FontStretch), lbl.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(lbl).PixelsPerDip).WidthIncludingTrailingWhitespace);
-        ((StackPanel)b.Content).Children.Add(new TextBlock { Text = "", FontFamily = IconFont, FontSize = 10, Opacity = .6, Margin = new Thickness(8, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        if (chevron) ((StackPanel)b.Content).Children.Add(new TextBlock { Text = "", FontFamily = IconFont, FontSize = 10, Opacity = .6, Margin = new Thickness(8, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center });
     }
 
     // Liste déroulante sous un bouton de la barre (sources, couleurs)
