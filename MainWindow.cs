@@ -1231,7 +1231,7 @@ class MainWindow : Window
         if (MessageBox.Show(this, L.T($"Mettre {files.Count} doublon(s) à la corbeille ?\nUn exemplaire de chaque image est gardé."), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         dupDelete.IsEnabled = false;
         bool ok = await Task.Run(() => Walls.Recycle(files));
-        foreach (var f in files) Library.Forget(f);
+        foreach (var f in files) if (!File.Exists(f)) Library.Forget(f);      // un fichier resté en place (corbeille refusée) garde ses favoris et son historique
         dupDelete.IsEnabled = true; dupDelete.Visibility = Visibility.Collapsed; dups = null;
         dupInfo.Text = ok ? $"✓ {files.Count} doublon(s) mis à la corbeille." : "⚠ Certains fichiers n'ont pas pu être supprimés (utilisés par une autre application ?).";
         RefreshInfo();
