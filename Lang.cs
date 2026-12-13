@@ -217,7 +217,7 @@ static class L
         ("Rotation automatique (chaque minute)", "Automatic rotation (every minute)"), ("Rotation automatique (toutes les {0} min)", "Automatic rotation (every {0} min)"), ("Quitter", "Quit"),
 
         // Collections GitHub
-        ("Télécharger", "Download"), ("Plus tard", "Later"), ("Annuler", "Cancel"), ("Fermer", "Close"), ("WallSwitch – Fonds d'écran locaux", "WallSwitch – Local wallpapers"),
+        ("Télécharger", "Download"), ("Plus tard", "Later"), ("Annuler", "Cancel"), ("Fermer", "Close"), ("Réduire", "Minimize"), ("Agrandir", "Maximize"), ("WallSwitch – Fonds d'écran locaux", "WallSwitch – Local wallpapers"),
         ("Ajouter des fonds d'écran locaux ?", "Add local wallpapers?"),
         ("Télécharge des collections dans ton dossier de fonds. Seules les images sont gardées.", "Download collections into your wallpaper folder. Only images are kept."),
         ("Destination : {0}", "Destination: {0}"),

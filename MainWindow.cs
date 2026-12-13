@@ -881,6 +881,36 @@ class MainWindow : Window
 
     [System.Runtime.InteropServices.DllImport("dwmapi")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
 
+    // Barre de titre dessinée par l'application : boutons réduire / agrandir / fermer au style des boutons du thème.
+    // La fenêtre garde le redimensionnement, le glisser, le double-clic et l'ancrage aux bords de Windows.
+    static void TitleBar(Window w)
+    {
+        System.Windows.Shell.WindowChrome.SetWindowChrome(w, new System.Windows.Shell.WindowChrome
+            { CaptionHeight = 34, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0, 0, 0, 1), UseAeroCaptionButtons = false });
+        static string Cap(string name, string glyph, string cmd, string tip, string hover, string hoverFg) =>
+            $"<Button x:Name='{name}' Command='{{x:Static SystemCommands.{cmd}}}' Content='{glyph}' AutomationProperties.Name='{tip}' ToolTip='{tip}' shell:WindowChrome.IsHitTestVisibleInChrome='True' Focusable='False' Width='40' Height='28' Margin='2,0,0,0'>" +
+            "<Button.Template><ControlTemplate TargetType='Button'><Border x:Name='b' Background='Transparent' CornerRadius='{DynamicResource WsButtonRadius}'>" +
+            "<TextBlock x:Name='g' Text='{TemplateBinding Content}' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' FontSize='10' Foreground='{DynamicResource WsText}' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+            $"<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{hover}'/><Setter TargetName='g' Property='Foreground' Value='{hoverFg}'/></Trigger></ControlTemplate.Triggers>" +
+            "</ControlTemplate></Button.Template></Button>";
+        var xaml = "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' xmlns:shell='clr-namespace:System.Windows.Shell;assembly=PresentationFramework' TargetType='Window'>" +
+            "<Border x:Name='root' Background='{TemplateBinding Background}'><DockPanel>" +
+            "<DockPanel DockPanel.Dock='Top' Height='34'><StackPanel DockPanel.Dock='Right' Orientation='Horizontal' Margin='0,0,4,0' VerticalAlignment='Center'>" +
+            Cap("min", "&#xE921;", "MinimizeWindowCommand", L.T("Réduire"), "{DynamicResource WsFieldHover}", "{DynamicResource WsText}") +
+            Cap("max", "&#xE922;", "MaximizeWindowCommand", L.T("Agrandir"), "{DynamicResource WsFieldHover}", "{DynamicResource WsText}") +
+            Cap("close", "&#xE8BB;", "CloseWindowCommand", L.T("Fermer"), "#C42B1C", "White") +
+            "</StackPanel><TextBlock Text='{TemplateBinding Title}' Margin='14,0,0,0' VerticalAlignment='Center' FontSize='{DynamicResource WsSmall}' Foreground='{DynamicResource WsText2}'/></DockPanel>" +
+            "<AdornerDecorator><ContentPresenter/></AdornerDecorator></DockPanel></Border>" +
+            "<ControlTemplate.Triggers>" +
+            "<Trigger Property='WindowState' Value='Maximized'><Setter TargetName='root' Property='Padding' Value='7'/><Setter TargetName='max' Property='Content' Value='&#xE923;'/></Trigger>" +
+            "<Trigger Property='ResizeMode' Value='NoResize'><Setter TargetName='min' Property='Visibility' Value='Collapsed'/><Setter TargetName='max' Property='Visibility' Value='Collapsed'/></Trigger>" +
+            "</ControlTemplate.Triggers></ControlTemplate>";
+        w.Template = (ControlTemplate)XamlReader.Parse(xaml);
+        w.CommandBindings.Add(new CommandBinding(SystemCommands.MinimizeWindowCommand, (_, _) => SystemCommands.MinimizeWindow(w)));
+        w.CommandBindings.Add(new CommandBinding(SystemCommands.MaximizeWindowCommand, (_, _) => { if (w.WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(w); else SystemCommands.MaximizeWindow(w); }));
+        w.CommandBindings.Add(new CommandBinding(SystemCommands.CloseWindowCommand, (_, _) => SystemCommands.CloseWindow(w)));
+    }
+
     /// <summary>Couleurs, police et arrondis du thème appliqués à une fenêtre (paramètres, collections GitHub).</summary>
     internal static (Color Bg, Color Panel) Paint(Window w, Theme t)
     {
@@ -902,6 +932,7 @@ class MainWindow : Window
             DwmSetWindowAttribute(h, 35, ref cap, 4); DwmSetWindowAttribute(h, 36, ref txt, 4);
         }
         if (new System.Windows.Interop.WindowInteropHelper(w).Handle == IntPtr.Zero) w.SourceInitialized += (_, _) => Caption(); else Caption();
+        if (System.Windows.Shell.WindowChrome.GetWindowChrome(w) == null) TitleBar(w);
         w.Resources["WsBg"] = B(bg); w.Resources["WsPanel"] = B(panel);
         w.Resources["WsField"] = B(t.Field); w.Resources["WsFieldHover"] = B(t.FieldHover);
         w.Resources["WsText"] = B(t.Text); w.Resources["WsText2"] = B(t.Text2); w.Resources["WsBorder"] = B(t.Border);
