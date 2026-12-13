@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace WallSwitch;
 
@@ -42,9 +43,7 @@ static class Sfx
             if (vol == 0) return;
             byte[] wav;
             lock (cache) if (!cache.TryGetValue(key, out wav!)) cache[key] = wav = Pin(Wav(Make(k, 1 + (v - Variants / 2) * 0.015), vol / 20.0));
-            // Windows lit le son dans notre mémoire pendant qu'il joue : le tableau est épinglé (ne bouge jamais), sinon le ramasse-miettes
-            // le déplace quand la galerie alloue beaucoup, et le son grésille ou se coupe. Asynchrone : un nouveau son remplace le précédent.
-            PlaySound(System.Runtime.InteropServices.Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0), IntPtr.Zero, 0x0004 | 0x0001 | 0x0002);      // SND_MEMORY | SND_ASYNC | SND_NODEFAULT
+            Out(wav);
         }
         catch (Exception ex) { Log.Ex("Son", ex); On = false; }      // pas de carte son : on n'insiste pas
     }
@@ -107,7 +106,42 @@ static class Sfx
         return s;
     }
 
-    [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
+    // Une seule sortie audio, ouverte au premier son et gardée : PlaySound ouvrait et refermait la carte son à chaque son,
+    // et beaucoup de sons d'affilée la faisaient décrocher une dizaine de secondes. Un nouveau son remplace le précédent (waveOutReset).
+    // Windows lit le son dans notre mémoire pendant qu'il joue : le tableau est épinglé (ne bouge jamais), sinon le ramasse-miettes le déplace.
+    static IntPtr dev, hdr;
+    static void Out(byte[] wav)
+    {
+        lock (cache)      // sons immédiats (fil de l'interface) et différés (Task.Delay) : jamais deux à la fois sur la sortie
+        {
+            for (int tries = 0; ; tries++)
+            {
+                if (dev == IntPtr.Zero)
+                {
+                    var f = new WaveFmt { Tag = 1, Channels = 1, Rate = Rate, Bytes = Rate * 2, Align = 2, Bits = 16 };
+                    if (waveOutOpen(out dev, uint.MaxValue, ref f, IntPtr.Zero, IntPtr.Zero, 0) != 0) { dev = IntPtr.Zero; throw new IOException("waveOutOpen"); }
+                    if (hdr == IntPtr.Zero) hdr = Marshal.AllocHGlobal(Marshal.SizeOf<WaveHdr>());
+                    Marshal.StructureToPtr(new WaveHdr(), hdr, false);
+                }
+                waveOutReset(dev);
+                waveOutUnprepareHeader(dev, hdr, Marshal.SizeOf<WaveHdr>());
+                Marshal.StructureToPtr(new WaveHdr { Data = Marshal.UnsafeAddrOfPinnedArrayElement(wav, 44), Length = wav.Length - 44 }, hdr, false);      // 44 : en-tête WAV
+                if (waveOutPrepareHeader(dev, hdr, Marshal.SizeOf<WaveHdr>()) == 0 && waveOutWrite(dev, hdr, Marshal.SizeOf<WaveHdr>()) == 0) return;
+                waveOutClose(dev); dev = IntPtr.Zero;      // casque débranché, autre sortie : on rouvre une fois
+                if (tries > 0) return;
+            }
+        }
+    }
+    struct WaveFmt { public short Tag, Channels; public int Rate, Bytes; public short Align, Bits, Extra; }
+#pragma warning disable CS0649      // champs remplis par Windows
+    struct WaveHdr { public IntPtr Data; public int Length, Recorded; public IntPtr User; public int Flags, Loops; public IntPtr Next, Reserved; }
+#pragma warning restore CS0649
+    [DllImport("winmm.dll")] static extern int waveOutOpen(out IntPtr h, uint device, ref WaveFmt f, IntPtr cb, IntPtr inst, int flags);
+    [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr h);
+    [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr h);
+    [DllImport("winmm.dll")] static extern int waveOutPrepareHeader(IntPtr h, IntPtr hdr, int size);
+    [DllImport("winmm.dll")] static extern int waveOutUnprepareHeader(IntPtr h, IntPtr hdr, int size);
+    [DllImport("winmm.dll")] static extern int waveOutWrite(IntPtr h, IntPtr hdr, int size);
     static byte[] Pin(byte[] src) { var a = GC.AllocateArray<byte>(src.Length, pinned: true); src.CopyTo(a, 0); return a; }      // tas épinglé : adresse fixe pour toujours
 
     static byte[] Wav(float[] s, double gain)
