@@ -117,7 +117,7 @@ class MainWindow : Window
         tb.SetResourceReference(TextBlock.ForegroundProperty, "WsText2"); tb.SetResourceReference(TextBlock.FontSizeProperty, "WsSmall");
         return tb;
     }
-    static TextBlock Glyph(string g, double size) => new() { Text = g, FontFamily = new FontFamily(Icons), FontSize = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    internal static TextBlock Glyph(string g, double size) => new() { Text = g, FontFamily = new FontFamily(Icons), FontSize = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
     /// <summary>Retire un contrôle de son parent actuel : les contrôles sont réutilisés d'un design à l'autre.</summary>
     static FrameworkElement Take(UIElement e)
@@ -132,7 +132,7 @@ class MainWindow : Window
     }
 
     const string Ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";
-    static ControlTemplate Tpl(string xaml) => (ControlTemplate)XamlReader.Parse(xaml);
+    internal static ControlTemplate Tpl(string xaml) => (ControlTemplate)XamlReader.Parse(xaml);
 
     // Interrupteur : piste arrondie, pastille qui glisse, couleur d'accent quand il est activé
     static ControlTemplate SwitchTpl => Tpl(      // le rond glisse d'un côté à l'autre (durée nulle sans animations)
@@ -149,7 +149,7 @@ class MainWindow : Window
     static CheckBox Switch() => new() { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
 
     // Navigation : lignes de 40 px, arrondi des boutons ; survol = fond neutre, page active = fond teinté de l'accent (les deux ne se confondent pas)
-    static string NavXaml =>      // propriété : la durée des fondus suit le réglage « Animations »
+    internal static string NavXaml =>      // propriété : la durée des fondus suit le réglage « Animations »
         $"<ControlTemplate {Ns} TargetType='RadioButton'><Grid Background='Transparent' Height='40' Margin='12,2'>" +
         "<Border x:Name='hov' CornerRadius='{DynamicResource WsButtonRadius}' Background='{DynamicResource WsField}' Opacity='0'/>" +
         "<Border x:Name='sel' CornerRadius='{DynamicResource WsButtonRadius}' Background='{DynamicResource WsAccentSoft}' Opacity='0'/>" +

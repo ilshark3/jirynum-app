@@ -524,7 +524,15 @@ class Overlay : Window
         ["Wallhaven"] = new[] { "Populaires", "Plus récents", "Plus vus", "Plus aimés", "Tendances" },      // ordre = valeurs lues par Core.Online
         [Core.Fav] = new[] { "Aléatoire", "Plus récents", "Plus anciens" },                                    // date = ajout aux favoris
     };
-    int SortOf(string s) => Sorts.TryGetValue(s, out var o) && cfg.Sort.TryGetValue(s, out var i) && i > 0 && i < o.Length ? i : 0;
+    internal static int SortOf(Config cfg, string s) => Sorts.TryGetValue(s, out var o) && cfg.Sort.TryGetValue(s, out var i) && i > 0 && i < o.Length ? i : 0;
+    int SortOf(string s) => SortOf(cfg, s);
+    // date = dernière modification du fichier (≈ date d'ajout) ; à date égale (images ajoutées par lots), ordre aléatoire
+    internal static List<Item> SortLocal(List<Item> items, int so)
+    {
+        if (so == 0 || items.Count < 2) return items;
+        var all = items.OrderBy(_ => Random.Shared.Next()).ToList();
+        return so == 3 ? all : so == 1 ? all.OrderByDescending(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList() : all.OrderBy(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList();
+    }
     void UpdateSort()
     {
         sortBtn.Visibility = Sorts.ContainsKey(source) ? Visibility.Visible : Visibility.Collapsed;
@@ -673,15 +681,8 @@ class Overlay : Window
                     items = await Task.Run(() => Core.FilterByColor(all, color, ((IProgress<int>)prog).Report, ct), ct);
                     if (items.Count == 0) code = 4;
                 }
-                int so = SortOf("Local");
-                if (so > 0 && items.Count > 1)
-                {
-                    // date = dernière modification du fichier (≈ date d'ajout) ; à date égale (images ajoutées par lots), ordre aléatoire
-                    var all = items.OrderBy(_ => Random.Shared.Next()).ToList();
-                    items = await Task.Run(() => so == 3 ? all
-                        : so == 1 ? all.OrderByDescending(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList()
-                        : all.OrderBy(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList(), ct);
-                }
+                int so = SortOf("Local"); var unsorted = items;
+                if (so > 0) items = await Task.Run(() => SortLocal(unsorted, so), ct);
                 if (items.Count == 0)
                 {
                     btn = "Ouvrir les paramètres"; act = openSettings;
