@@ -62,7 +62,7 @@ class PackWindow : Window
                 if (MessageBox.Show(this, L.T("Mettre le dossier « " + dir + " » à la corbeille ?"), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 del.IsEnabled = false;
                 bool ok = await Task.Run(() => Walls.Recycle(new[] { dir }));
-                info.Text = ok ? L.T("✓ " + p + " désinstallé.") : L.T("Suppression impossible (fichier utilisé ?)");
+                info.Text = ok ? L.T("" + p + " désinstallé.") : L.T("Suppression impossible (fichier utilisé ?)");
                 del.IsEnabled = true; Refresh();
             };
             Refresh(); refresh.Add(Refresh);

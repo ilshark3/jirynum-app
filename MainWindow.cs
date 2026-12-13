@@ -332,7 +332,7 @@ class MainWindow : Window
             clear.IsEnabled = false;
             var keep = Library.Protected();
             var (n, b) = await Task.Run(() => Walls.TrimCache(0, keep));
-            msg.Text = $"✓ Cache vidé : {n} fichier(s), {Walls.Mo(b)} libérés (favoris et derniers fonds gardés)";
+            msg.Text = $"Cache vidé : {n} fichier(s), {Walls.Mo(b)} libérés (favoris et derniers fonds gardés)";
             clear.IsEnabled = true;
             RefreshCache();
         };
@@ -363,8 +363,8 @@ class MainWindow : Window
             {
                 try
                 {
-                    if (File.Exists(lnk)) { File.Delete(lnk); msg.Text = "✓ Raccourci retiré"; }
-                    else { Core.MakeShortcut(lnk, LogoIco(Theme.From(look).Accent)); msg.Text = "✓ Raccourci ajouté"; }
+                    if (File.Exists(lnk)) { File.Delete(lnk); msg.Text = ""; }      // le bouton dit déjà Ajouter / Retirer : pas de message
+                    else { Core.MakeShortcut(lnk, LogoIco(Theme.From(look).Accent)); msg.Text = ""; }
                 }
                 catch (Exception ex) { Log.Ex("Raccourci " + lnk, ex); msg.Text = "⚠ " + ex.Message; }
                 Upd();
@@ -548,7 +548,7 @@ class MainWindow : Window
             for (int n = 2; Exists(src.Style, name); n++) name = $"{src.Name} (copie {n})";
             src.Name = name;
             cfg.MyThemes.Add(src);
-            if (SaveConfig()) { look = src.Clone(); LoadLook(); msg.Text = "✓ Thème dupliqué : « " + name + " »"; }
+            if (SaveConfig()) { look = src.Clone(); LoadLook(); msg.Text = ""; }      // la nouvelle pastille suffit
         };
         var del = Btn("Supprimer");
         del.Click += (_, _) =>
@@ -558,7 +558,7 @@ class MainWindow : Window
             var name = cfg.MyThemes[i].Name;
             if (MessageBox.Show(this, L.T("Supprimer le thème « " + name + " » ?"), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             cfg.MyThemes.RemoveAt(i);
-            if (SaveConfig()) { look = Theme.StyleOf(look.Style).Themes[0].Clone(); LoadLook(); msg.Text = "✓ Thème « " + name + " » supprimé"; }
+            if (SaveConfig()) { look = Theme.StyleOf(look.Style).Themes[0].Clone(); LoadLook(); msg.Text = ""; }
         };
         var actions = new WrapPanel();
         foreach (var b in new[] { dup, del }) { b.Margin = new Thickness(0, 0, 8, 6); actions.Children.Add(b); }
@@ -1068,7 +1068,7 @@ class MainWindow : Window
         double min = new[] { Theme.Contrast(t.Text, bg), Theme.Contrast(t.Text, panel), Theme.Contrast(t.Text, Theme.Over(t.Field, panel)) }.Min();
         contrast.Text = badColors.Count > 0 ? "⚠ Couleur invalide : utilise le format #RRGGBB ou #AARRGGBB (elle n'est pas appliquée)."
             : min < 4.5 ? $"⚠ Texte peu lisible : contraste de {min:0.0}:1, il faut au moins 4,5:1. Change la couleur du texte ou des fonds."
-            : $"✓ Texte lisible (contraste minimal {min:0.0}:1)";
+            : $"Texte lisible (contraste minimal {min:0.0}:1)";
         contrast.Foreground = B(badColors.Count > 0 || min < 4.5 ? Color.FromRgb(232, 72, 85) : t.Text2);
     }
 
@@ -1258,7 +1258,7 @@ class MainWindow : Window
             if (optional && k is Key.Delete or Key.Back && m == ModifierKeys.None)
             {
                 hotkeys.Register(id, ""); set("");
-                if (SaveConfig()) msg.Text = "✓ Raccourci désactivé";
+                if (SaveConfig()) msg.Text = "";      // le champ affiche déjà « (désactivé) »
                 Keyboard.ClearFocus(); return;
             }
             if (m == ModifierKeys.None) { msg.Text = "⚠ Ajoute Ctrl, Alt, Maj ou Win à la touche."; return; }
@@ -1274,7 +1274,7 @@ class MainWindow : Window
             if (hotkeys.Register(id, combo))
             {
                 set(combo);
-                if (SaveConfig()) msg.Text = "✓ Raccourci enregistré : " + combo;
+                if (SaveConfig()) msg.Text = "";      // le champ affiche déjà la combinaison
                 Keyboard.ClearFocus();
             }
             else msg.Text = "⚠ " + combo + " est invalide ou déjà utilisé par une autre application.";
@@ -1365,7 +1365,7 @@ class MainWindow : Window
             int n = groups.Sum(g => g.Count - 1);
             long bytes = groups.Sum(g => g.Skip(1).Sum(p => { try { return new FileInfo(p).Length; } catch { return 0L; } }));
             dups = groups;
-            dupInfo.Text = n == 0 ? "✓ Aucun doublon." : $"{n} doublon(s) dans {groups.Count} groupe(s), {Walls.Mo(bytes)}.\nExemple : {Path.GetFileName(groups[0][1])} = {Path.GetFileName(groups[0][0])}";
+            dupInfo.Text = n == 0 ? "Aucun doublon." : $"{n} doublon(s) dans {groups.Count} groupe(s), {Walls.Mo(bytes)}.\nExemple : {Path.GetFileName(groups[0][1])} = {Path.GetFileName(groups[0][0])}";
             dupDelete.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         catch (OperationCanceledException) { }
@@ -1382,7 +1382,7 @@ class MainWindow : Window
         bool ok = await Task.Run(() => Walls.Recycle(files));
         foreach (var f in files) if (!File.Exists(f)) Library.Forget(f);      // un fichier resté en place (corbeille refusée) garde ses favoris et son historique
         dupDelete.IsEnabled = true; dupDelete.Visibility = Visibility.Collapsed; dups = null;
-        dupInfo.Text = ok ? $"✓ {files.Count} doublon(s) mis à la corbeille." : "⚠ Certains fichiers n'ont pas pu être supprimés (utilisés par une autre application ?).";
+        dupInfo.Text = ok ? $"{files.Count} doublon(s) mis à la corbeille." : "⚠ Certains fichiers n'ont pas pu être supprimés (utilisés par une autre application ?).";
         RefreshInfo();
     }
 
