@@ -60,7 +60,7 @@ class MainWindow : Window
     readonly TextBox weFolder = new(), folder = new();
     readonly TextBlock weInfo = new(), info = new(), cacheInfo = new();
     readonly Slider blur = new() { Minimum = 0, Maximum = 100, SmallChange = 5, LargeChange = 20, TickFrequency = 5, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock blurLbl = new() { Width = 60, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock blurLbl = new() { Width = 100, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };      // même largeur que les étiquettes d'arrondi : curseurs alignés
     readonly ComboBox style = Combo(), fit = Combo(), uiScale = Combo();
     static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
     readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch(), bgStart = Switch();
