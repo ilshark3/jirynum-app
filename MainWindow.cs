@@ -394,7 +394,7 @@ class MainWindow : Window
             {
                 new Item("Raccourci sur le Bureau", null, desk),
                 new Item("Ajouter au menu Démarrer", null, startMenu),
-            }, "Pour épingler à la barre des tâches ou à l'accueil du menu Démarrer : clic droit sur WallSwitch dans le menu Démarrer, puis « Épingler ». Windows ne laisse pas une application s'épingler elle-même."),
+            }),
             new Section("Réinitialisation", "", new[]
             {
                 new Item("Paramètres par défaut", "Favoris, historique, images, clés API et dossier de fonds sont gardés", reset),
