@@ -522,6 +522,7 @@ class Overlay : Window
     {
         ["Local"] = new[] { "Nom", "Plus récents", "Plus anciens", "Aléatoire" },
         ["Wallhaven"] = new[] { "Populaires", "Plus récents", "Plus vus", "Plus aimés", "Tendances" },      // ordre = valeurs lues par Core.Online
+        [Core.Fav] = new[] { "Aléatoire", "Plus récents", "Plus anciens" },                                    // date = ajout aux favoris
     };
     int SortOf(string s) => Sorts.TryGetValue(s, out var o) && cfg.Sort.TryGetValue(s, out var i) && i > 0 && i < o.Length ? i : 0;
     void UpdateSort()
@@ -700,8 +701,8 @@ class Overlay : Window
             }
             else if (source is Core.Fav or Core.Recent)
             {
-                // favoris : ordre aléatoire à chaque chargement
-                var src = source == Core.Fav ? Library.Favorites.OrderBy(_ => Random.Shared.Next()).ToList() : Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key).ToList();
+                int fs = SortOf(Core.Fav);
+                var src = source == Core.Fav ? (fs == 1 ? Library.Favorites.OrderByDescending(f => f.When) : fs == 2 ? Library.Favorites.OrderBy(f => f.When) : Library.Favorites.OrderBy(_ => Random.Shared.Next())).ToList() : Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key).ToList();
                 items = await Task.Run(() => src.Where(e => e.Exists).Select(e => e.ToItem())
                     .Where(i => q == "" || (i.Title ?? System.IO.Path.GetFileName(i.Local ?? "")).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList(), ct);
                 if (items.Count == 0)
