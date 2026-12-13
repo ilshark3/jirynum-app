@@ -260,6 +260,8 @@ class MainWindow : Window
         AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => { if (!loading && IsLoaded) dirty = true; }));
         AddHandler(LostKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) => { if (dirty && e.OriginalSource is TextBox) AutoSave(); }));
         Closing += (_, _) => { if (dirty || autoSave.IsEnabled) Save(); };
+        // La rotation (menu de l'icône) et la disposition (Tab dans la galerie) changent aussi hors d'ici : relues au retour, sinon le prochain enregistrement remettrait l'ancienne valeur
+        Activated += (_, _) => { loading = true; rotOn.IsChecked = cfg.RotateOn; style.SelectedIndex = Math.Clamp(cfg.Style, 0, Overlay.Styles.Length - 1); loading = false; };
         // Le cadre du message n'apparaît que s'il y a un message
         L.Watch(msg, ShowMsgBox);
         foreach (var tb in new[] { msg, info, weInfo, cacheInfo, dupInfo, contrast }) L.Hook(tb);      // messages traduits en anglais
