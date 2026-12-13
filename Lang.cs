@@ -1,5 +1,8 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows.Controls;
 
@@ -15,11 +18,15 @@ static class L
     public static bool En { get; private set; }
 
     /// <summary>"" = langue de Windows, "fr" ou "en".</summary>
-    public static void Set(string lang) => En = lang == "en" || lang == "" && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "fr";
+    public static void Set(string lang)
+    {
+        En = lang == "en" || lang == "" && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "fr";
+        Build();
+    }
 
     public static string T(string fr)
     {
-        if (!En || string.IsNullOrEmpty(fr)) return fr;
+        if (string.IsNullOrEmpty(fr) || Map.Count == 0 && Templates.Count == 0) return fr;
         if (Map.TryGetValue(fr, out var en)) return en;
         foreach (var (re, tpl) in Templates)
         {
@@ -30,7 +37,8 @@ static class L
     }
 
     /// <summary>Traduit le texte d'un TextBlock à chaque fois qu'il change (messages, état, légendes).</summary>
-    public static void Hook(TextBlock tb) => Watch(tb, () => { if (En) { var t = T(tb.Text); if (t != tb.Text) tb.Text = t; } });
+    // shortcut: deux textes perso qui se renvoient l'un à l'autre (A→B puis B→A) bouclent ; à traiter si ça arrive
+    public static void Hook(TextBlock tb) => Watch(tb, () => { if (Map.Count > 0 || Templates.Count > 0) { var t = T(tb.Text); if (t != tb.Text) tb.Text = t; } });
 
     /// <summary>Appelle « a » quand le texte change, seulement tant que le TextBlock est affiché :
     /// AddValueChanged seul garde le TextBlock, donc toute sa fenêtre fermée, en mémoire pour toujours.</summary>
@@ -45,13 +53,38 @@ static class L
     static readonly List<(Regex, string)> Templates = new();
     static readonly Dictionary<string, string> Map = new();
 
-    static L()
+    /// <summary>Textes perso : %APPDATA%\WallSwitch\textes.json = { "fr": { texte d'origine: texte voulu }, "en": { … } }.
+    /// Créé à la demande avec tous les textes connus ; relu au démarrage et à chaque changement de langue.</summary>
+    public static string TextsPath => Path.Combine(Core.AppDir, "textes.json");
+
+    public static void WriteTexts()
     {
-        foreach (var (fr, en) in Pairs)
+        if (File.Exists(TextsPath)) return;
+        var all = new Dictionary<string, Dictionary<string, string>> { ["fr"] = new(), ["en"] = new() };
+        foreach (var (fr, en) in Pairs) { all["fr"][fr] = fr; all["en"][fr] = en; }
+        Directory.CreateDirectory(Core.AppDir);
+        File.WriteAllText(TextsPath, JsonSerializer.Serialize(all, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+    }
+
+    static void Build()
+    {
+        Map.Clear(); Templates.Clear();
+        Dictionary<string, string>? mine = null;
+        try
         {
-            if (!fr.Contains("{0}")) { Map[fr] = en; continue; }
+            if (File.Exists(TextsPath))
+                JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(TextsPath))?.TryGetValue(En ? "en" : "fr", out mine);
+        }
+        catch (Exception ex) { Log.Ex("Textes", ex); }
+        var table = new Dictionary<string, string>();
+        if (En) foreach (var (fr, en) in Pairs) table[fr] = en;
+        if (mine != null) foreach (var (k, v) in mine) if (!string.IsNullOrEmpty(v)) table[k] = v;
+        foreach (var (fr, to) in table)
+        {
+            if (fr == to) continue; // texte inchangé : rien à remplacer
+            if (!fr.Contains("{0}")) { Map[fr] = to; continue; }
             var pattern = "^" + Regex.Replace(Regex.Escape(fr), @"\\\{\d}", "(.*?)") + "$";
-            Templates.Add((new Regex(pattern, RegexOptions.Singleline), en));
+            Templates.Add((new Regex(pattern, RegexOptions.Singleline), to));
         }
     }
 
@@ -224,5 +257,6 @@ static class L
         ("Annulé.", "Cancelled."), ("{0} image(s) ajoutée(s). Ouvre la galerie pour les voir.", "{0} image(s) added. Open the gallery to see them."),
         ("Terminé avec des erreurs :\n{0}", "Finished with errors:\n{0}"), ("{0} : extraction des images…", "{0}: extracting images…"), ("{0} : téléchargement…", "{0}: downloading…"),
         ("{0} / {1} images", "{0} / {1} images"), ("Connexion à GitHub…", "Connecting to GitHub…"),
+        ("Modifier", "Edit"), ("Textes de l'interface", "Interface texts"), ("Change un texte dans textes.json, puis relance WallSwitch", "Change a text in textes.json, then restart WallSwitch"),
     };
 }

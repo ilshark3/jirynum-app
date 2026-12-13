@@ -338,6 +338,8 @@ class MainWindow : Window
         };
         var log = Btn("Ouvrir le journal");
         log.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(Log.FilePath) { UseShellExecute = true })?.Dispose(); } catch { msg.Text = "Aucun journal pour l'instant."; } };
+        var texts = Btn("Modifier");
+        texts.Click += (_, _) => { try { L.WriteTexts(); Process.Start(new ProcessStartInfo(L.TextsPath) { UseShellExecute = true })?.Dispose(); } catch (Exception ex) { msg.Text = "⚠ " + ex.Message; } };
         // Rétablir : tout revient aux valeurs de base, sauf les données (dossier, clés API, thèmes perso, images masquées) ; favoris et historique ne sont pas dans config.json
         var reset = Btn("Rétablir les paramètres par défaut");
         reset.Background = new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C)); reset.Foreground = Brushes.White;
@@ -389,6 +391,7 @@ class MainWindow : Window
                 new Item("Taille maximale du cache", "Miniatures, images téléchargées, conversions", cacheMax),
                 new Item("Vider le cache", cacheInfo, clear),
                 new Item("Journal de diagnostic", "Erreurs et événements notés par WallSwitch", log),
+                new Item("Textes de l'interface", "Change un texte dans textes.json, puis relance WallSwitch", texts),
             }),
             new Section("Accès rapide", "", new[]
             {
