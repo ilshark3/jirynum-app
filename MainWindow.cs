@@ -1621,7 +1621,12 @@ class MainWindow : Window
         cfg.Folder = folder.Text.Trim(); cfg.BlurPct = (int)blur.Value; cfg.Blur = (cfg.BlurPct.Value * 3 + 50) / 100; cfg.WeFolder = weFolder.Text.Trim();
         cfg.Style = Math.Max(0, style.SelectedIndex);
         cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true; cfg.WindowsColors = winColors.IsChecked == true; cfg.StartInBackground = bgStart.IsChecked == true;
-        cfg.Fit = Math.Max(0, fit.SelectedIndex);
+        if (cfg.Fit != Math.Max(0, fit.SelectedIndex))      // le fond actuel suit le nouvel ajustement, sans attendre le prochain changement de fond
+        {
+            cfg.Fit = Math.Max(0, fit.SelectedIndex);
+            int f = cfg.Fit;
+            _ = Task.Run(() => { try { Walls.SetFit(f); } catch (Exception ex) { Log.Ex("Ajustement du fond", ex); } });
+        }
         cfg.RotateOn = rotOn.IsChecked == true; cfg.RotateShuffle = rotShuffle.IsChecked == true; cfg.RotatePerMonitor = rotPerScreen.IsChecked == true;
         cfg.RotateMinutes = Intervals[Math.Max(0, rotEvery.SelectedIndex)]; cfg.RotateSource = Math.Max(0, rotSrc.SelectedIndex);
         cfg.DayNightOn = dayNight.IsChecked == true; cfg.DayFolder = dayFolder.Text.Trim(); cfg.NightFolder = nightFolder.Text.Trim();

@@ -237,6 +237,13 @@ static class Walls
         catch { return Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop", "WallPaper", null) as string; }
     }
 
+    /// <summary>Change l'ajustement du fond actuel, tout de suite (Paramètres › Fonds d'écran › Ajustement).</summary>
+    public static void SetFit(int fit)
+    {
+        int pos = Fits[Math.Clamp(fit, 0, Fits.Length - 1)].Pos;
+        WithDw(dw => { dw.SetPosition(pos); return 0; });
+    }
+
     public static void SetWallpaper(string file, string? monitor, int fit)
     {
         int pos = Fits[Math.Clamp(fit, 0, Fits.Length - 1)].Pos;

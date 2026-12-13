@@ -69,6 +69,7 @@ class Overlay : Window
     readonly Action openSettings;
     readonly Canvas cv = new();
     readonly List<Card> cards = new();
+    readonly TextBox jump = new() { Width = 90, Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(10, 0, 12, 0), VerticalContentAlignment = VerticalAlignment.Center };
     readonly TextBlock status = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0), MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBox search = new() { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brushes.White, CaretBrush = Brushes.White, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 7, 2, 7) };
     readonly TextBlock hint = new() { Foreground = Brushes.White, Opacity = .5, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
@@ -110,6 +111,7 @@ class Overlay : Window
         FontFamily = T.Font; FontSize = T.FontSize;
         var txt = new SolidColorBrush(T.Text);
         status.Foreground = txt; search.Foreground = txt; search.CaretBrush = txt; hint.Foreground = txt;
+        jump.Foreground = txt; jump.CaretBrush = txt; jump.Background = new SolidColorBrush(T.Field);
         emptyTitle.Foreground = txt; emptySub.Foreground = txt; caption.Foreground = txt;
         loadingBar.Foreground = new SolidColorBrush(T.Accent);
         foreach (var tb in new[] { status, hint, caption, emptyTitle, emptySub }) L.Hook(tb);      // textes traduits en anglais
@@ -275,9 +277,20 @@ class Overlay : Window
         row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
                 status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(10, 0, 12, 0); status.VerticalAlignment = VerticalAlignment.Center;
         // la barre prend la taille de son contenu : sans texte, le compteur disparaît (pas de vide à droite)
-        L.Watch(status, () => status.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible);
+        L.Watch(status, () => status.Visibility = string.IsNullOrEmpty(status.Text) || jump.IsVisible ? Visibility.Collapsed : Visibility.Visible);
         status.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible;
-        row.Children.Add(status);
+        // Compteur cliquable : il devient un champ où l'on tape un numéro (« 123 ») ou une page (« p 3 ») ; Entrée pour y aller, Échap pour annuler
+        status.Cursor = Cursors.Hand; status.ToolTip = Tip(L.T("Aller à un numéro, ou « p 3 » pour une page"));
+        status.MouseLeftButtonUp += (_, _) =>
+        {
+            if (cards.Count == 0 || loading) return;
+            jump.Text = ""; status.Visibility = Visibility.Collapsed; jump.Visibility = Visibility.Visible;
+            if (!IsActive) Activate();
+            jump.Focus(); Keyboard.Focus(jump);
+        };
+        jump.KeyDown += (_, e) => { if (e.Key == Key.Enter) { var s = jump.Text; EndJump(); JumpTo(s); e.Handled = true; } };
+        jump.LostKeyboardFocus += (_, _) => EndJump();
+        row.Children.Add(status); row.Children.Add(jump);
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
 
@@ -384,6 +397,7 @@ class Overlay : Window
         var k = e.Key == Key.System ? e.SystemKey : e.Key;
         var m = Keyboard.Modifiers;
         if (k == Key.Escape && menu?.IsOpen == true) { CloseMenu(); e.Handled = true; return; }
+        if (k == Key.Escape && jump.IsVisible) { EndJump(); e.Handled = true; return; }
         if (k == Key.Escape)
         {
             if (confirmAct != null || empty.Visibility == Visibility.Visible && cards.Count > 0) { confirmAct = null; ShowEmpty(null, null, null, null); }   // ferme d'abord la question
@@ -691,6 +705,33 @@ class Overlay : Window
         if (p < 1 || (dir > 0 && !hasNext)) return;               // limites : première / dernière page
         page = p;
         _ = Reload(false, dir);
+    }
+
+    void EndJump()
+    {
+        if (!jump.IsVisible) return;
+        jump.Visibility = Visibility.Collapsed;
+        status.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible;
+        Keyboard.ClearFocus(); Focus();      // les flèches reviennent à la galerie
+    }
+
+    // « 123 » : la carte n° 123 (compté comme le compteur) ; « p 3 » / « page 3 » : la page 3 (sources en ligne)
+    void JumpTo(string s)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(s.Trim().ToLowerInvariant(), @"^(p(age)?\s*)?(\d{1,7})$");
+        if (!m.Success || cards.Count == 0) return;
+        int n = int.Parse(m.Groups[3].Value);
+        if (m.Groups[1].Success)
+        {
+            if (Core.IsOffline(source) || loading || n < 1 || n == page) return;
+            int dir = Math.Sign(n - page);
+            page = n;
+            _ = Reload(false, dir);
+            return;
+        }
+        double t = Math.Clamp(n - 1, 0, cards.Count - 1);
+        if (Math.Abs(t - pos) > 6) pos = t - Math.Sign(t - pos) * 6;      // saut lointain : on part juste à côté, sans faire défiler des milliers de cartes
+        Go(t);
     }
 
     void SetLoading(bool on) { loading = on; Busy(); }
