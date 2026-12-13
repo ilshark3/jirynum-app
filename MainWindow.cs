@@ -378,8 +378,10 @@ class MainWindow : Window
         }
         var desk = ShortcutBtn(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WallSwitch.lnk"));
         var startMenu = ShortcutBtn(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "WallSwitch.lnk"));
+        static Button UpdateBtn() { var b = Btn("Mettre à jour"); b.Click += async (_, _) => { b.IsEnabled = false; b.Content = L.T("Téléchargement…"); await Setup.Apply(); b.IsEnabled = true; b.Content = L.T("Mettre à jour"); }; return b; }
         var general = new PageDef("Général", "", new[]
         {
+            new Section("Mise à jour", "\uE895", Setup.Available == null ? Array.Empty<Item>() : new[] { new Item("Version " + Setup.Available + " disponible", null, UpdateBtn()) }),
             new Section("Système", "", new[]
             {
                 new Item("Langue", null, lang),
@@ -1151,7 +1153,7 @@ class MainWindow : Window
         Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
 
-    IEnumerable<Section> Visible(PageDef p) => p.Sections.Where(s => editorOpen || !s.Editor);
+    IEnumerable<Section> Visible(PageDef p) => p.Sections.Where(s => (editorOpen || !s.Editor) && s.Items.Length > 0);      // section vide (pas de mise à jour) : cachée
 
     UIElement? ItemText(Item it)
     {

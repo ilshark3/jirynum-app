@@ -223,7 +223,7 @@ class Setup : Window
             if (Environment.GetEnvironmentVariable("WALLSWITCH_SANS_REGISTRE") != "1")      // tests : rien dans « Applications installées »
                 using (var k = Registry.CurrentUser.CreateSubKey(UninstallKey))
                 {
-                    k.SetValue("DisplayName", "WallSwitch"); k.SetValue("DisplayVersion", "1.0.0"); k.SetValue("Publisher", "WallSwitch");
+                    k.SetValue("DisplayName", "WallSwitch"); k.SetValue("DisplayVersion", Version); k.SetValue("Publisher", "WallSwitch");
                     k.SetValue("DisplayIcon", exe); k.SetValue("InstallLocation", target);
                     k.SetValue("UninstallString", "\"" + exe + "\" --desinstaller");
                     k.SetValue("NoModify", 1, RegistryValueKind.DWord); k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
@@ -294,5 +294,68 @@ class Setup : Window
         var d = Path.GetDirectoryName(self)!;
         if (string.Equals(d, installed, StringComparison.OrdinalIgnoreCase))      // jamais l'exe de développement
             Process.Start(new ProcessStartInfo("cmd.exe", $"/c ping 127.0.0.1 -n 3 > nul & del /f /q \"{self}\" & rmdir \"{d}\"") { CreateNoWindow = true, UseShellExecute = false })?.Dispose();
+    }
+
+    // ── Mises à jour : dernière release GitHub, seulement pour la copie installée ──
+    public static string Version { get { var v = typeof(Setup).Assembly.GetName().Version!; return $"{v.Major}.{v.Minor}.{v.Build}"; } }
+    public static string? Available { get; private set; }      // « 1.2.0 » quand une version plus récente est publiée
+    static string assetUrl = "";
+    public static event Action? Found;
+    public static Action Quit = () => { };
+
+    /// <summary>Lancé depuis le dossier d'installation enregistré (jamais depuis bin\Debug).</summary>
+    public static bool Installed(Config c) =>
+        c.InstallDir != "" && string.Equals(Path.GetDirectoryName(Environment.ProcessPath), c.InstallDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+    public static async Task Check(Config c)
+    {
+        if (!Installed(c)) return;
+        try
+        {
+            string tag; string url = "";
+            if (Environment.GetEnvironmentVariable("WALLSWITCH_VERSION_DISTANTE") is { Length: > 0 } fake) tag = fake;      // tests
+            else
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(await Core.Http.GetStringAsync("https://api.github.com/repos/ilshark3/jirynum-app/releases/latest"));
+                tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
+                foreach (var a in doc.RootElement.GetProperty("assets").EnumerateArray())
+                    if (a.GetProperty("name").GetString() == "WallSwitch.exe") url = a.GetProperty("browser_download_url").GetString() ?? "";
+                if (url == "") return;
+            }
+            if (!System.Version.TryParse(tag.TrimStart('v', 'V'), out var remote) || remote <= System.Version.Parse(Version)) return;
+            Available = tag.TrimStart('v', 'V'); assetUrl = url;
+            Log.Write("Mise à jour disponible : " + Available);
+            Found?.Invoke();
+        }
+        catch (Exception ex) { Log.Write("Vérification des mises à jour impossible : " + ex.Message); }
+    }
+
+    /// <summary>Télécharge le nouvel exe dans %TEMP%, le lance en --mettre-a-jour, puis quitte.</summary>
+    public static async Task Apply()
+    {
+        try
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), "WallSwitch-" + Available + ".exe");
+            using (var s = await Core.Big.GetStreamAsync(assetUrl))
+            using (var o = File.Create(tmp)) await s.CopyToAsync(o);
+            Process.Start(new ProcessStartInfo(tmp, "--mettre-a-jour") { UseShellExecute = false })?.Dispose();
+            Quit();
+        }
+        catch (Exception ex) { Log.Ex("Mise à jour", ex); MessageBox.Show(L.T("Mise à jour impossible : " + ex.Message), "WallSwitch", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    /// <summary>WallSwitch.exe --mettre-a-jour : remplace la copie installée par cet exe, puis la relance.</summary>
+    public static void SelfUpdate(Config c)
+    {
+        if (c.InstallDir == "") return;
+        var target = Path.Combine(c.InstallDir, "WallSwitch.exe");
+        for (int i = 0; ; i++)
+            try { StopOthers(target); File.Copy(Environment.ProcessPath!, target, true); break; }
+            catch (Exception ex) when (i < 2) { Log.Write("Mise à jour, nouvel essai : " + ex.Message); Thread.Sleep(1000); }
+            catch (Exception ex) { Log.Ex("Mise à jour", ex); return; }
+        if (Environment.GetEnvironmentVariable("WALLSWITCH_SANS_REGISTRE") != "1")
+            using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey, true)) k?.SetValue("DisplayVersion", Version);
+        Log.Write("Mis à jour en " + Version);
+        Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
     }
 }

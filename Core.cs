@@ -179,7 +179,7 @@ public static class Core
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WallSwitch");
     static string ThumbDir => System.IO.Path.Combine(AppDir, "thumbs");
     static string DlDir => System.IO.Path.Combine(AppDir, "downloads");
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
+    internal static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
     static readonly string[] Ext = { ".jpg", ".jpeg", ".png", ".bmp", ".webp" };
 
     // Sources en ligne proposées dans la page « Sources en ligne »
@@ -189,7 +189,7 @@ public static class Core
         ("Pexels",    "Photos libres de droits. Clé API gratuite requise.", "https://www.pexels.com/api/"),
     };
 
-    static readonly HttpClient Big = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };   // gros téléchargements : pas de délai global
+    internal static readonly HttpClient Big = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };   // gros téléchargements : pas de délai global
 
     static Core()
     {

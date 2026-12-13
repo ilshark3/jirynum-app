@@ -124,6 +124,7 @@ static class Program
         }
         // Assistant d'installation : exe publié lancé hors de son dossier d'installation, ou --installer ; --desinstaller depuis « Applications installées »
         var args = Environment.GetCommandLineArgs();
+        if (args.Contains("--mettre-a-jour")) { Setup.SelfUpdate(Config.Load()); return; }      // exe téléchargé par « Mettre à jour »
         if (args.Contains("--desinstaller") || args.Contains("--installer") || Setup.Needed(Config.Load()))
         {
             var sc = Config.Load();
@@ -235,7 +236,12 @@ static class Program
         menu.Items.Add(rotItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Paramètres", null, (_, _) => ShowMain());
-        menu.Items.Add("Quitter", null, (_, _) => { Live.Stop(); tray.Visible = false; hk.Dispose(); app.Shutdown(); });
+        void Quit() { Live.Stop(); tray.Visible = false; hk.Dispose(); app.Shutdown(); }
+        menu.Items.Add("Quitter", null, (_, _) => Quit());
+        Setup.Quit = Quit;
+        var update = new Forms.ToolStripMenuItem("") { Visible = false };
+        update.Click += (_, _) => _ = Setup.Apply();
+        menu.Items.Insert(0, update);
         menu.Opening += (_, _) =>
         {
             TrayRenderer.Apply(menu, cfg);
@@ -243,11 +249,20 @@ static class Program
             fav.Enabled = cur != null;
             foreach (var it in menu.Items.OfType<Forms.ToolStripMenuItem>()) if (it.Tag is string fr) it.Text = L.T(fr);      // la langue a pu changer
             fav.Text = L.T(cur != null && Library.IsFavorite(cur.Key) ? "Retirer le fond actuel des favoris" : "Ajouter le fond actuel aux favoris");
+            update.Visible = Setup.Available != null;
+            if (update.Visible) update.Text = L.T("Mettre à jour vers " + Setup.Available);
             rotItem.Checked = cfg.RotateOn;
             rotItem.Text = L.T(cfg.RotateOn ? (cfg.RotateMinutes <= 1 ? "Rotation automatique (chaque minute)" : $"Rotation automatique (toutes les {cfg.RotateMinutes} min)") : "Rotation automatique");
         };
         foreach (var it in menu.Items.OfType<Forms.ToolStripMenuItem>()) { it.Tag = it.Text; it.Text = L.T(it.Text ?? ""); }
         tray.ContextMenuStrip = menu;
+        // Mises à jour : 30 s après le démarrage, puis toutes les 6 h (rien depuis bin\Debug)
+        if (Setup.Installed(cfg))
+        {
+            var upd = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            upd.Tick += (_, _) => { upd.Interval = TimeSpan.FromHours(6); if (Setup.Available == null) _ = Setup.Check(cfg); };
+            upd.Start();
+        }
         tray.DoubleClick += (_, _) => ShowMain();
 
         new Thread(() =>
