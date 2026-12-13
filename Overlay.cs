@@ -210,7 +210,7 @@ class Overlay : Window
         storeBtn = IconBtn("", "Boutique", "Ouvrir la boutique Wallpaper Engine", OpenStore);
         storeBtn.Visibility = Visibility.Collapsed;      // visible seulement avec la source Wallpaper Engine
         colorBtn = IconBtn("", Core.Colors[0].Name, "Filtrer par couleur dominante", CycleColor);
-        colorBtn.Visibility = Visibility.Collapsed;      // visible seulement avec les sources en ligne
+        colorBtn.Visibility = Visibility.Visible;      // source de départ : dossier local
         screenBtn = IconBtn("", "Tous les écrans", "Écran sur lequel appliquer l'image", CycleScreen);
         screenBtn.Visibility = monitors.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         search.KeyDown += (_, e) => { if (e.Key == Key.Enter) { searchTimer.Stop(); _ = Reload(); FocusManager.SetFocusedElement(this, null); Keyboard.ClearFocus(); Focus(); } };   // sans SetFocusedElement, Focus() rendait le clavier au champ   // Entrée : cherche puis rend les flèches à la galerie
@@ -432,7 +432,7 @@ class Overlay : Window
         source = l[(l.IndexOf(source) + 1) % l.Count];
         SetLabel(sourceBtn, source);
         storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;
-        colorBtn.Visibility = Core.IsOffline(source) ? Visibility.Collapsed : Visibility.Visible;
+        colorBtn.Visibility = source == "Local" || !Core.IsOffline(source) ? Visibility.Visible : Visibility.Collapsed;      // dossier local : couleurs calculées ici
         UpdateHint();
         _ = Reload();
     }
@@ -580,6 +580,13 @@ class Overlay : Window
                 }, ct);
                 if (q != "")
                     items = items.Where(i => System.IO.Path.GetFileName(i.Local!).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (color > 0 && items.Count > 0)
+                {
+                    int n = items.Count; var all = items;
+                    var prog = new Progress<int>(d => { if (v == reqVer) status.Text = L.T("Analyse des couleurs… " + d + " / " + n); });
+                    items = await Task.Run(() => Core.FilterByColor(all, color, ((IProgress<int>)prog).Report, ct), ct);
+                    if (items.Count == 0) code = 4;
+                }
                 if (items.Count == 0)
                 {
                     btn = "Ouvrir les paramètres"; act = openSettings;
@@ -592,6 +599,7 @@ class Overlay : Window
                             sub = cfg.Folder + "\nDépose tes images dedans (jpg, png, bmp, webp), puis rouvre la galerie.";
                             btn = "Ouvrir le dossier"; act = () => { Core.OpenFolder(cfg.Folder); Close(); };
                             break;
+                        case 4: title = "Aucun résultat"; sub = "Aucune image " + Core.Colors[color].Name.ToLowerInvariant() + " dans ce dossier."; btn = "Toutes les couleurs"; act = () => { color = Core.Colors.Length - 1; CycleColor(); }; break;
                         default: title = "Aucun résultat"; sub = "Aucun fichier ne correspond à « " + q + " »."; btn = "Effacer la recherche"; act = ClearSearch; break;
                     }
                 }

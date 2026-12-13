@@ -480,6 +480,81 @@ public static class Core
         else if (c.Accent && path != null) _ = Task.Run(() => Accent(path));
     }
 
+    // ---------- Couleur des images locales (filtre de couleur de la galerie), gardée dans colors.json ----------
+    static Dictionary<string, int[]>? colorCache;      // « chemin|taille|date » -> couleur la plus vive (r, g, b) puis la plus présente
+    static string ColorFile => System.IO.Path.Combine(AppDir, "colors.json");
+
+    static int[] ImageColors(string path)
+    {
+        var fi = new FileInfo(path);
+        var key = path + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
+        lock (colorCache!) if (colorCache.TryGetValue(key, out var c)) return c;
+        var bi = new BitmapImage();
+        bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 32; bi.UriSource = new Uri(path); bi.EndInit();
+        var fc = new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
+        var px = new byte[fc.PixelWidth * fc.PixelHeight * 4];
+        fc.CopyPixels(px, fc.PixelWidth * 4, 0);
+        var acc = new Dictionary<int, double[]>();
+        for (int i = 0; i < px.Length; i += 4)
+        {
+            int k = (px[i + 2] >> 5) << 6 | (px[i + 1] >> 5) << 3 | (px[i] >> 5);
+            if (!acc.TryGetValue(k, out var a)) acc[k] = a = new double[4];
+            a[0]++; a[1] += px[i + 2]; a[2] += px[i + 1]; a[3] += px[i];
+        }
+        double[]? vivid = null, most = null; double bs = -1;
+        foreach (var a in acc.Values)      // même choix que Dominant : la couleur vive la plus étendue
+        {
+            double r = a[1] / a[0], g = a[2] / a[0], b = a[3] / a[0], mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b));
+            double s = mx < 1 ? 0 : (mx - mn) / mx, v = mx / 255, sc = Math.Sqrt(a[0]) * s * Math.Min(1, v * 2) * (v > .15 ? 1 : 0);
+            if (sc > bs) { bs = sc; vivid = a; }
+            if (most == null || a[0] > most[0]) most = a;
+        }
+        int[] P(double[] a) => new[] { (int)(a[1] / a[0]), (int)(a[2] / a[0]), (int)(a[3] / a[0]) };
+        var res = P(vivid!).Concat(P(most!)).ToArray();
+        lock (colorCache) colorCache[key] = res;
+        return res;
+    }
+
+    /// <summary>Images du dossier de la couleur Colors[color] (couleur vive ou la plus présente). Lent la première fois : le résultat est gardé.</summary>
+    public static List<Item> FilterByColor(List<Item> items, int color, Action<int> progress, CancellationToken ct)
+    {
+        if (colorCache == null)
+        {
+            try { colorCache = File.Exists(ColorFile) ? JsonSerializer.Deserialize<Dictionary<string, int[]>>(File.ReadAllText(ColorFile)) ?? new() : new(); }
+            catch { colorCache = new(); }
+        }
+        int done = 0, before = colorCache.Count;
+        var keep = new bool[items.Count];
+        Parallel.For(0, items.Count, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, i =>
+        {
+            try { var c = ImageColors(items[i].Local!); keep[i] = ColorMatch(c[0], c[1], c[2], color, true) || ColorMatch(c[3], c[4], c[5], color, false); }
+            catch { }      // image illisible : simplement pas gardée
+            int d = Interlocked.Increment(ref done);
+            if (d % 25 == 0) progress(d);
+        });
+        if (colorCache.Count != before)
+            try { lock (colorCache) File.WriteAllText(ColorFile, JsonSerializer.Serialize(colorCache)); } catch (Exception ex) { Log.Ex("Couleurs des images", ex); }
+        return items.Where((_, i) => keep[i]).ToList();
+    }
+
+    /// <summary>Une couleur correspond-elle au nom Colors[i] ? Noir et blanc ne se jugent que sur la couleur la plus présente.</summary>
+    static bool ColorMatch(int r, int g, int b, int i, bool vivid)
+    {
+        double mx = Math.Max(r, Math.Max(g, b)) / 255.0, mn = Math.Min(r, Math.Min(g, b)) / 255.0, l = (mx + mn) / 2, d = mx - mn;
+        double s = d < 1e-6 ? 0 : d / (1 - Math.Abs(2 * l - 1));
+        var name = Colors[i].Name;
+        if (name == "Noir") return !vivid && l < .15;
+        if (name == "Blanc") return !vivid && l > .85 && s < .35;
+        if (s < .25 || l < .15 || l > .9) return false;
+        double h = d < 1e-6 ? 0 : mx == r / 255.0 ? 60 * (((g - b) / 255.0 / d) % 6) : mx == g / 255.0 ? 60 * ((b - r) / 255.0 / d + 2) : 60 * ((r - g) / 255.0 / d + 4);
+        h = (h + 360) % 360;
+        return name switch
+        {
+            "Rouge" => h < 15 || h >= 345, "Orange" => h >= 15 && h < 42, "Jaune" => h >= 42 && h < 70, "Vert" => h >= 70 && h < 160,
+            "Turquoise" => h >= 160 && h < 195, "Bleu" => h >= 195 && h < 255, "Violet" => h >= 255 && h < 290, "Rose" => h >= 290 && h < 345, _ => true
+        };
+    }
+
     public static void SetAccent(byte r, byte g, byte b)
     {
         int abgr = unchecked((int)(0xFF000000u | (uint)b << 16 | (uint)g << 8 | r));
