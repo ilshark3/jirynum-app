@@ -221,6 +221,8 @@ public static class Core
     public static readonly string[] Packs = { "dharmx/walls", "vyrx-dev/Wallpapers", "D3Ext/aesthetic-wallpapers", "linuxdotexe/nordic-wallpapers", "orangci/walls-catppuccin-mocha",
         "DenverCoder1/minimalistic-wallpaper-collection", "AngelJumbo/gruvbox-wallpapers", "rose-pine/wallpapers", "dracula/wallpaper" };
     public const int DefaultPacks = 2;
+    /// <summary>Taille des images de chaque collection, mesurée le 13/12/2026 (même ordre que Packs) : les dépôts évoluent, c'est un ordre de grandeur.</summary>
+    public static readonly long[] PackSizes = { 3_132_822_235, 997_952_366, 638_714_931, 688_306_364, 413_917_662, 277_635_804, 1_641_136_872, 339_658_294, 98_298_798 };
     /// <summary>Nom du dossier d'une collection : le nom du dépôt, préfixé du propriétaire s'il est déjà pris par une collection précédente (Windows ignore la casse).</summary>
     public static string PackFolder(string repo)
     {

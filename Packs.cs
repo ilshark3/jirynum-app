@@ -15,6 +15,7 @@ class PackWindow : Window
     readonly Button go = new() { Content = L.T("Télécharger"), Padding = new Thickness(20, 6, 20, 6), Margin = new Thickness(0, 0, 8, 0) };
     readonly Button later = new() { Content = L.T("Plus tard"), Padding = new Thickness(20, 6, 20, 6) };
     readonly List<Action> refresh = new();
+    readonly TextBlock need = new() { Opacity = .6, Margin = new Thickness(0, 6, 0, 0) };
     CancellationTokenSource? cts;
     bool working;
 
@@ -45,10 +46,12 @@ class PackWindow : Window
             void Refresh()
             {
                 int n = Installed(p);
-                state.Text = n > 0 ? L.T("Installé · " + n + " images") : "";
+                state.Text = n > 0 ? L.T("Installé · " + n + " images") : cb.IsChecked == true ? "≈ " + Size(Core.PackSizes[i]) : "";
                 del.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
                 cb.IsChecked = n == 0 && i < Core.DefaultPacks && !cfg.PacksAsked;      // déjà là : pas retéléchargé par défaut
             }
+            cb.Checked += (_, _) => { Refresh2(); Total(); }; cb.Unchecked += (_, _) => { Refresh2(); Total(); };
+            void Refresh2() { if (Installed(p) == 0) state.Text = cb.IsChecked == true ? "≈ " + Size(Core.PackSizes[i]) : ""; }
             del.Click += async (_, _) =>
             {
                 if (working) return;
@@ -64,7 +67,9 @@ class PackWindow : Window
             return cb;
         }).ToArray();
         sp.Children.Add(new TextBlock { Text = L.T("Destination : " + cfg.Folder), Opacity = .6, Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap });
-        sp.Children.Add(new TextBlock { Text = L.T("Taille inconnue, parfois plusieurs centaines de Mo. Les images restent à leurs auteurs."), Opacity = .6, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
+        sp.Children.Add(need);
+        sp.Children.Add(new TextBlock { Text = L.T("Les images restent à leurs auteurs."), Opacity = .6, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap });
+        Total();
         sp.Children.Add(info); sp.Children.Add(bar); sp.Children.Add(detail);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
         row.Children.Add(go); row.Children.Add(later);
@@ -104,6 +109,14 @@ class PackWindow : Window
 
     string Dir(string repo) => System.IO.Path.Combine(cfg.Folder, Core.PackFolder(repo));
     int Installed(string repo) { try { return Directory.Exists(Dir(repo)) ? Core.ImageFiles(Dir(repo)).Count() : 0; } catch { return 0; } }
+
+    /// <summary>Place que prendront les collections cochées et pas encore installées (les images déjà là sont gardées).</summary>
+    void Total()
+    {
+        if (boxes == null) return;      // pendant la construction des lignes
+        long sum = Core.Packs.Select((p, i) => boxes[i].IsChecked == true && Installed(p) == 0 ? Core.PackSizes[i] : 0).Sum();
+        need.Text = L.T("Espace nécessaire : " + (sum > 0 ? "≈ " + Size(sum) : "0"));
+    }
 
     static string Size(double b) => b >= 1 << 30 ? (b / (1 << 30)).ToString("0.00") + (L.En ? " GB" : " Go") : (b / 1048576).ToString("0.0") + (L.En ? " MB" : " Mo");
 
