@@ -67,6 +67,7 @@ class Overlay : Window
 
     readonly Config cfg;
     readonly Action openSettings;
+    readonly Func<string, Task>? choose;      // mode « choisir une image » (écran de verrouillage) : reçoit le fichier choisi au lieu de l'appliquer en fond
     readonly Canvas cv = new();
     readonly List<Card> cards = new();
     readonly TextBox jump = new() { Width = 90, Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(10, 0, 12, 0), VerticalContentAlignment = VerticalAlignment.Center };
@@ -100,9 +101,9 @@ class Overlay : Window
     bool ticking, closed, loading, applying, hasNext, relayout;
     int Sel => (int)Math.Round(target);
 
-    public Overlay(Config c, Action openSettings)
+    public Overlay(Config c, Action openSettings, Func<string, Task>? choose = null)
     {
-        cfg = c; this.openSettings = openSettings;
+        cfg = c; this.openSettings = openSettings; this.choose = choose;
         T = Theme.From(Theme.GalleryLook(c));
         var pan = Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B);       // texte illisible sur les panneaux (thème perso mal réglé) : blanc ou noir à la place
         if (Theme.Contrast(T.Text, pan) < 3) T.Text = Theme.Contrast(Colors.White, pan) >= Theme.Contrast(Colors.Black, pan) ? Colors.White : Colors.Black;
@@ -272,6 +273,12 @@ class Overlay : Window
         search.GotKeyboardFocus += (_, _) => pill.BorderBrush = new SolidColorBrush(T.Accent);   // le champ est actif
         search.LostKeyboardFocus += (_, _) => pill.BorderBrush = rest;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
+        if (choose != null)      // ce que fait Entrée dans ce mode : écrit en tête de barre
+        {
+            var lockLbl = new TextBlock { Text = L.T("Écran de verrouillage"), Foreground = new SolidColorBrush(T.Accent), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0) };
+            row.Children.Add(new TextBlock { Text = "\uE72E", FontFamily = IconFont, FontSize = 15, Foreground = lockLbl.Foreground, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) });
+            row.Children.Add(lockLbl); row.Children.Add(Sep());
+        }
         row.Children.Add(sourceBtn); row.Children.Add(Sep());
         row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(sortBtn); row.Children.Add(Sep());
         row.Children.Add(styleBtn); row.Children.Add(IconBtn("\uE734", "Favoris", "Choisir les favoris", OpenFavs)); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
@@ -1139,6 +1146,7 @@ class Overlay : Window
     // Tout est hors du thread UI ; la barre de chargement reste visible pendant l'opération.
     async void Apply(Item it)
     {
+        if (choose != null) { Choose(it); return; }
         applyCts?.Cancel();
         var ct = (applyCts = new CancellationTokenSource()).Token;
         int v = ++applyVer;
@@ -1184,6 +1192,33 @@ class Overlay : Window
             }
         }
         finally { if (v == applyVer) { applying = false; Busy(); _ = Peek(false).ContinueWith(_ => Motion.Step("retour", sw)); } }
+    }
+
+    // Mode « choisir une image » : télécharge si besoin, passe le fichier à « choose », puis la galerie se ferme
+    async void Choose(Item it)
+    {
+        if (it.Project != null || it.Video != null) { status.Text = "Seules les images peuvent aller sur l'écran de verrouillage."; return; }
+        applyCts?.Cancel();
+        var ct = (applyCts = new CancellationTokenSource()).Token;
+        int v = ++applyVer;
+        applying = true; Busy();
+        try
+        {
+            status.Text = it.Local != null ? "Application…" : "Téléchargement…";
+            var file = it.Local ?? await Core.Download(it, ct);
+            if (v != applyVer) return;
+            status.Text = "Application…";
+            await choose!(file);
+            Sfx.Play(Sfx.Kind.Apply);
+            Close();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Log.Ex("Écran de verrouillage", ex);
+            if (v == applyVer) { status.Text = "Erreur"; ShowEmpty("Impossible de changer l'écran de verrouillage", ex.Message, "OK", () => ShowEmpty(null, null, null, null)); }
+        }
+        finally { if (v == applyVer) { applying = false; Busy(); } }
     }
 
     void Back() { holdCts?.Cancel(); _ = Peek(false); }

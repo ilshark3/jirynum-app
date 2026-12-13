@@ -186,7 +186,8 @@ static class Program
         MainWindow.Reopen = p => ShowMain(p);
         bool opening = false;
         MainWindow.OpenGallery = () => { if (ov == null) Toggle(); };
-        async void Toggle()
+        MainWindow.ChooseInGallery = f => { if (ov == null) Toggle(f); };
+        async void Toggle(Func<string, Task>? choose = null)
         {
             if (ov != null) { ov.Close(); return; }
             if (opening) return;
@@ -194,7 +195,7 @@ static class Program
             try
             {
                 await WaitModifiersUp();
-                var w = new Overlay(cfg, () => { ov?.Close(); ShowMain("Fonds d'écran"); });
+                var w = new Overlay(cfg, () => { ov?.Close(); ShowMain("Fonds d'écran"); }, choose);
                 ov = w;
                 w.Closed += (_, _) => { ov = null; Trim(); };
                 w.Show(); w.Activate();

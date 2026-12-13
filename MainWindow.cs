@@ -247,6 +247,7 @@ class MainWindow : Window
     readonly ComboBox editTarget = Combo();
     readonly ComboBox lang = Combo();
     public static Action? OpenGallery;                 // ouvre la galerie : fourni par Program
+    public static Action<Func<string, Task>>? ChooseInGallery;      // ouvre la galerie pour choisir une image (reçoit le fichier) : fourni par Program
     bool resetDone;      // paramètres rétablis : la fermeture ne réécrit pas les anciennes valeurs des contrôles
     static bool reopenMax;      // la fenêtre reconstruite (langue, animations) reste en plein écran si elle l'était
     void Rebuild() { reopenMax = WindowState == WindowState.Maximized; Close(); Reopen?.Invoke("Général"); }
@@ -634,6 +635,7 @@ class MainWindow : Window
                 new Item("Fonds favoris", favCount, favManage),
                 new Item("", null, favStrip, true),
             }),
+            new Section("Écran de verrouillage", "\uE72E", new[] { new Item("", null, LockScreenRow(), true) }),
             new Section("Affichage", "", new[]
             {
                 new Item("Ajustement de l'image à l'écran", "Remplir recadre, Ajuster montre tout, Étendre couvre tous les écrans", fit),
@@ -954,6 +956,36 @@ class MainWindow : Window
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(info, 1); Grid.SetColumn(acts, 2);
         g.Children.Add(thumb); g.Children.Add(info); g.Children.Add(acts);
+        return g;
+    }
+
+    // Écran de verrouillage : aperçu de l'image actuelle ; « Choisir » ouvre la galerie, Entrée y met l'image choisie
+    UIElement LockScreenRow()
+    {
+        var img = Res(Res(new Border { Width = 176, Height = 99, Cursor = Cursors.Hand, ToolTip = L.T("Choisir dans la galerie") }, Border.BorderBrushProperty, "WsBorder"), Border.CornerRadiusProperty, "WsPanelRadius");
+        img.SetResourceReference(Border.BackgroundProperty, "WsField");
+        var name = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
+        async void ShowLock(string? path)
+        {
+            name.Text = path != null ? Path.GetFileNameWithoutExtension(path) : L.T("Aperçu indisponible");
+            if (path == null) return;
+            try { var bi = await Task.Run(() => Core.Load(path, 352)); img.Background = new ImageBrush(bi) { Stretch = Stretch.UniformToFill }; }
+            catch (Exception ex) { Log.Ex("Aperçu de l'écran de verrouillage", ex); }
+        }
+        ShowLock(Walls.LockScreenFile());
+        void Open() => ChooseInGallery?.Invoke(async f => { await Walls.SetLockScreen(f); ShowLock(f); if (IsVisible) Activate(); });
+        var pick = Btn("Choisir dans la galerie");
+        pick.Click += (_, _) => Open();
+        pick.VerticalAlignment = VerticalAlignment.Center;
+        img.MouseLeftButtonUp += (_, _) => { Sfx.Play(Sfx.Kind.Clic); Open(); };
+        AutomationProperties.SetName(img, L.T("Choisir dans la galerie"));
+        var info = new StackPanel { Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        info.Children.Add(Small(new TextBlock { Text = L.T("Image actuelle") }));
+        info.Children.Add(name);
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(info, 1); Grid.SetColumn(pick, 2);
+        g.Children.Add(img); g.Children.Add(info); g.Children.Add(pick);
         return g;
     }
 
