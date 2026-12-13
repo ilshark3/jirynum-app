@@ -589,38 +589,27 @@ public static class Core
 
     public static BitmapSource Thumb(Item it, CancellationToken ct)
     {
-        BitmapSource img;
+        // gardée sur le disque : en ligne, moins de requêtes en repassant sur une page ; en local, pas de gros décodage à chaque ouverture
         var file = it.Local ?? it.Preview;
-        if (file == null)
+        var cache = System.IO.Path.Combine(ThumbDir, (file == null ? "u" + Hash(it.ThumbUrl!) : Hash(file + File.GetLastWriteTimeUtc(file).Ticks)) + ".jpg");
+        if (File.Exists(cache))
+            try { return Decode(b => b.UriSource = new Uri(cache)); }
+            catch { try { File.Delete(cache); } catch { } }      // miniature abîmée (coupure pendant l'écriture) : refaite
+        byte[]? data = file == null ? Http.GetByteArrayAsync(it.ThumbUrl, ct).GetAwaiter().GetResult() : null;
+        var img = data != null ? Decode(b => b.StreamSource = new MemoryStream(data)) : Decode(b => b.UriSource = new Uri(file!));
+        try      // écrite à côté puis renommée : jamais de fichier à moitié écrit, même si la galerie et les favoris la demandent ensemble
         {
-            // miniature en ligne : gardée sur le disque (moins de requêtes et de données en repassant sur une page)
-            var cache = System.IO.Path.Combine(ThumbDir, "u" + Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(it.ThumbUrl!))) + ".jpg");
-            if (File.Exists(cache)) img = Decode(b => b.UriSource = new Uri(cache));
-            else
-            {
-                var data = Http.GetByteArrayAsync(it.ThumbUrl, ct).GetAwaiter().GetResult();
-                img = Decode(b => b.StreamSource = new MemoryStream(data));
-                try { Directory.CreateDirectory(ThumbDir); File.WriteAllBytes(cache, data); } catch { }
-            }
+            Directory.CreateDirectory(ThumbDir);
+            var tmp = cache + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            using (var fs = File.Create(tmp))
+                if (data != null) fs.Write(data);
+                else { var enc = new JpegBitmapEncoder { QualityLevel = 85 }; enc.Frames.Add(BitmapFrame.Create(img)); enc.Save(fs); }
+            File.Move(tmp, cache, true);
         }
-        else
-        {
-            var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(
-                file + File.GetLastWriteTimeUtc(file).Ticks)));
-            var cache = System.IO.Path.Combine(ThumbDir, key + ".jpg");
-            if (File.Exists(cache)) img = Decode(b => b.UriSource = new Uri(cache));
-            else
-            {
-                img = Decode(b => b.UriSource = new Uri(file));
-                Directory.CreateDirectory(ThumbDir);
-                using var fs = File.Create(cache);
-                var enc = new JpegBitmapEncoder { QualityLevel = 85 };
-                enc.Frames.Add(BitmapFrame.Create(img));
-                enc.Save(fs);
-            }
-        }
+        catch { }      // cache facultatif : la miniature s'affiche quand même
         return img;
     }
+    static string Hash(string s) => Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(s)));
 
     // ---------- Wallpaper Engine ----------
     // On ne dessine rien nous-mêmes : on lit les fonds installés (Steam) et on demande à Wallpaper Engine de les ouvrir
