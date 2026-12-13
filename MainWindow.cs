@@ -339,6 +339,9 @@ class MainWindow : Window
         dupDelete.Click += async (_, _) => await DeleteDuplicates();
         var dupRes = new StackPanel();
         dupRes.Children.Add(dupInfo); dupRes.Children.Add(dupDelete);
+        var favManage = Btn("Gérer les favoris");
+        favManage.Click += (_, _) => { new FavWindow(cfg) { Owner = this }.ShowDialog(); FillFavStrip(); };
+        FillFavStrip();
         var walls = new PageDef("Fonds d'écran", "", new[]
         {
             new Section("Dossier local", "", new[]
@@ -346,6 +349,11 @@ class MainWindow : Window
                 new Item("Dossier de fonds d'écran", info, FolderRow(folder, "Dossier de fonds d'écran", openF), true),
                 new Item("Collections GitHub", "Télécharge des packs de fonds d'écran dans ce dossier", packs),
             }, "Dossier par défaut : " + Core.DefaultFolder + " (créé automatiquement). Dépose-y tes images (jpg, png, bmp, webp)."),
+            new Section("Favoris", "\uE734", new[]
+            {
+                new Item("Fonds favoris", favCount, favManage),
+                new Item("", null, favStrip, true),
+            }),
             new Section("Affichage", "", new[]
             {
                 new Item("Ajustement de l'image à l'écran", "Remplir recadre, Ajuster montre tout, Étendre couvre tous les écrans", fit),
@@ -663,6 +671,33 @@ class MainWindow : Window
     }
 
     /// <summary>Applique un fond depuis les paramètres, puis met à jour l'aperçu, la palette et les thèmes tirés du fond.</summary>
+    // Favoris : nombre et quelques miniatures (un clic applique le fond), comme « Images récentes » dans Windows
+    readonly TextBlock favCount = new();
+    readonly WrapPanel favStrip = new();
+    CancellationTokenSource? favCts;
+    void FillFavStrip()
+    {
+        favCts?.Cancel();
+        var ct = (favCts = new CancellationTokenSource()).Token;
+        var favs = Library.Favorites.Where(f => f.Exists).ToList();
+        favCount.Text = L.T(favs.Count == 0 ? "Aucun favori pour l'instant" : favs.Count + " favori(s)");
+        favStrip.Children.Clear();
+        favStrip.Visibility = favs.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var e in favs.AsEnumerable().Reverse().Take(6))
+        {
+            var it = e.ToItem();
+            var img = new Image { Stretch = Stretch.UniformToFill };
+            var tile = Res(new Border { Width = 112, Height = 84, Margin = new Thickness(0, 0, 8, 0), Child = img, Cursor = Cursors.Hand, ToolTip = e.Name }, Border.BackgroundProperty, "WsField");
+            double r = TryFindResource("WsButtonRadius") is CornerRadius cr ? cr.TopLeft : 6;
+            tile.CornerRadius = new CornerRadius(r);
+            img.Clip = new RectangleGeometry(new Rect(0, 0, 112, 84), r, r);
+            AutomationProperties.SetName(tile, e.Name);
+            tile.MouseLeftButtonUp += (_, _) => _ = SetWallpaper(it);
+            favStrip.Children.Add(tile);
+            _ = Task.Run(() => Core.Thumb(it, ct), ct).ContinueWith(t => { if (t.IsCompletedSuccessfully) img.Source = t.Result; }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+    }
+
     async Task SetWallpaper(WallSwitch.Item it)
     {
         try
