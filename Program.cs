@@ -147,11 +147,18 @@ static class Program
         try { L.WriteTexts(); } catch (Exception ex) { Log.Ex("Textes", ex); }
         L.Set(cfg.Language); Motion.Apply(cfg); Sfx.On = cfg.Sounds; Sfx.Volume = cfg.SoundVolume / 100.0; Sfx.HookClicks(); Motion.HookPress();
         Log.Write("Démarrage de Jirynum");
+        Motion.Watchdog();
         try { Core.RepairStartup(cfg); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
         Core.EnsureFolder(cfg);       // dossier de fonds par défaut : C:\Users\<nom>\wallpapers
         var hk = new HotkeyHost();
         var tray = new Forms.NotifyIcon { Icon = MakeIcon(cfg), Visible = true, Text = "Jirynum" };
-        Core.WallpaperChanged += () => app.Dispatcher.BeginInvoke(() => { var old = tray.Icon; tray.Icon = MakeIcon(cfg); old?.Dispose(); });      // l'accent suit le fond d'écran
+        int iconVer = 0;      // dernière icône demandée : une plus ancienne, en retard, ne l'écrase pas
+        Core.WallpaperChanged += () => app.Dispatcher.BeginInvoke(() =>      // l'accent suit le fond d'écran
+        {
+            var ic = MakeIcon(cfg); int v = ++iconVer;
+            // hors du fil de l'interface : Shell_NotifyIcon attend l'Explorateur, occupé jusqu'à ~750 ms (mesuré) quand l'accent de Windows change
+            Task.Run(() => { lock (tray) { if (v != iconVer) { ic.Dispose(); return; } var old = tray.Icon; tray.Icon = ic; old?.Dispose(); } });
+        });
         var rot = new Rotation(cfg);
         Overlay? ov = null;
         MainWindow? main = null;

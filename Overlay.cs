@@ -95,6 +95,7 @@ class Overlay : Window
     double pos, target;
     int srcEnter;          // changement de source : sens d'arrivée des nouvelles cartes (0 = pas d'animation)
     bool peeked;           // galerie retirée pour laisser voir le bureau pendant un changement de fond
+    CancellationTokenSource? holdCts;      // attente « voir le nouveau fond » : un clic ou une touche l'écourte
     readonly Grid root = new();
     bool ticking, closed, loading, applying, hasNext, relayout;
     int Sel => (int)Math.Round(target);
@@ -140,7 +141,7 @@ class Overlay : Window
         Content = root;
         PlaceBar();
 
-        PreviewMouseDown += (_, e) => { if (menu?.IsOpen == true) { CloseMenu(); e.Handled = true; } };      // un clic hors de la liste la referme seulement
+        PreviewMouseDown += (_, e) => { if (menu?.IsOpen == true) { CloseMenu(); e.Handled = true; } else if (peeked) { Back(); e.Handled = true; } };      // un clic hors de la liste la referme seulement ; galerie retirée : il la fait revenir tout de suite
         MouseLeftButtonDown += (_, e) => { if (!NearShown(e.GetPosition(this))) Close(); };
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
         PreviewKeyDown += OnKey;
@@ -396,6 +397,7 @@ class Overlay : Window
     {
         var k = e.Key == Key.System ? e.SystemKey : e.Key;
         var m = Keyboard.Modifiers;
+        if (peeked) Back();      // galerie retirée : elle revient tout de suite, et la touche sert quand même
         if (k == Key.Escape && menu?.IsOpen == true) { CloseMenu(); e.Handled = true; return; }
         if (k == Key.Escape && jump.IsVisible) { EndJump(); e.Handled = true; return; }
         if (k == Key.Escape)
@@ -1141,24 +1143,35 @@ class Overlay : Window
         var ct = (applyCts = new CancellationTokenSource()).Token;
         int v = ++applyVer;
         applying = true; Busy();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             bool we = it.Project != null;      // Wallpaper Engine : c'est lui qui affiche le fond (vidéo, scène, web…)
             status.Text = we || it.Local != null ? "Application…" : "Téléchargement…";
             string? image = we ? null : it.Local ?? await Core.Download(it, ct);
+            Motion.Step("téléchargement", sw);
             status.Text = "Application…";
             if (Motion.On && Motion.RecedeOn) await Peek(true);      // la galerie se retire : on voit le bureau changer de fond
+            Motion.Step("recul", sw);
             if (v != applyVer) return;
             var e = Entry.From(it, image);
             if (!we && screen >= 0 && screen < monitors.Count) e.Monitor = monitors[screen].Id;
             var p = await Walls.ApplyAsync(e, cfg, ct, t => status.Text = t);     // p : image servant à la couleur d'accent et au flou
+            Motion.Step("Walls.ApplyAsync", sw);
             if (v != applyVer) return;
             Core.SyncAccent(cfg, p);      // couleurs de Windows et paramètres ouverts : tout de suite
+            Motion.Step("accent", sw);
             if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
             status.Text = "Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
             Sfx.Play(Sfx.Kind.Apply);
             var swap = cfg.BlurLevel > 0 && peeked ? SwapBackdrop() : Task.CompletedTask;      // galerie restée visible : on garde la capture de l'ouverture
-            if (peeked) { await Task.Delay(1100); await swap; }      // le temps de voir le nouveau fond, puis la galerie revient
+            if (peeked)      // le temps de voir le nouveau fond, puis la galerie revient (plus tôt au premier clic ou à la première touche)
+            {
+                holdCts = new CancellationTokenSource();
+                try { await Task.Delay(1100, holdCts.Token); } catch (OperationCanceledException) { }
+                await swap;
+            }
+            Motion.Step("capture + attente", sw);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
@@ -1170,8 +1183,10 @@ class Overlay : Window
                 ShowEmpty("Impossible d'appliquer ce fond", ex is OperationCanceledException ? "Délai dépassé." : ex.Message, "OK", () => ShowEmpty(null, null, null, null));
             }
         }
-        finally { if (v == applyVer) { applying = false; Busy(); _ = Peek(false); } }
+        finally { if (v == applyVer) { applying = false; Busy(); _ = Peek(false).ContinueWith(_ => Motion.Step("retour", sw)); } }
     }
+
+    void Back() { holdCts?.Cancel(); _ = Peek(false); }
 
     Task Peek(bool away)
     {

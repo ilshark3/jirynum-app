@@ -308,14 +308,24 @@ static class Walls
         else
         {
             if (e.Image == null || !File.Exists(e.Image)) throw new Exception("Fichier introuvable : " + e.Image);
-            Func<Task>? fade = null;
+            Live.Fade? fade = null;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             if (e.Monitor == null) try { fade = await Live.Crossfade(Current(), e.Image, Fits[Math.Clamp(cfg.Fit, 0, Fits.Length - 1)].Pos); } catch (Exception ex) { Log.Ex("Fondu du fond d'écran", ex); }
-            try { await Task.Run(() => Core.Apply(e.Image, cfg, e.Monitor, ct), ct); }
-            finally { if (fade != null) _ = fade(); }
+            Motion.Step("fondu monté", sw);
+            try
+            {
+                await Task.Run(() => Core.Apply(e.Image, cfg, e.Monitor, ct), ct);      // pendant l'apparition : le fondu cache le changement
+                Motion.Step("Core.Apply", sw);
+                if (fade != null) await fade.Revealed;      // la suite (accent, retour de la galerie) attend la fin de l'apparition
+                Motion.Step("fondu prêt", sw);
+            }
+            finally { if (fade != null) _ = fade.Close().ContinueWith(_ => Motion.Step("fondu fermé", sw)); }
             Live.Stop(); cfg.LiveVideo = "";       // seulement une fois l'image posée : pas d'écran noir si l'application échoue
         }
+        var sw2 = System.Diagnostics.Stopwatch.StartNew();
         try { cfg.Save(); } catch (Exception ex) { Log.Ex("Enregistrement de la configuration", ex); }
         if (remember) Library.AddHistory(e);
+        Motion.Step("config + historique", sw2);
         Log.Write("Fond appliqué : " + e.Name + (e.Monitor != null ? " (un écran)" : ""));
         return e.Project != null ? e.Preview : e.Image;
     }

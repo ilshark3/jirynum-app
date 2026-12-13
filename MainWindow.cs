@@ -51,6 +51,21 @@ static class Motion
         t.Tick += (_, _) => { t.Stop(); CompositionTarget.Rendering -= h; Log.Write($"Images/s {what} : {n * 1000.0 / sw.ElapsedMilliseconds:0}"); };
         t.Start();
     }
+    // WALLSWITCH_FPS=1 : durée de chaque étape d'une application de fond, et sur quel fil elle tourne
+    internal static void Step(string what, System.Diagnostics.Stopwatch sw)
+    {
+        if (Fps) Log.Write($"{DateTime.Now:HH:mm:ss.fff} Application · {what} : {sw.ElapsedMilliseconds} ms ({(Application.Current?.Dispatcher.CheckAccess() == true ? "fil UI" : "arrière-plan")})");
+        sw.Restart();
+    }
+    // WALLSWITCH_FPS=1 : une ligne chaque fois que le fil de l'interface reste bloqué plus de 100 ms
+    internal static void Watchdog()
+    {
+        if (!Fps) return;
+        var sw = System.Diagnostics.Stopwatch.StartNew(); long last = 0;
+        var t = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(50) };
+        t.Tick += (_, _) => { long now = sw.ElapsedMilliseconds; if (now - last > 150) Log.Write($"{DateTime.Now:HH:mm:ss.fff} Interface bloquée {now - last - 50} ms"); last = now; };
+        t.Start();
+    }
     /// <summary>Durée pour les modèles XAML : nulle quand les animations sont coupées.</summary>
     public static string Dur(int ms) => On ? TimeSpan.FromMilliseconds(ms * Speed).ToString(@"h\:m\:s\.fff") : "0:0:0";
     public static void Run<T>(T target, DependencyProperty p, double from, double to, int ms, Action? done = null, IEasingFunction? ease = null) where T : DependencyObject, IAnimatable

@@ -515,9 +515,11 @@ public static class Core
     public static event Action? WallpaperChanged;      // les paramètres ouverts mettent à jour l'aperçu et les thèmes tirés du fond
     public static void SyncAccent(Config c, string? path)
     {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         WallpaperChanged?.Invoke();
+        Motion.Step("WallpaperChanged", sw);
         if (!c.Accent) return;
-        if (c.WindowsColors) WindowsColors(c);
+        if (c.WindowsColors) { WindowsColors(c); Motion.Step("couleurs de Windows", sw); }
         else if (path != null) _ = Task.Run(() => Accent(path));
     }
 
