@@ -25,16 +25,16 @@ public class Config
     public string Language { get; set; } = "";
     public int UiScale { get; set; } = 100;           // taille de l'interface en % (paramètres et barres de la galerie)       // "" = langue de Windows, "fr" ou "en"     // touches de la galerie changées (les autres gardent leur valeur par défaut)
     public string Folder { get; set; } = "";          // vide = pas encore de dossier
-    public int Style { get; set; }
+    public int Style { get; set; } = 4;                // Vitrine
     public bool Accent { get; set; } = true;
     public bool WindowsColors { get; set; } = true;
-    public bool StartInBackground { get; set; } = true;  // lancé avec Windows : seulement l'icône ; sinon les paramètres s'ouvrent      // le thème des paramètres impose à Windows le mode sombre / clair et l'accent
-    public bool Startup { get; set; }
+    public bool StartInBackground { get; set; }  // lancé avec Windows : seulement l'icône ; sinon les paramètres s'ouvrent      // le thème des paramètres impose à Windows le mode sombre / clair et l'accent
+    public bool Startup { get; set; } = true;
     public string LiveVideo { get; set; } = "";      // fond vidéo en cours (lu par l'application elle-même), relancé au démarrage
     public string WeFolder { get; set; } = "";       // dossier de Wallpaper Engine (vide = détection automatique via Steam)
     public int Theme { get; set; }                    // thème graphique (0 = suit Windows)
-    public int Blur { get; set; } = 1;                // flou de l'arrière-plan : 0 aucun, 1 léger, 2 moyen, 3 fort (gardé pour les anciennes versions)
-    public int? BlurPct { get; set; }                  // flou en % (0 à 100) ; absent : déduit de Blur
+    public int Blur { get; set; }                    // flou de l'arrière-plan : 0 aucun, 1 léger, 2 moyen, 3 fort (gardé pour les anciennes versions)
+    public int? BlurPct { get; set; } = 10;            // flou en % (0 à 100) ; absent d'une ancienne config : déduit de Blur (voir Load)
     [System.Text.Json.Serialization.JsonIgnore] public int BlurLevel => BlurPct ?? Blur * 100 / 3;
     public bool FirstRunDone { get; set; }
     public bool PacksAsked { get; set; }               // la proposition de collections GitHub a déjà été faite
@@ -54,7 +54,7 @@ public class Config
     public string NightStart { get; set; } = "20:00";
 
     // Filtres des sources en ligne
-    public int MinRes { get; set; }                    // index dans Core.Resolutions (0 = aucune)
+    public int MinRes { get; set; } = 1;               // index dans Core.Resolutions (0 = aucune)
     public int Orientation { get; set; }               // 0 paysage, 1 portrait, 2 toutes
 
     public int CacheMB { get; set; } = 500;            // taille max du cache (miniatures + téléchargements)
@@ -66,7 +66,7 @@ public class Config
     public int SettingsDesign { get; set; }            // ancien choix Colonne / Tuiles : lu, plus utilisé (chaque style a sa mise en page)
     public bool SameStyle { get; set; } = true;        // même style et thème pour la galerie et les paramètres
     public Look? GalleryLook { get; set; }             // thème de la galerie quand SameStyle est faux
-    public bool Compact { get; set; }
+    public bool Compact { get; set; } = true;
     public bool Animations { get; set; } = true;      // fondus et transitions (paramètres et galerie)
 
     // Clés API : chiffrées pour l'utilisateur Windows (DPAPI) dans config.json. « Keys » n'est lu que pour migrer les anciens fichiers.
@@ -82,7 +82,7 @@ public class Config
     public static Config Load()
     {
         Config c;
-        try { c = JsonSerializer.Deserialize<Config>(File.ReadAllText(FilePath)) ?? new(); }
+        try { var json = File.ReadAllText(FilePath); c = JsonSerializer.Deserialize<Config>(json) ?? new(); if (!json.Contains("\"BlurPct\"")) c.BlurPct = null; }
         catch (FileNotFoundException) { c = new(); }
         catch (DirectoryNotFoundException) { c = new(); }
         catch (Exception ex)

@@ -92,7 +92,12 @@ sealed class Theme
     }
 
     /// <summary>Thème par défaut quand config.json n'a pas encore d'apparence : couleurs du fond d'écran, en sombre ou en clair selon Windows.</summary>
-    public static Look Default(int oldTheme) => Styles[0].Themes[oldTheme == 2 || oldTheme == 0 && SystemLight() ? 1 : 0].Clone();
+    public static Look Default(int oldTheme)
+    {
+        var l = Styles[0].Themes[oldTheme == 2 || oldTheme == 0 && SystemLight() ? 1 : 0].Clone();
+        l.PanelRadius = 15; l.ButtonRadius = 11; l.CardRadius = 6;      // arrondis par défaut
+        return l;
+    }
 
     public static Look SettingsLook(Config c) => c.Look ?? Default(c.Theme);
     public static Look GalleryLook(Config c) => !c.SameStyle && c.GalleryLook != null ? c.GalleryLook : SettingsLook(c);

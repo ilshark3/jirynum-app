@@ -100,6 +100,7 @@ class MainWindow : Window
     readonly ComboBox editTarget = Combo();
     readonly ComboBox lang = Combo();
     public static Action? OpenGallery;                 // ouvre la galerie : fourni par Program
+    bool resetDone;      // paramètres rétablis : la fermeture ne réécrit pas les anciennes valeurs des contrôles
     static bool reopenMax;      // la fenêtre reconstruite (langue, animations) reste en plein écran si elle l'était
     void Rebuild() { reopenMax = WindowState == WindowState.Maximized; Close(); Reopen?.Invoke("Général"); }
     public static Action<string>? Reopen;              // rouvre la fenêtre (changement de langue) : fourni par Program
@@ -262,7 +263,7 @@ class MainWindow : Window
         AddHandler(System.Windows.Controls.Primitives.RangeBase.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>((_, e) => { if (e.OriginalSource is Slider) AutoSave(); }));      // pas les barres de défilement
         AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => { if (!loading && IsLoaded) dirty = true; }));
         AddHandler(LostKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) => { if (dirty && e.OriginalSource is TextBox) AutoSave(); }));
-        Closing += (_, _) => { if (dirty || autoSave.IsEnabled) Save(); };
+        Closing += (_, _) => { if (!resetDone && (dirty || autoSave.IsEnabled)) Save(); };
         // La rotation (menu de l'icône) et la disposition (Tab dans la galerie) changent aussi hors d'ici : relues au retour, sinon le prochain enregistrement remettrait l'ancienne valeur
         Activated += (_, _) => { loading = true; rotOn.IsChecked = cfg.RotateOn; style.SelectedIndex = Math.Clamp(cfg.Style, 0, Overlay.Styles.Length - 1); loading = false; };
         // Le cadre du message n'apparaît que s'il y a un message
@@ -299,6 +300,21 @@ class MainWindow : Window
         };
         var log = Btn("Ouvrir le journal");
         log.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(Log.FilePath) { UseShellExecute = true })?.Dispose(); } catch { msg.Text = "Aucun journal pour l'instant."; } };
+        // Rétablir : tout revient aux valeurs de base, sauf les données (dossier, clés API, thèmes perso, images masquées) ; favoris et historique ne sont pas dans config.json
+        var reset = Btn("Rétablir les paramètres par défaut");
+        reset.Background = new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C)); reset.Foreground = Brushes.White;
+        reset.Click += (_, _) =>
+        {
+            if (MessageBox.Show(this, L.T("Rétablir tous les paramètres par défaut ? Tes favoris, ton historique, tes images, tes clés API et ton dossier de fonds sont gardés."), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            var d = new Config { Folder = cfg.Folder, WeFolder = cfg.WeFolder, SecretKeys = cfg.SecretKeys, FirstRunDone = true, PacksAsked = true, MyThemes = cfg.MyThemes, Hidden = cfg.Hidden, LiveVideo = cfg.LiveVideo };
+            foreach (var p in typeof(Config).GetProperties().Where(p => p.CanRead && p.CanWrite)) p.SetValue(cfg, p.GetValue(d));
+            if (!SaveConfig()) return;
+            foreach (var (id, k) in new[] { (HotkeyHost.Gallery, cfg.Hotkey), (HotkeyHost.Next, cfg.HotkeyNext), (HotkeyHost.Prev, cfg.HotkeyPrev), (HotkeyHost.Settings, cfg.HotkeySettings) }) hotkeys.Register(id, k);
+            try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
+            L.Set(cfg.Language); Motion.On = cfg.Animations; rot.Restart();
+            resetDone = true; autoSave.Stop();
+            Rebuild();      // fenêtre reconstruite avec les valeurs de base
+        };
         var general = new PageDef("Général", "", new[]
         {
             new Section("Système", "", new[]
@@ -315,6 +331,10 @@ class MainWindow : Window
                 new Item("Taille maximale du cache", "Miniatures, images téléchargées, conversions", cacheMax),
                 new Item("Vider le cache", cacheInfo, clear),
                 new Item("Journal de diagnostic", "Erreurs et événements notés par WallSwitch", log),
+            }),
+            new Section("Réinitialisation", "", new[]
+            {
+                new Item("Paramètres par défaut", "Favoris, historique, images, clés API et dossier de fonds sont gardés", reset),
             }),
         });
 
