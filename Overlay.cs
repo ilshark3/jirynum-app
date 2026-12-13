@@ -91,7 +91,10 @@ class Overlay : Window
     CancellationTokenSource? listCts, applyCts;
     string source = "Local";
     int page = 1, reqVer, applyVer, bgVer;
-    double pos, target;
+    double pos, target, vel;
+    int srcEnter;          // changement de source : sens d'arrivée des nouvelles cartes (0 = pas d'animation)
+    bool peeked;           // galerie retirée pour laisser voir le bureau pendant un changement de fond
+    readonly Grid root = new();
     bool ticking, closed, loading, applying, hasNext, relayout;
     int Sel => (int)Math.Round(target);
 
@@ -122,7 +125,6 @@ class Overlay : Window
         Left = 0; Top = 0;
         Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight;
 
-        var root = new Grid();
         root.Children.Add(bgA); root.Children.Add(bgB);
         root.Children.Add(cv);
         // Barre, pied de page et panneau central grandissent avec l'écran, comme les cartes (base : 1920 px de large)
@@ -153,7 +155,7 @@ class Overlay : Window
             search.Focus(); search.Text += e.Text; search.CaretIndex = search.Text.Length; e.Handled = true;
         };
         // On force le premier plan : sinon la frappe dans la recherche peut partir vers l'application précédente.
-        Loaded += async (_, _) => { Motion.Run(this, OpacityProperty, 0, 1, 160); Motion.Enter(cv, 28, 320);   // ouverture : fondu, les cartes montent un peu
+        Loaded += async (_, _) => { Motion.Run(this, OpacityProperty, 0, 1, 180); Motion.Enter(cv, 28, 320, false); Sfx.Play(Sfx.Kind.Open);      // pas de flou ici : à l'ouverture, la galerie crée ses cartes en même temps (45 à 68 images/s, avec ou sans flou)   // ouverture : fondu, les cartes montent un peu
             ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus();
             Log.Write("Galerie ouverte (fenêtre active : " + IsActive + ")");
             await Reload(); };
@@ -161,8 +163,8 @@ class Overlay : Window
         Closing += (_, e) =>      // fermeture : court fondu, puis vraie fermeture
         {
             if (!Motion.On || fading) return;
-            e.Cancel = true; fading = true; IsHitTestVisible = false;
-            Motion.Run(this, OpacityProperty, Opacity, 0, 110, () => Dispatcher.BeginInvoke(Close));
+            e.Cancel = true; fading = true; IsHitTestVisible = false; Sfx.Play(Sfx.Kind.Close);
+            Motion.Run(this, OpacityProperty, Opacity, 0, 140, () => Dispatcher.BeginInvoke(Close), Motion.In);
         };
         Closed += (_, _) => { closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
         };
@@ -516,6 +518,8 @@ class Overlay : Window
     void SetSource(string s)
     {
         if (s == source) return;
+        var l = Core.ActiveSources(cfg);
+        srcEnter = l.IndexOf(s) >= l.IndexOf(source) ? 1 : -1; Sfx.Play(Sfx.Kind.Tab);
         source = s;
         SetLabel(sourceBtn, source);
         storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;
@@ -772,6 +776,7 @@ class Overlay : Window
         pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
         SetLoading(false);
         Layout();
+        if (srcEnter != 0) { Motion.Enter(cv, 24 * srcEnter, 300); srcEnter = 0; }      // nouvelle source : les cartes arrivent dans le sens du choix
         capSel = -1; if (items.Count == 0) status.Text = "";      // le compteur « position / total » est réécrit au prochain affichage
         ShowEmpty(title, sub, btn, act);
     }
@@ -814,15 +819,18 @@ class Overlay : Window
     void Go(double t)
     {
         if (cards.Count == 0) return;
+        double was = target;
         target = Math.Clamp(t, 0, cards.Count - 1);
+        if (Math.Round(target) != Math.Round(was)) Sfx.Play(Sfx.Kind.Tick);
         if (!Motion.On) { pos = target; Layout(); return; }      // sans animations : on saute directement
         if (!ticking) { ticking = true; CompositionTarget.Rendering += Tick; }
     }
 
     void Tick(object? s, EventArgs e)
     {
-        pos += (target - pos) * .2;
-        if (Math.Abs(target - pos) < .003) { pos = target; CompositionTarget.Rendering -= Tick; ticking = false; }
+        vel = (vel + (target - pos) * .09) * .74;      // ressort amorti : arrive vite, dépasse à peine, revient
+        pos = Math.Clamp(pos + vel, 0, Math.Max(0, cards.Count - 1));
+        if (Math.Abs(target - pos) < .003 && Math.Abs(vel) < .003) { pos = target; vel = 0; CompositionTarget.Rendering -= Tick; ticking = false; }
         Layout();
     }
 
@@ -1061,6 +1069,8 @@ class Overlay : Window
             status.Text = we || it.Local != null ? "Application…" : "Téléchargement…";
             string? image = we ? null : it.Local ?? await Core.Download(it, ct);
             status.Text = "Application…";
+            if (Motion.On) await Peek(true);      // la galerie se retire : on voit le bureau changer de fond
+            if (v != applyVer) return;
             var e = Entry.From(it, image);
             if (!we && screen >= 0 && screen < monitors.Count) e.Monitor = monitors[screen].Id;
             var p = await Walls.ApplyAsync(e, cfg, ct, t => status.Text = t);     // p : image servant à la couleur d'accent et au flou
@@ -1068,7 +1078,9 @@ class Overlay : Window
             Core.SyncAccent(cfg, p);      // couleurs de Windows et paramètres ouverts : tout de suite
             if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
             status.Text = "Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
-            if (cfg.BlurLevel > 0 && p != null) _ = SwapBackdrop(p);
+            Sfx.Play(Sfx.Kind.Apply);
+            var swap = cfg.BlurLevel > 0 && p != null ? SwapBackdrop(p) : Task.CompletedTask;
+            if (peeked) { await Task.Delay(1100); await swap; }      // le temps de voir le nouveau fond, puis la galerie revient
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
@@ -1080,6 +1092,15 @@ class Overlay : Window
                 ShowEmpty("Impossible d'appliquer ce fond", ex is OperationCanceledException ? "Délai dépassé." : ex.Message, "OK", () => ShowEmpty(null, null, null, null));
             }
         }
-        finally { if (v == applyVer) { applying = false; Busy(); } }
+        finally { if (v == applyVer) { applying = false; Busy(); _ = Peek(false); } }
+    }
+
+    Task Peek(bool away)
+    {
+        if (peeked == away || closed) return Task.CompletedTask;
+        peeked = away; root.IsHitTestVisible = !away;
+        var tcs = new TaskCompletionSource();
+        Motion.Recede(root, away, () => tcs.TrySetResult());
+        return Task.WhenAny(tcs.Task, Task.Delay(700));      // filet : une animation interrompue ne bloque jamais l'application
     }
 }

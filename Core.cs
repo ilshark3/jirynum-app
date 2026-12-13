@@ -68,6 +68,7 @@ public class Config
     public Look? GalleryLook { get; set; }             // thème de la galerie quand SameStyle est faux
     public bool Compact { get; set; } = true;
     public bool Animations { get; set; } = true;      // fondus et transitions (paramètres et galerie)
+    public bool Sounds { get; set; } = true;          // sons de l'interface (Sfx)
     public string InstallDir { get; set; } = "";      // dossier choisi dans l'assistant d'installation ("" = pas installé)
 
     // Clés API : chiffrées pour l'utilisateur Windows (DPAPI) dans config.json. « Keys » n'est lu que pour migrer les anciens fichiers.

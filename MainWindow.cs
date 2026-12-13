@@ -19,27 +19,75 @@ namespace WallSwitch;
 static class Motion
 {
     public static bool On = true;
-    static readonly IEasingFunction Ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+    // Une seule famille de courbes : entrée qui décélère (quint), sortie qui accélère et plus courte, ressort léger pour l'interface
+    public static readonly IEasingFunction Out = Frozen(new QuinticEase { EasingMode = EasingMode.EaseOut }),
+        In = Frozen(new CubicEase { EasingMode = EasingMode.EaseIn }),
+        Spring = Frozen(new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 });
+    static IEasingFunction Frozen(EasingFunctionBase e) { e.Freeze(); return e; }
+    // Mesure : WALLSWITCH_FPS=1 note dans le journal les images par seconde de chaque transition
+    static readonly bool Fps = Environment.GetEnvironmentVariable("WALLSWITCH_FPS") == "1";
+    static void Measure(string what, int ms)
+    {
+        if (!Fps) return;
+        int n = 0; var sw = System.Diagnostics.Stopwatch.StartNew();
+        EventHandler h = (_, _) => n++;
+        CompositionTarget.Rendering += h;
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+        t.Tick += (_, _) => { t.Stop(); CompositionTarget.Rendering -= h; Log.Write($"Images/s {what} : {n * 1000.0 / sw.ElapsedMilliseconds:0}"); };
+        t.Start();
+    }
     /// <summary>Durée pour les modèles XAML : nulle quand les animations sont coupées.</summary>
     public static string Dur(int ms) => On ? TimeSpan.FromMilliseconds(ms).ToString(@"h\:m\:s\.fff") : "0:0:0";
-    public static void Run<T>(T target, DependencyProperty p, double from, double to, int ms, Action? done = null) where T : DependencyObject, IAnimatable
+    public static void Run<T>(T target, DependencyProperty p, double from, double to, int ms, Action? done = null, IEasingFunction? ease = null) where T : DependencyObject, IAnimatable
     {
         if (!On) { target.BeginAnimation(p, null); target.SetValue(p, to); done?.Invoke(); return; }
-        var a = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = Ease };
+        var a = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease ?? Out };
         if (done != null) a.Completed += (_, _) => done();
         target.BeginAnimation(p, a);
     }
-    /// <summary>Entrée : fondu et petite montée.</summary>
-    public static void Enter(UIElement e, double rise, int ms)
+    /// <summary>Flou pendant le mouvement seulement : il masque les saccades, puis disparaît (aucun coût au repos).</summary>
+    static void Blur(UIElement e, double from, double to, int ms, IEasingFunction ease)
+    {
+        var b = new System.Windows.Media.Effects.BlurEffect { Radius = from, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance };
+        e.Effect = b;
+        Run(b, System.Windows.Media.Effects.BlurEffect.RadiusProperty, from, to, ms, () => { if (to == 0 && e.Effect == b) e.Effect = null; }, ease);
+    }
+    /// <summary>Entrée : fondu, glissement depuis « rise » (négatif = arrive du haut) et flou qui se dissipe.</summary>
+    public static void Enter(UIElement e, double rise, int ms, bool blur = true)
     {
         if (!On) return;
         var tt = new TranslateTransform();
         e.RenderTransform = tt;
         Run(e, UIElement.OpacityProperty, 0, 1, ms, () => e.BeginAnimation(UIElement.OpacityProperty, null));      // ensuite l'opacité redevient libre (chargement…)
         Run(tt, TranslateTransform.YProperty, rise, 0, ms);
+        if (blur) Blur(e, 6, 0, ms, Out);
+        Measure("entrée " + e.GetType().Name, ms);
+    }
+    /// <summary>Sortie : plus courte, accélère, glisse de « dy » et se floute.</summary>
+    public static void Exit(UIElement e, double dy, int ms, Action done)
+    {
+        if (!On) { done(); return; }
+        var tt = new TranslateTransform();
+        e.RenderTransform = tt; e.IsHitTestVisible = false;
+        Run(tt, TranslateTransform.YProperty, 0, dy, ms, null, In);
+        Run(e, UIElement.OpacityProperty, e.Opacity, 0, ms, done, In);
+        Blur(e, 0, 6, ms, In);
+        Measure("sortie " + e.GetType().Name, ms);
+    }
+    /// <summary>Retrait vers l'arrière (galerie qui laisse voir le bureau) ou retour avec un léger ressort.</summary>
+    public static void Recede(FrameworkElement e, bool away, Action? done = null)
+    {
+        if (!On) { e.Opacity = away ? 0 : 1; done?.Invoke(); return; }
+        if (e.RenderTransform is not ScaleTransform st) { st = new ScaleTransform(1, 1); e.RenderTransform = st; e.RenderTransformOrigin = new Point(.5, .5); }
+        double s0 = away ? 1 : .96, s1 = away ? .96 : 1; int ms = away ? 200 : 340;
+        var ease = away ? In : Spring;
+        Run(st, ScaleTransform.ScaleXProperty, s0, s1, ms, null, ease);
+        Run(st, ScaleTransform.ScaleYProperty, s0, s1, ms, null, ease);
+        Run(e, UIElement.OpacityProperty, away ? 1 : 0, away ? 0 : 1, ms, done, away ? In : Out);
+        Blur(e, away ? 0 : 8, away ? 8 : 0, ms, away ? In : Out);
+        Measure(away ? "retrait galerie" : "retour galerie", ms);
     }
 }
-
 /// <summary>Fenêtre des paramètres. Les réglages (contrôles et pages) sont décrits une seule fois ;
 /// chaque style visuel (Theme.Styles) a sa mise en page (RenderCyber, RenderVerre…). L'apparence s'applique en direct (Preview).</summary>
 class MainWindow : Window
@@ -63,7 +111,7 @@ class MainWindow : Window
     readonly TextBlock blurLbl = ValueLbl();
     readonly ComboBox style = Combo(), fit = Combo(), uiScale = Combo();
     static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
-    readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch(), bgStart = Switch();
+    readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch(), bgStart = Switch(), sounds = Switch();
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly Dictionary<string, TextBox> keys = new();
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -98,7 +146,7 @@ class MainWindow : Window
     readonly StackPanel editorRow = new() { Orientation = Orientation.Horizontal };
     readonly Button editorBtn = Btn("Modifier le thème"), createBtn = Btn("Créer un thème");
     readonly List<(Border B, bool First, bool Last)> panelCards = new();
-    int shownPage = -1;      // page déjà affichée : pas de nouvelle animation d'entrée quand elle est seulement redessinée      // cartes des réglages : arrondi relu à chaque aperçu
+    int shownPage = -1, pageDir = 1; UIElement? shownCol;      // page déjà affichée : pas de nouvelle animation d'entrée quand elle est seulement redessinée      // cartes des réglages : arrondi relu à chaque aperçu
     readonly ComboBox editTarget = Combo();
     readonly ComboBox lang = Combo();
     public static Action? OpenGallery;                 // ouvre la galerie : fourni par Program
@@ -188,7 +236,12 @@ class MainWindow : Window
         "<Setter TargetName='track' Property='BorderBrush' Value='{DynamicResource WsAccent}'/><Setter TargetName='knob' Property='Fill' Value='{DynamicResource WsOnAccent}'/></Trigger>" +
         "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>");
-    internal static CheckBox Switch() => new() { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
+    internal static CheckBox Switch()
+    {
+        var c = new CheckBox { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
+        c.Click += (_, _) => Sfx.Play(Sfx.Kind.Toggle);
+        return c;
+    }
 
     // Navigation : lignes de 40 px, arrondi des boutons ; survol = fond neutre, page active = fond teinté de l'accent (les deux ne se confondent pas)
     internal static string NavXaml => NavXamlH(40);
@@ -205,9 +258,14 @@ class MainWindow : Window
         "</ControlTemplate.Triggers></ControlTemplate>";
 
     /// <summary>Déclencheur XAML : anime une propriété vers « to » à l'entrée, et la ramène à « back » à la sortie.</summary>
-    static string Anim(string target, string prop, double to, double back, int ms) =>
-        $"<Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='{target}' Storyboard.TargetProperty='{prop}' To='{to.ToString(CultureInfo.InvariantCulture)}' Duration='{Motion.Dur(ms)}'><DoubleAnimation.EasingFunction><CubicEase EasingMode='EaseOut'/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>" +
-        $"<Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='{target}' Storyboard.TargetProperty='{prop}' To='{back.ToString(CultureInfo.InvariantCulture)}' Duration='{Motion.Dur(ms)}'><DoubleAnimation.EasingFunction><CubicEase EasingMode='EaseOut'/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions>";
+    static string Anim(string target, string prop, double to, double back, int ms)
+    {
+        bool spring = prop.Contains("Translate");      // interrupteurs : ressort avec léger dépassement, dans les deux sens
+        string Ease(bool enter) => spring ? "<BackEase EasingMode='EaseOut' Amplitude='0.35'/>" : enter ? "<QuinticEase EasingMode='EaseOut'/>" : "<CubicEase EasingMode='EaseIn'/>";
+        string Step(string kind, double v, int d, bool enter) =>
+            $"<Trigger.{kind}><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='{target}' Storyboard.TargetProperty='{prop}' To='{v.ToString(CultureInfo.InvariantCulture)}' Duration='{Motion.Dur(d)}'><DoubleAnimation.EasingFunction>{Ease(enter)}</DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.{kind}>";
+        return Step("EnterActions", to, spring ? ms + 80 : ms, true) + Step("ExitActions", back, spring ? ms + 80 : ms * 3 / 4, false);
+    }
     static string Fade(string target, double to, int ms) => Anim(target, "Opacity", to, 0, ms);
 
     static readonly string GalleryBtnXaml =
@@ -227,7 +285,13 @@ class MainWindow : Window
         var rb = new RadioButton { Template = Tpl(xaml), Content = content, GroupName = "pages", IsChecked = i == current, Cursor = Cursors.Hand, FocusVisualStyle = null,
             MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), Margin = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch };      // le style Fluent impose une largeur minimale
         AutomationProperties.SetName(rb, name);
-        rb.Checked += (_, _) => { current = i; Dispatcher.BeginInvoke(Render); };      // différé : l'onglet est remplacé pendant le rendu
+        rb.Checked += (_, _) =>
+        {
+            if (current == i) return;
+            pageDir = i > current ? 1 : -1; current = i; Sfx.Play(Sfx.Kind.Tab);
+            if (shownCol != null && Motion.On) { var old = shownCol; shownCol = null; Motion.Exit(old, -10 * pageDir, 110, () => Dispatcher.BeginInvoke(Render)); }      // l'ancienne page part dans le sens opposé
+            else Dispatcher.BeginInvoke(Render);
+        };      // différé : l'onglet est remplacé pendant le rendu
         return rb;
     }
 
@@ -241,7 +305,7 @@ class MainWindow : Window
         if (reopenMax) { WindowState = WindowState.Maximized; reopenMax = false; }
 
         folder.Text = c.Folder; weFolder.Text = c.WeFolder;
-        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent; animations.IsChecked = c.Animations; winColors.IsChecked = c.WindowsColors; bgStart.IsChecked = c.StartInBackground;
+        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent; animations.IsChecked = c.Animations; sounds.IsChecked = c.Sounds; winColors.IsChecked = c.WindowsColors; bgStart.IsChecked = c.StartInBackground;
         void BgShown() => bgStart.Visibility = startup.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;      // la ligne suit (voir Items)
         BgShown(); startup.Checked += (_, _) => BgShown(); startup.Unchecked += (_, _) => BgShown();
         void AnimChanged()      // les modèles animés sont lus à la construction : la fenêtre est reconstruite, comme pour la langue
@@ -252,6 +316,7 @@ class MainWindow : Window
             Dispatcher.BeginInvoke(() => { Rebuild(); });
         }
         animations.Checked += (_, _) => AnimChanged(); animations.Unchecked += (_, _) => AnimChanged();
+        sounds.Click += (_, _) => { cfg.Sounds = Sfx.On = sounds.IsChecked == true; Save(); Sfx.Play(Sfx.Kind.Toggle); };      // le son de l'interrupteur confirme qu'ils reviennent
         style.ItemsSource = Overlay.StyleNames.Select(L.T).ToArray();
         style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
         blur.Value = Math.Clamp(c.BlurLevel, 0, 100); blurLbl.Text = blur.Value + " %";
@@ -354,7 +419,7 @@ class MainWindow : Window
             if (!SaveConfig()) return;
             foreach (var (id, k) in new[] { (HotkeyHost.Gallery, cfg.Hotkey), (HotkeyHost.Next, cfg.HotkeyNext), (HotkeyHost.Prev, cfg.HotkeyPrev), (HotkeyHost.Settings, cfg.HotkeySettings) }) hotkeys.Register(id, k);
             try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
-            L.Set(cfg.Language); Motion.On = cfg.Animations; rot.Restart();
+            L.Set(cfg.Language); Motion.On = cfg.Animations; Sfx.On = cfg.Sounds; rot.Restart();
             resetDone = true; autoSave.Stop();
             Rebuild();      // fenêtre reconstruite avec les valeurs de base
         };
@@ -387,6 +452,7 @@ class MainWindow : Window
                 new Item("Langue", null, lang),
                 new Item("Échelle de l'interface", null, uiScale),
                 new Item("Animations", "Fondus et transitions", animations),
+                new Item("Sons de l'interface", null, sounds),
                 new Item("Lancer Jirynum au démarrage de Windows", null, startup),
                 new Item("Démarrer en arrière-plan", null, bgStart),
                 new Item("Adapter au thème Windows", null, accent),
@@ -806,6 +872,7 @@ class MainWindow : Window
         try
         {
             var p = await Walls.ApplyAsync(Entry.From(it, it.Local), cfg, CancellationToken.None);
+            Sfx.Play(Sfx.Kind.Apply);
             Core.SyncAccent(cfg, p);      // met aussi à jour cette fenêtre (WallpaperChanged)
         }
         catch (Exception ex) { Log.Ex("Fond d'écran (paramètres)", ex); msg.Text = "⚠ " + ex.Message; }
@@ -1149,7 +1216,8 @@ class MainWindow : Window
         foreach (var c in Theme.Wallpaper().Palette) sig.Children.Add(new Border { Width = 16, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 0, 2, 0), Background = new SolidColorBrush(c) });
         bottom.Children.Add(sig);
         var side = new Grid(); side.Children.Add(navBox); side.Children.Add(bottom);
-        if (current != shownPage) { shownPage = current; Motion.Enter(col, 12, 220); }
+        if (current != shownPage) { shownPage = current; Motion.Enter(col, 16 * pageDir, 280); }      // la nouvelle page arrive dans le sens de la navigation
+        shownCol = col;
         Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
 
