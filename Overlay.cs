@@ -138,6 +138,7 @@ class Overlay : Window
         Content = root;
         PlaceBar();
 
+        PreviewMouseDown += (_, e) => { if (menu?.IsOpen == true) { CloseMenu(); e.Handled = true; } };      // un clic hors de la liste la referme seulement
         MouseLeftButtonDown += (_, e) => { if (!NearShown(e.GetPosition(this))) Close(); };
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
         PreviewKeyDown += OnKey;
@@ -145,7 +146,8 @@ class Overlay : Window
         PreviewKeyUp += (_, e) => { if (e.Key == Key.System || e.Key is Key.LeftAlt or Key.RightAlt) e.Handled = true; };
         searchTimer.Tick += (_, _) => { searchTimer.Stop(); _ = Reload(); };
         hdTimer.Tick += (_, _) => { hdTimer.Stop(); if (cards.Count > 0) LoadHd(cards[Math.Clamp(Sel, 0, cards.Count - 1)]); };
-        Deactivated += (_, _) => { if (!closed) { status.Text = Inactive; Log.Write("Galerie désactivée"); } };
+        Closed += (_, _) => { if (menu != null) menu.IsOpen = false; };      // StaysOpen : la liste ne part pas seule avec la fenêtre
+        Deactivated += (_, _) => { CloseMenu(); if (!closed) { status.Text = Inactive; Log.Write("Galerie désactivée"); } };
         Activated += (_, _) => { if (status.Text == Inactive) status.Text = ""; };
         // « Tape pour chercher » : une lettre tapée hors du champ l'y envoie directement.
         PreviewTextInput += (_, e) =>
@@ -367,6 +369,7 @@ class Overlay : Window
     {
         var k = e.Key == Key.System ? e.SystemKey : e.Key;
         var m = Keyboard.Modifiers;
+        if (k == Key.Escape && menu?.IsOpen == true) { CloseMenu(); e.Handled = true; return; }
         if (k == Key.Escape)
         {
             if (confirmAct != null || empty.Visibility == Visibility.Visible && cards.Count > 0) { confirmAct = null; ShowEmpty(null, null, null, null); }   // ferme d'abord la question
@@ -489,7 +492,7 @@ class Overlay : Window
             row.Children.Add(new TextBlock { Text = L.T(label), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(swatch == null ? 23 : 0, 0, 0, 0), FontSize = lbl.FontSize, FontFamily = lbl.FontFamily });      // 23 : aligné sur le texte du bouton (icône + espace)
             var b = new Button { Template = rowTpl, Height = 30, Margin = new Thickness(4, 0, 2, 2), Cursor = Cursors.Hand, Foreground = new SolidColorBrush(T.Text), HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = row };
             System.Windows.Automation.AutomationProperties.SetName(b, L.T(label));      // lecteurs d'écran : le contenu n'est pas un simple texte
-            b.Click += (_, _) => { menu!.IsOpen = false; pick(); };
+            b.Click += (_, _) => { CloseMenu(); pick(); };
             list.Children.Add(b);
         }
         list.SetValue(TextElement.ForegroundProperty, new SolidColorBrush(T.Text));      // une Popup n'hérite pas du texte de la galerie
@@ -504,13 +507,22 @@ class Overlay : Window
         menu = new System.Windows.Controls.Primitives.Popup
         {
             PlacementTarget = btn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
-            StaysOpen = false, AllowsTransparency = true, Child = box
+            StaysOpen = true, AllowsTransparency = true, Child = box      // StaysOpen : fermeture gérée ici (CloseMenu), pour pouvoir l'animer
         };
         menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; };
         menu.IsOpen = true;
         var st = new ScaleTransform(1, 1); box.RenderTransformOrigin = new Point(.5, 0); box.RenderTransform = st;      // ouverture : la liste se déplie depuis le bouton, vite puis lentement
-        Motion.Run(st, ScaleTransform.ScaleYProperty, .82, 1, 240);
-        Motion.Run(box, OpacityProperty, 0, 1, 160);
+        Motion.Run(st, ScaleTransform.ScaleYProperty, .82, 1, 380);
+        Motion.Run(box, OpacityProperty, 0, 1, 260);
+    }
+    /// <summary>Fermeture : la liste se replie vers le bouton (lent puis vite), puis la Popup disparaît.</summary>
+    void CloseMenu()
+    {
+        if (menu is not { IsOpen: true } m || m.Tag != null) return;
+        m.Tag = this; menuClosedAt = Environment.TickCount64;      // Tag : fermeture déjà en cours
+        var box = (Border)m.Child;
+        Motion.Run((ScaleTransform)box.RenderTransform, ScaleTransform.ScaleYProperty, 1, .82, 220, null, Motion.In);
+        Motion.Run(box, OpacityProperty, 1, 0, 220, () => m.IsOpen = false, Motion.In);
     }
     void CycleSource()
     {
