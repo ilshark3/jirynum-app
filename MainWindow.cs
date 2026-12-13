@@ -59,8 +59,9 @@ class MainWindow : Window
     readonly Rotation rot;
     readonly TextBox weFolder = new(), folder = new();
     readonly TextBlock weInfo = new(), info = new(), cacheInfo = new();
-    readonly ComboBox blur = Combo(), style = Combo(), fit = Combo(), uiScale = Combo();
-    static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
+    readonly ComboBox blur = Combo(), style = Combo(), fit = Combo();
+    readonly Slider uiScale = new() { Minimum = 75, Maximum = 200, SmallChange = 5, LargeChange = 25, TickFrequency = 5, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock uiScaleLbl = new() { Width = 60, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch(), bgStart = Switch();
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly Dictionary<string, TextBox> keys = new();
@@ -281,10 +282,9 @@ class MainWindow : Window
         cacheMax.ItemsSource = CacheSizes.Select(x => Walls.Mo(x * 1048576L)).ToArray();
         int ci = Array.IndexOf(CacheSizes, c.CacheMB);
         cacheMax.SelectedIndex = ci >= 0 ? ci : 2;
-        uiScale.ItemsSource = UiScales.Select(x => x + " %").ToArray();
-        int ui = Array.IndexOf(UiScales, c.UiScale);
-        uiScale.SelectedIndex = ui >= 0 ? ui : 2;
-        uiScale.SelectionChanged += (_, _) => Zoom();      // aperçu immédiat
+        uiScale.Value = Math.Clamp(c.UiScale, 75, 200); uiScaleLbl.Text = uiScale.Value + " %";
+        AutomationProperties.SetName(uiScale, L.T("Échelle de l'interface"));
+        uiScale.ValueChanged += (_, _) => { uiScaleLbl.Text = uiScale.Value + " %"; Zoom(); };      // aperçu immédiat
 
         // Le dossier n'est relu qu'une fois la frappe terminée, et hors du thread de l'interface
         debounce.Tick += (_, _) => { debounce.Stop(); RefreshInfo(); RefreshWe(); };
@@ -380,7 +380,7 @@ class MainWindow : Window
             new Section("Système", "", new[]
             {
                 new Item("Langue", null, lang),
-                new Item("Taille de l'interface", "Paramètres et barres de la galerie", uiScale),
+                new Item("Échelle de l'interface", null, new StackPanel { Orientation = Orientation.Horizontal, Children = { uiScale, uiScaleLbl } }),
                 new Item("Animations", "Fondus et transitions", animations),
                 new Item("Lancer WallSwitch au démarrage de Windows", null, startup),
                 new Item("Démarrer en arrière-plan", null, bgStart),
@@ -1080,7 +1080,7 @@ class MainWindow : Window
     // =====================================================================================
     // Grande fenêtre (ex. agrandie sur un écran 1440p) : tout grandit avec elle au lieu de rester petit au milieu
     readonly ScaleTransform zoom = new();
-    void Zoom() { zoom.ScaleX = zoom.ScaleY = Math.Clamp(Math.Min(ActualWidth / 1300, ActualHeight / 820), 1, 1.25) * UiScales[Math.Max(0, uiScale.SelectedIndex)] / 100; }
+    void Zoom() { zoom.ScaleX = zoom.ScaleY = Math.Clamp(Math.Min(ActualWidth / 1300, ActualHeight / 820), 1, 1.25) * uiScale.Value / 100; }
 
     void Render()
     {
@@ -1442,7 +1442,7 @@ class MainWindow : Window
         cfg.DayStart = dayStart.Text.Trim(); cfg.NightStart = nightStart.Text.Trim();
         cfg.MinRes = Math.Max(0, minRes.SelectedIndex); cfg.Orientation = Math.Max(0, orient.SelectedIndex);
         cfg.CacheMB = CacheSizes[Math.Max(0, cacheMax.SelectedIndex)];
-        cfg.UiScale = UiScales[Math.Max(0, uiScale.SelectedIndex)];
+        cfg.UiScale = (int)uiScale.Value;
         foreach (var (name, tb) in keys) cfg.SetKey(name, tb.Text.Trim());
         // Apparence
         foreach (var l in same ? new[] { look } : new[] { look, other })      // thème perso choisi : ses modifications y sont gardées

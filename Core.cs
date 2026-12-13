@@ -23,7 +23,7 @@ public class Config
     public Dictionary<string, string> GalleryKeys { get; set; } = new();
     public Dictionary<string, int> Sort { get; set; } = new();          // tri de la galerie choisi pour chaque source (voir Overlay.Sorts)
     public string Language { get; set; } = "";
-    public int UiScale { get; set; } = 100;           // taille de l'interface en % (paramètres et barres de la galerie)       // "" = langue de Windows, "fr" ou "en"     // touches de la galerie changées (les autres gardent leur valeur par défaut)
+    public int UiScale { get; set; } = 100;           // échelle de l'interface en % (paramètres et barres de la galerie)       // "" = langue de Windows, "fr" ou "en"     // touches de la galerie changées (les autres gardent leur valeur par défaut)
     public string Folder { get; set; } = "";          // vide = pas encore de dossier
     public int Style { get; set; } = 4;                // Vitrine
     public bool Accent { get; set; } = true;
