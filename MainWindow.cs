@@ -100,6 +100,8 @@ class MainWindow : Window
     readonly ComboBox editTarget = Combo();
     readonly ComboBox lang = Combo();
     public static Action? OpenGallery;                 // ouvre la galerie : fourni par Program
+    static bool reopenMax;      // la fenêtre reconstruite (langue, animations) reste en plein écran si elle l'était
+    void Rebuild() { reopenMax = WindowState == WindowState.Maximized; Close(); Reopen?.Invoke("Général"); }
     public static Action<string>? Reopen;              // rouvre la fenêtre (changement de langue) : fourni par Program
     PageDef[] pages = Array.Empty<PageDef>();
 
@@ -195,6 +197,7 @@ class MainWindow : Window
         same = c.SameStyle; compact = c.Compact;
         Title = "WallSwitch"; Width = 1040; Height = 740; MinWidth = 760; MinHeight = 500;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (reopenMax) { WindowState = WindowState.Maximized; reopenMax = false; }
 
         folder.Text = c.Folder; weFolder.Text = c.WeFolder;
         startup.IsChecked = c.Startup; accent.IsChecked = c.Accent; animations.IsChecked = c.Animations; winColors.IsChecked = c.WindowsColors; bgStart.IsChecked = c.StartInBackground;
@@ -205,7 +208,7 @@ class MainWindow : Window
             if (!IsLoaded || (animations.IsChecked == true) == cfg.Animations) return;
             cfg.Animations = Motion.On = animations.IsChecked == true;
             Save();
-            Dispatcher.BeginInvoke(() => { Close(); Reopen?.Invoke("Général"); });
+            Dispatcher.BeginInvoke(() => { Rebuild(); });
         }
         animations.Checked += (_, _) => AnimChanged(); animations.Unchecked += (_, _) => AnimChanged();
         style.ItemsSource = Overlay.StyleNames.Select(L.T).ToArray();
@@ -233,7 +236,7 @@ class MainWindow : Window
             if (!IsLoaded || langs[lang.SelectedIndex] == cfg.Language) return;
             cfg.Language = langs[lang.SelectedIndex];
             Save(); L.Set(cfg.Language);
-            Dispatcher.BeginInvoke(() => { Close(); Reopen?.Invoke("Général"); });      // toute la fenêtre est reconstruite dans la nouvelle langue
+            Dispatcher.BeginInvoke(() => { Rebuild(); });      // toute la fenêtre est reconstruite dans la nouvelle langue
         };
         orient.SelectedIndex = Math.Clamp(c.Orientation, 0, 2);
         cacheMax.ItemsSource = CacheSizes.Select(x => Walls.Mo(x * 1048576L)).ToArray();
@@ -977,7 +980,7 @@ class MainWindow : Window
     // =====================================================================================
     // Grande fenêtre (ex. agrandie sur un écran 1440p) : tout grandit avec elle au lieu de rester petit au milieu
     readonly ScaleTransform zoom = new();
-    void Zoom() { zoom.ScaleX = zoom.ScaleY = Math.Clamp(Math.Min(ActualWidth / 1300, ActualHeight / 820), 1, 1.75) * UiScales[Math.Max(0, uiScale.SelectedIndex)] / 100; }
+    void Zoom() { zoom.ScaleX = zoom.ScaleY = Math.Clamp(Math.Min(ActualWidth / 1300, ActualHeight / 820), 1, 1.25) * UiScales[Math.Max(0, uiScale.SelectedIndex)] / 100; }
 
     void Render()
     {
