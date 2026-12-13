@@ -695,8 +695,6 @@ public static class Core
         return on;
     }
 
-    static void OpenUri(string uri) =>
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
 
     // Lance Wallpaper Engine s'il ne tourne pas, et attend (20 s max) qu'il soit prêt à recevoir des commandes.
     // Le programme est lancé directement : « steam://rungameid » ouvre la fenêtre de choix de lancement de Steam.
@@ -712,8 +710,8 @@ public static class Core
     /// (les fonds auxquels on s'abonne s'installent tout seuls dans Wallpaper Engine).</summary>
     public static void OpenStore()
     {
-        if (!WeRunning()) OpenUri("steam://rungameid/431960");
-        OpenUri("steam://url/SteamWorkshopPage/431960");
+        if (!WeRunning()) OpenUrl("steam://rungameid/431960");
+        OpenUrl("steam://url/SteamWorkshopPage/431960");
     }
 
     // Ferme Wallpaper Engine (moteur, interface, rendu web) pour qu'il ne couvre plus le bureau.
