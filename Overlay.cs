@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
@@ -92,6 +92,9 @@ class Overlay : Window
     string source = "Local";
     int page = 1, reqVer, applyVer, bgVer;
     double pos, target;
+    int srcEnter;          // changement de source : sens d'arrivée des nouvelles cartes (0 = pas d'animation)
+    bool peeked;           // galerie retirée pour laisser voir le bureau pendant un changement de fond
+    readonly Grid root = new();
     bool ticking, closed, loading, applying, hasNext, relayout;
     int Sel => (int)Math.Round(target);
 
@@ -122,7 +125,6 @@ class Overlay : Window
         Left = 0; Top = 0;
         Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight;
 
-        var root = new Grid();
         root.Children.Add(bgA); root.Children.Add(bgB);
         root.Children.Add(cv);
         // Barre, pied de page et panneau central grandissent avec l'écran, comme les cartes (base : 1920 px de large)
@@ -136,6 +138,7 @@ class Overlay : Window
         Content = root;
         PlaceBar();
 
+        PreviewMouseDown += (_, e) => { if (menu?.IsOpen == true) { CloseMenu(); e.Handled = true; } };      // un clic hors de la liste la referme seulement
         MouseLeftButtonDown += (_, e) => { if (!NearShown(e.GetPosition(this))) Close(); };
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
         PreviewKeyDown += OnKey;
@@ -143,7 +146,8 @@ class Overlay : Window
         PreviewKeyUp += (_, e) => { if (e.Key == Key.System || e.Key is Key.LeftAlt or Key.RightAlt) e.Handled = true; };
         searchTimer.Tick += (_, _) => { searchTimer.Stop(); _ = Reload(); };
         hdTimer.Tick += (_, _) => { hdTimer.Stop(); if (cards.Count > 0) LoadHd(cards[Math.Clamp(Sel, 0, cards.Count - 1)]); };
-        Deactivated += (_, _) => { if (!closed) { status.Text = Inactive; Log.Write("Galerie désactivée"); } };
+        Closed += (_, _) => { if (menu != null) menu.IsOpen = false; };      // StaysOpen : la liste ne part pas seule avec la fenêtre
+        Deactivated += (_, _) => { CloseMenu(); if (!closed) { status.Text = Inactive; Log.Write("Galerie désactivée"); } };
         Activated += (_, _) => { if (status.Text == Inactive) status.Text = ""; };
         // « Tape pour chercher » : une lettre tapée hors du champ l'y envoie directement.
         PreviewTextInput += (_, e) =>
@@ -153,7 +157,7 @@ class Overlay : Window
             search.Focus(); search.Text += e.Text; search.CaretIndex = search.Text.Length; e.Handled = true;
         };
         // On force le premier plan : sinon la frappe dans la recherche peut partir vers l'application précédente.
-        Loaded += async (_, _) => { Motion.Run(this, OpacityProperty, 0, 1, 160); Motion.Enter(cv, 28, 320);   // ouverture : fondu, les cartes montent un peu
+        Loaded += async (_, _) => { Motion.Run(this, OpacityProperty, 0, 1, Motion.Standard); Sfx.Play(Sfx.Kind.Open, Motion.Land(Motion.Standard));      // ouverture : la fenêtre apparaît, puis les cartes arrivent en cascade quand elles sont prêtes (Reload)
             ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus();
             Log.Write("Galerie ouverte (fenêtre active : " + IsActive + ")");
             await Reload(); };
@@ -161,8 +165,8 @@ class Overlay : Window
         Closing += (_, e) =>      // fermeture : court fondu, puis vraie fermeture
         {
             if (!Motion.On || fading) return;
-            e.Cancel = true; fading = true; IsHitTestVisible = false;
-            Motion.Run(this, OpacityProperty, Opacity, 0, 110, () => Dispatcher.BeginInvoke(Close));
+            e.Cancel = true; fading = true; IsHitTestVisible = false; Sfx.Play(Sfx.Kind.Close);
+            Motion.Run(this, OpacityProperty, Opacity, 0, Motion.ExitOf(Motion.Standard), () => Dispatcher.BeginInvoke(Close), Motion.In);
         };
         Closed += (_, _) => { closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
         };
@@ -178,6 +182,20 @@ class Overlay : Window
         return b;
     }
 
+    /// <summary>Bulle d'aide aux couleurs de la galerie (sinon WPF prend le style de Windows), même fond que les listes déroulantes.</summary>
+    ToolTip Tip(string text)
+    {
+        static string Hex(Color c) => $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+        var bg = Theme.Over(T.Field, Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B));
+        return new ToolTip
+        {
+            Content = text, Foreground = new SolidColorBrush(T.Text), FontSize = 12, HasDropShadow = false,
+            Template = (ControlTemplate)XamlReader.Parse(
+                "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ToolTip'>" +
+                $"<Border Background='{Hex(bg)}' BorderBrush='{Hex(T.Border)}' BorderThickness='1' CornerRadius='{(int)Math.Max(4, T.ButtonRadius - 4)}' Padding='10,6'><ContentPresenter/></Border></ControlTemplate>")
+        };
+    }
+
     // Bouton de la barre : icône + libellé (le libellé change avec SetLabel), bulle d'aide au survol
     Button IconBtn(string glyph, string label, string tip, Action a)
     {
@@ -185,7 +203,7 @@ class Overlay : Window
         sp.Children.Add(new TextBlock { Text = glyph, FontFamily = IconFont, FontSize = 15, VerticalAlignment = VerticalAlignment.Center });
         sp.Children.Add(new TextBlock { Text = L.T(label), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(label == "" ? 0 : 8, 0, 0, 0) });
         var b = Btn("", a);
-        b.Content = sp; b.ToolTip = L.T(tip);
+        b.Content = sp; b.ToolTip = Tip(L.T(tip));
         System.Windows.Automation.AutomationProperties.SetName(b, L.T(tip));      // lecteurs d'écran (le bouton ⚙ n'a pas de texte)
         return b;
     }
@@ -197,7 +215,7 @@ class Overlay : Window
     TextBlock Glyph(string g, Action a)
     {
         var t = new TextBlock { Text = g, FontFamily = IconFont, FontSize = 14, Foreground = new SolidColorBrush(T.Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0), Cursor = Cursors.Hand, Opacity = .8 };
-        t.MouseLeftButtonUp += (_, _) => a();
+        t.MouseLeftButtonUp += (_, _) => { Sfx.Play(Sfx.Kind.Clic); a(); };
         return t;
     }
 
@@ -365,6 +383,7 @@ class Overlay : Window
     {
         var k = e.Key == Key.System ? e.SystemKey : e.Key;
         var m = Keyboard.Modifiers;
+        if (k == Key.Escape && menu?.IsOpen == true) { CloseMenu(); e.Handled = true; return; }
         if (k == Key.Escape)
         {
             if (confirmAct != null || empty.Visibility == Visibility.Visible && cards.Count > 0) { confirmAct = null; ShowEmpty(null, null, null, null); }   // ferme d'abord la question
@@ -461,6 +480,7 @@ class Overlay : Window
         var lbl = (TextBlock)((StackPanel)b.Content).Children[1];
         lbl.Loaded += (_, _) => lbl.MinWidth = choices.Max(s => new FormattedText(L.T(s), System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(lbl.FontFamily, lbl.FontStyle, lbl.FontWeight, lbl.FontStretch), lbl.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(lbl).PixelsPerDip).WidthIncludingTrailingWhitespace);
+        var still = new ScaleTransform(1, 1); still.Freeze(); b.RenderTransform = still;      // bouton à liste : ne s'enfonce pas à l'appui (Motion.HookPress l'ignore), sa liste reste collée au pixel près
         if (chevron) ((StackPanel)b.Content).Children.Add(new TextBlock { Text = "", FontFamily = IconFont, FontSize = 10, Opacity = .6, Margin = new Thickness(8, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center });
     }
 
@@ -487,35 +507,60 @@ class Overlay : Window
             row.Children.Add(new TextBlock { Text = L.T(label), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(swatch == null ? 23 : 0, 0, 0, 0), FontSize = lbl.FontSize, FontFamily = lbl.FontFamily });      // 23 : aligné sur le texte du bouton (icône + espace)
             var b = new Button { Template = rowTpl, Height = 30, Margin = new Thickness(4, 0, 2, 2), Cursor = Cursors.Hand, Foreground = new SolidColorBrush(T.Text), HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = row };
             System.Windows.Automation.AutomationProperties.SetName(b, L.T(label));      // lecteurs d'écran : le contenu n'est pas un simple texte
-            b.Click += (_, _) => { menu!.IsOpen = false; pick(); };
+            b.Click += (_, _) => { CloseMenu(); pick(); };
             list.Children.Add(b);
         }
         list.SetValue(TextElement.ForegroundProperty, new SolidColorBrush(T.Text));      // une Popup n'hérite pas du texte de la galerie
 
         // Le bouton reste tel quel ; la liste sort de son bord bas, exactement de sa largeur, coins du haut carrés : un seul bloc
-        double r = T.ButtonRadius, w = btn.ActualWidth;
-        var box = new Border { Background = new SolidColorBrush(bg), Width = w, Child = list,
-            CornerRadius = new CornerRadius(0, 0, r, r), LayoutTransform = bar.LayoutTransform };      // une Popup n'hérite pas de l'agrandissement de la barre
+        // Bouton et liste sur la même grille de pixels : le bord du bouton est calé au pixel le plus proche (SnapsToDevicePixels),
+        // la liste est placée et dimensionnée d'après ces mêmes pixels. Sinon un bord à virgule laisse une colonne à demi teintée (cran d'½ px).
         var face = (Border)btn.Template.FindName("b", btn);
+        face.SnapsToDevicePixels = true;
+        double dpi = VisualTreeHelper.GetDpi(btn).DpiScaleX, k = bar.LayoutTransform.Value.M11;
+        Point tl = btn.PointToScreen(new Point(0, 0)), br = btn.PointToScreen(new Point(btn.ActualWidth, btn.ActualHeight));
+        double left = Math.Round(tl.X), right = Math.Round(br.X), bottom = Math.Round(br.Y);
+        double r = T.ButtonRadius;
+        var fill = new SolidColorBrush(bg);
+        // Le fond est hors de l'agrandissement de la barre (sinon sa largeur retombe à virgule) : pile la largeur du bouton en pixels
+        var box = new Border { Background = fill, Width = (right - left) / dpi, CornerRadius = new CornerRadius(0, 0, r * k, r * k), SnapsToDevicePixels = true,
+            Child = new ContentControl { Content = list, LayoutTransform = bar.LayoutTransform } };      // pas de liseré : la liste prolonge le bouton, d'une seule couleur      // une Popup n'hérite pas de l'agrandissement de la barre
         var chev = (TextBlock)((StackPanel)btn.Content).Children[2];
         face.CornerRadius = new CornerRadius(r, r, 0, 0); chev.Text = "\uE70E";
+        face.Background = fill;      // liste ouverte : le bouton prend exactement la couleur de la liste (plus de survol ni d'appui plus clair : un seul bloc, sans « ombre »)
         menu = new System.Windows.Controls.Primitives.Popup
         {
-            PlacementTarget = btn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
-            StaysOpen = false, AllowsTransparency = true, Child = box
+            Placement = System.Windows.Controls.Primitives.PlacementMode.AbsolutePoint, HorizontalOffset = left / dpi, VerticalOffset = bottom / dpi,
+            StaysOpen = true, AllowsTransparency = true, Child = box      // StaysOpen : fermeture gérée ici (CloseMenu), pour pouvoir l'animer
         };
-        menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; };
+        if (btn.ToolTip is ToolTip tip) tip.IsOpen = false;
+        ToolTipService.SetIsEnabled(btn, false);      // la bulle d'aide ne vient pas se poser sur la liste ouverte
+        menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); face.ClearValue(Border.BackgroundProperty); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; ToolTipService.SetIsEnabled(btn, true); };
         menu.IsOpen = true;
+        var st = new ScaleTransform(1, 1); box.RenderTransformOrigin = new Point(.5, 0); box.RenderTransform = st;      // ouverture : la liste se déplie depuis le bouton, vite puis lentement
+        Motion.Run(st, ScaleTransform.ScaleYProperty, .82, 1, Motion.Slow);
+        Motion.Run(box, OpacityProperty, 0, 1, Motion.Standard);
+    }
+    /// <summary>Fermeture : la liste se replie vers le bouton (lent puis vite), puis la Popup disparaît.</summary>
+    void CloseMenu()
+    {
+        if (menu is not { IsOpen: true } m || m.Tag != null) return;
+        m.Tag = this; menuClosedAt = Environment.TickCount64;      // Tag : fermeture déjà en cours
+        var box = (Border)m.Child;
+        Motion.Run((ScaleTransform)box.RenderTransform, ScaleTransform.ScaleYProperty, 1, .82, Motion.ExitOf(Motion.Slow), null, Motion.In);
+        Motion.Run(box, OpacityProperty, 1, 0, Motion.ExitOf(Motion.Slow), () => m.IsOpen = false, Motion.In);
     }
     void CycleSource()
     {
         var l = Core.ActiveSources(cfg);
-        SetSource(l[(l.IndexOf(source) + 1) % l.Count]);
+        Sfx.Play(Sfx.Kind.Clic); SetSource(l[(l.IndexOf(source) + 1) % l.Count]);      // au clavier : pas de bouton cliqué, donc pas de son automatique
     }
 
     void SetSource(string s)
     {
         if (s == source) return;
+        var l = Core.ActiveSources(cfg);
+        srcEnter = l.IndexOf(s) >= l.IndexOf(source) ? 1 : -1;
         source = s;
         SetLabel(sourceBtn, source);
         storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;
@@ -772,6 +817,7 @@ class Overlay : Window
         pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
         SetLoading(false);
         Layout();
+        if (firstShow || srcEnter != 0) { CascadeCards(firstShow ? 1 : srcEnter); firstShow = false; srcEnter = 0; }      // ouverture ou nouvelle source : les cartes arrivent en cascade
         capSel = -1; if (items.Count == 0) status.Text = "";      // le compteur « position / total » est réécrit au prochain affichage
         ShowEmpty(title, sub, btn, act);
     }
@@ -814,16 +860,36 @@ class Overlay : Window
     void Go(double t)
     {
         if (cards.Count == 0) return;
+        double was = target;
         target = Math.Clamp(t, 0, cards.Count - 1);
+        if (Math.Round(target) != Math.Round(was)) Sfx.Play(Sfx.Kind.Tick);
         if (!Motion.On) { pos = target; Layout(); return; }      // sans animations : on saute directement
         if (!ticking) { ticking = true; CompositionTarget.Rendering += Tick; }
     }
 
     void Tick(object? s, EventArgs e)
     {
-        pos += (target - pos) * .2;
+        pos += (target - pos) * .2;      // décélération douce, sans dépassement
         if (Math.Abs(target - pos) < .003) { pos = target; CompositionTarget.Rendering -= Tick; ticking = false; }
         Layout();
+    }
+
+    bool firstShow = true;
+    /// <summary>Les cartes visibles arrivent en cascade, la carte sélectionnée d'abord puis ses voisines (de loin en loin) ;
+    /// sens : +1 du bas, -1 du haut. Le carrousel reprend la main à la fin (Arrive libère opacité et position).</summary>
+    void CascadeCards(int dir)
+    {
+        if (!Motion.On || !Motion.CascadeOn) return;
+        Motion.Measure("cascade cartes", Motion.Standard + Motion.StaggerSteps * Motion.Stagger);
+        int sel = Sel;
+        for (int i = 0; i < cards.Count; i++)
+        {
+            var b = cards[i].Box;
+            if (b.Visibility != Visibility.Visible) continue;
+            int step = Math.Abs(i - sel);
+            Motion.Arrive(b, OpacityProperty, 0, 1, step);
+            Motion.Arrive(b, Canvas.TopProperty, Canvas.GetTop(b) + Motion.Rise * 2 * dir, Canvas.GetTop(b), step);      // cartes plus grandes : montée doublée
+        }
     }
 
     static void Place(FrameworkElement e, double x, double y, double w, double h, double op)
@@ -958,17 +1024,17 @@ class Overlay : Window
             }
     }
 
-    // Fond flou « live » : après un choix, le flou se fond en douceur vers le nouveau fond d'écran.
-    // Il est calculé depuis l'image (pas de nouvelle capture, la galerie n'est jamais masquée : aucun clignotement).
-    async Task SwapBackdrop(string path)
+    // Fond flou « live » : après un choix, le flou se fond en douceur vers une nouvelle capture de l'écran, prise pendant que la galerie
+    // est retirée (Peek) : le nouveau fond avec la barre des tâches et les applis, comme à l'ouverture (et non l'image seule).
+    async Task SwapBackdrop()
     {
         int v = ++bgVer;
-        var bs = await Task.Run(() => BlurFile(path, cfg.BlurLevel));
+        var bs = await Task.Run(() => Capture(cfg.BlurLevel));
         if (closed || v != bgVer || bs == null) return;
         double from = bgB.Opacity;
         bgB.Background = new ImageBrush(bs) { Stretch = Stretch.UniformToFill };
-        var anim = new System.Windows.Media.Animation.DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(Motion.On ? 450 : 0))
-        { EasingFunction = new System.Windows.Media.Animation.QuadraticEase() };
+        var anim = new System.Windows.Media.Animation.DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(Motion.On ? Motion.Slow * Motion.Speed : 0))
+        { EasingFunction = Motion.Flow };      // fondu sur place : doux aux deux bouts
         anim.Completed += (_, _) =>
         {
             if (v != bgVer) return;
@@ -977,27 +1043,6 @@ class Overlay : Window
             bgB.Opacity = 0;
         };
         bgB.BeginAnimation(OpacityProperty, anim);
-    }
-
-    static BitmapSource? BlurFile(string path, int level)
-    {
-        try
-        {
-            var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-            int div = 2 + level * 4 / 100, rad = Math.Clamp((level + 20) / 35, 1, 3);      // level en % : 33 = ancien « léger », 66 = « moyen », 100 = « fort »
-            var bi = new BitmapImage();
-            bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = Math.Max(1, b.Width / div);
-            bi.UriSource = new Uri(path); bi.EndInit();
-            var fc = new FormatConvertedBitmap(bi, PixelFormats.Bgr32, null, 0);
-            int w = fc.PixelWidth, h = fc.PixelHeight, stride = w * 4;
-            var px = new byte[stride * h];
-            fc.CopyPixels(px, stride, 0);
-            BoxBlur(px, w, h, stride, rad); BoxBlur(px, w, h, stride, rad);
-            var bs = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, stride);
-            bs.Freeze();
-            return bs;
-        }
-        catch { return null; }
     }
 
     // Seules les miniatures proches de l'écran sont en mémoire.
@@ -1061,6 +1106,8 @@ class Overlay : Window
             status.Text = we || it.Local != null ? "Application…" : "Téléchargement…";
             string? image = we ? null : it.Local ?? await Core.Download(it, ct);
             status.Text = "Application…";
+            if (Motion.On && Motion.RecedeOn) await Peek(true);      // la galerie se retire : on voit le bureau changer de fond
+            if (v != applyVer) return;
             var e = Entry.From(it, image);
             if (!we && screen >= 0 && screen < monitors.Count) e.Monitor = monitors[screen].Id;
             var p = await Walls.ApplyAsync(e, cfg, ct, t => status.Text = t);     // p : image servant à la couleur d'accent et au flou
@@ -1068,7 +1115,9 @@ class Overlay : Window
             Core.SyncAccent(cfg, p);      // couleurs de Windows et paramètres ouverts : tout de suite
             if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
             status.Text = "Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
-            if (cfg.BlurLevel > 0 && p != null) _ = SwapBackdrop(p);
+            Sfx.Play(Sfx.Kind.Apply);
+            var swap = cfg.BlurLevel > 0 && peeked ? SwapBackdrop() : Task.CompletedTask;      // galerie restée visible : on garde la capture de l'ouverture
+            if (peeked) { await Task.Delay(1100); await swap; }      // le temps de voir le nouveau fond, puis la galerie revient
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
@@ -1080,6 +1129,15 @@ class Overlay : Window
                 ShowEmpty("Impossible d'appliquer ce fond", ex is OperationCanceledException ? "Délai dépassé." : ex.Message, "OK", () => ShowEmpty(null, null, null, null));
             }
         }
-        finally { if (v == applyVer) { applying = false; Busy(); } }
+        finally { if (v == applyVer) { applying = false; Busy(); _ = Peek(false); } }
+    }
+
+    Task Peek(bool away)
+    {
+        if (peeked == away || closed) return Task.CompletedTask;
+        peeked = away; root.IsHitTestVisible = !away;
+        var tcs = new TaskCompletionSource();
+        Motion.Recede(root, away, () => tcs.TrySetResult());
+        return Task.WhenAny(tcs.Task, Task.Delay(700));      // filet : une animation interrompue ne bloque jamais l'application
     }
 }

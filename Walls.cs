@@ -230,6 +230,13 @@ static class Walls
 
     /// <summary>Change le fond (monitor null = tous les écrans) avec l'ajustement choisi. Lève une exception claire en cas d'échec
     /// (avant, un échec de Windows passait inaperçu : rien ne changeait et aucun message ne s'affichait).</summary>
+    /// <summary>Fond affiché en ce moment (même image sur tous les écrans), ou null.</summary>
+    public static string? Current()
+    {
+        try { return WithDw(dw => dw.GetWallpaper(null)) is { Length: > 0 } p ? p : null; }
+        catch { return Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop", "WallPaper", null) as string; }
+    }
+
     public static void SetWallpaper(string file, string? monitor, int fit)
     {
         int pos = Fits[Math.Clamp(fit, 0, Fits.Length - 1)].Pos;
@@ -294,7 +301,10 @@ static class Walls
         else
         {
             if (e.Image == null || !File.Exists(e.Image)) throw new Exception("Fichier introuvable : " + e.Image);
-            await Task.Run(() => Core.Apply(e.Image, cfg, e.Monitor, ct), ct);
+            Func<Task>? fade = null;
+            if (e.Monitor == null) try { fade = await Live.Crossfade(Current(), e.Image, Fits[Math.Clamp(cfg.Fit, 0, Fits.Length - 1)].Pos); } catch (Exception ex) { Log.Ex("Fondu du fond d'écran", ex); }
+            try { await Task.Run(() => Core.Apply(e.Image, cfg, e.Monitor, ct), ct); }
+            finally { if (fade != null) _ = fade(); }
             Live.Stop(); cfg.LiveVideo = "";       // seulement une fois l'image posée : pas d'écran noir si l'application échoue
         }
         try { cfg.Save(); } catch (Exception ex) { Log.Ex("Enregistrement de la configuration", ex); }
