@@ -213,8 +213,8 @@ class MainWindow : Window
         animations.Checked += (_, _) => AnimChanged(); animations.Unchecked += (_, _) => AnimChanged();
         style.ItemsSource = Overlay.StyleNames.Select(L.T).ToArray();
         style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
-        blur.ItemsSource = new[] { "Désactivé", "Léger", "Moyen", "Fort" }.Select(L.T).ToArray();
-        blur.SelectedIndex = Math.Clamp(c.Blur, 0, 3);
+        blur.ItemsSource = Enumerable.Range(0, 11).Select(i => i * 10 + " %").ToArray();
+        blur.SelectedIndex = Math.Clamp((c.BlurLevel + 5) / 10, 0, 10);
         fit.ItemsSource = Walls.FitNames.Select(L.T).ToArray();
         fit.SelectedIndex = Math.Clamp(c.Fit, 0, Walls.Fits.Length - 1);
         rotOn.IsChecked = c.RotateOn; rotShuffle.IsChecked = c.RotateShuffle; rotPerScreen.IsChecked = c.RotatePerMonitor;
@@ -1325,7 +1325,7 @@ class MainWindow : Window
         static bool Time(string s) => TimeSpan.TryParse(s, out var t) && t >= TimeSpan.Zero && t < TimeSpan.FromDays(1);
         if (!Time(dayStart.Text.Trim()) || !Time(nightStart.Text.Trim())) { msg.Text = "⚠ Heures jour / nuit invalides : utilise le format HH:MM (ex. 07:00)."; return; }
 
-        cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex); cfg.WeFolder = weFolder.Text.Trim();
+        cfg.Folder = folder.Text.Trim(); cfg.BlurPct = Math.Max(0, blur.SelectedIndex) * 10; cfg.Blur = (cfg.BlurPct.Value * 3 + 50) / 100; cfg.WeFolder = weFolder.Text.Trim();
         cfg.Style = Math.Max(0, style.SelectedIndex);
         cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true; cfg.WindowsColors = winColors.IsChecked == true; cfg.StartInBackground = bgStart.IsChecked == true;
         cfg.Fit = Math.Max(0, fit.SelectedIndex);

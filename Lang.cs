@@ -145,7 +145,7 @@ static class L
         (" (perso)", " (custom)"), ("Créer un thème", "Create a theme"), ("Fermer l'éditeur", "Close the editor"),
         ("Thème modifié", "Theme being edited"), ("Thème des paramètres", "Settings theme"), ("Thème de la galerie", "Gallery theme"),
         ("Galerie", "Gallery"), ("Disposition des cartes", "Card layout"), ("Tab dans la galerie change aussi la disposition", "Tab in the gallery also switches the layout"),
-        ("Arc", "Arc"), ("Bandes", "Strips"), ("Cartes", "Cards"),
+        ("Arc", "Arc"), ("Pellicule", "Film strip"), ("Vitrine", "Showcase"), ("Cascade", "Cascade"), ("Inclinées", "Tilted"), ("Bandes", "Strips"), ("Cartes", "Cards"),
         ("Flou de l'arrière-plan", "Background blur"), ("Derrière la galerie, à son ouverture", "Behind the gallery, when it opens"),
         ("Désactivé", "Off"), ("Léger", "Light"), ("Moyen", "Medium"), ("Fort", "Strong"),
         ("Fenêtre des paramètres", "Settings window"), ("Affichage compact", "Compact view"), ("Réduit les espaces entre les réglages", "Reduces the space between settings"),

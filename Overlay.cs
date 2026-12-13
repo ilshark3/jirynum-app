@@ -34,6 +34,10 @@ class Overlay : Window
         new("Arc",     640, 360, 200, 340,  16, -9,  0, 14, false),
         new("Bandes",  560, 320,  60, 320,  10,  0,  0,  6, false),
         new("Cartes",  600, 338, 420, 236, -90,  0, 50, 22, true),
+        new("Pellicule", 560, 315, 320, 180, 12,  0,  0,  4, false),
+        new("Vitrine", 960, 540, 180, 100,  24,  0,  0, 16, false),
+        new("Cascade", 600, 338, 300, 170,  20,  0, -60, 14, false),
+        new("Inclinées", 600, 338, 300, 338, 8, 12,  0, 10, false),
     };
     internal static string[] StyleNames => Styles.Select(s => s.Name).ToArray();
 
@@ -111,7 +115,7 @@ class Overlay : Window
         AllowsTransparency = true;
         // Arrière-plan : capture du bureau légèrement floutée (jamais assombrie). Sans flou : fenêtre quasi invisible.
         Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));      // invisible, mais capte les clics
-        var blurred = Capture(cfg.Blur);
+        var blurred = Capture(cfg.BlurLevel);
         if (blurred != null) bgA.Background = new ImageBrush(blurred) { Stretch = Stretch.Fill };
         Topmost = true; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
         Left = 0; Top = 0;
@@ -895,7 +899,7 @@ class Overlay : Window
         try
         {
             var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-            int div = level == 1 ? 3 : level == 2 ? 4 : 6, rad = level == 1 ? 1 : level == 2 ? 2 : 3;
+            int div = 2 + level * 4 / 100, rad = Math.Clamp((level + 20) / 35, 1, 3);      // level en % : 33 = ancien « léger », 66 = « moyen », 100 = « fort »
             int sw = Math.Max(1, b.Width / div), sh = Math.Max(1, b.Height / div);
             var fmt = System.Drawing.Imaging.PixelFormat.Format32bppArgb;
             using var small = new System.Drawing.Bitmap(sw, sh, fmt);
@@ -955,7 +959,7 @@ class Overlay : Window
     async Task SwapBackdrop(string path)
     {
         int v = ++bgVer;
-        var bs = await Task.Run(() => BlurFile(path, cfg.Blur));
+        var bs = await Task.Run(() => BlurFile(path, cfg.BlurLevel));
         if (closed || v != bgVer || bs == null) return;
         double from = bgB.Opacity;
         bgB.Background = new ImageBrush(bs) { Stretch = Stretch.UniformToFill };
@@ -976,7 +980,7 @@ class Overlay : Window
         try
         {
             var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-            int div = level == 1 ? 3 : level == 2 ? 4 : 6, rad = level == 1 ? 1 : level == 2 ? 2 : 3;
+            int div = 2 + level * 4 / 100, rad = Math.Clamp((level + 20) / 35, 1, 3);      // level en % : 33 = ancien « léger », 66 = « moyen », 100 = « fort »
             var bi = new BitmapImage();
             bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = Math.Max(1, b.Width / div);
             bi.UriSource = new Uri(path); bi.EndInit();
@@ -1060,7 +1064,7 @@ class Overlay : Window
             Core.SyncAccent(cfg, p);      // couleurs de Windows et paramètres ouverts : tout de suite
             if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
             status.Text = "Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
-            if (cfg.Blur > 0 && p != null) _ = SwapBackdrop(p);
+            if (cfg.BlurLevel > 0 && p != null) _ = SwapBackdrop(p);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)

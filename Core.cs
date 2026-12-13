@@ -33,7 +33,9 @@ public class Config
     public string LiveVideo { get; set; } = "";      // fond vidéo en cours (lu par l'application elle-même), relancé au démarrage
     public string WeFolder { get; set; } = "";       // dossier de Wallpaper Engine (vide = détection automatique via Steam)
     public int Theme { get; set; }                    // thème graphique (0 = suit Windows)
-    public int Blur { get; set; } = 1;                // flou de l'arrière-plan : 0 aucun, 1 léger, 2 moyen, 3 fort
+    public int Blur { get; set; } = 1;                // flou de l'arrière-plan : 0 aucun, 1 léger, 2 moyen, 3 fort (gardé pour les anciennes versions)
+    public int? BlurPct { get; set; }                  // flou en % (0 à 100) ; absent : déduit de Blur
+    [System.Text.Json.Serialization.JsonIgnore] public int BlurLevel => BlurPct ?? Blur * 100 / 3;
     public bool FirstRunDone { get; set; }
     public bool PacksAsked { get; set; }               // la proposition de collections GitHub a déjà été faite
     public int Fit { get; set; }                       // ajustement de l'image : index dans Walls.FitNames (0 = remplir)
