@@ -741,10 +741,16 @@ class MainWindow : Window
         foreach (var st in Theme.Styles)
         {
             pickers.Children.Add(Small(new TextBlock { Text = L.T(st.Name), Margin = new Thickness(0, 0, 0, 8) }));
-            var wp = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            foreach (var t in st.Themes.Concat(cfg.MyThemes.Where(m => m.Style == st.Id)))
-                wp.Children.Add(Tile(t, st.Themes.Contains(t) ? L.T(t.Name) : t.Name, t.Style == l.Style && t.Name == l.Name, () => Choose(gallery, t), !st.Themes.Contains(t)));
-            pickers.Children.Add(wp);
+            var all = st.Themes.Concat(cfg.MyThemes.Where(m => m.Style == st.Id)).ToList();
+            foreach (var dark in new[] { true, false })      // sombres puis clairs, chacun sur sa ligne
+            {
+                var wp = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+                foreach (var t in all.Where(t => Theme.From(t).Dark == dark))
+                    wp.Children.Add(Tile(t, st.Themes.Contains(t) ? L.T(t.Name) : t.Name, t.Style == l.Style && t.Name == l.Name, () => Choose(gallery, t), !st.Themes.Contains(t)));
+                if (wp.Children.Count == 0) continue;
+                pickers.Children.Add(Small(new TextBlock { Text = L.T(dark ? "Sombres" : "Clairs"), Opacity = .8, Margin = new Thickness(0, 4, 0, 6) }));
+                pickers.Children.Add(wp);
+            }
         }
     }
 

@@ -58,7 +58,12 @@ sealed class Theme
         new("dynamique", "Couleurs du fond d'écran", "Teinte et accent tirés du fond d'écran actuel", new[]
         {
             L("dynamique", "Sombre", "", "", "", "", "", ""),
+            L("dynamique", "Noir", "", "", "", "", "", ""),
+            L("dynamique", "Intense", "", "", "", "", "", ""),
+            L("dynamique", "Duo sombre", "", "", "", "", "", ""),
             L("dynamique", "Clair",  "", "", "", "", "", ""),
+            L("dynamique", "Pastel", "", "", "", "", "", ""),
+            L("dynamique", "Duo clair", "", "", "", "", "", ""),
         }),
         new("fixe", "Thèmes fixes", "Toujours les mêmes couleurs", new[]
         {
@@ -94,7 +99,7 @@ sealed class Theme
     /// <summary>Thème par défaut quand config.json n'a pas encore d'apparence : couleurs du fond d'écran, en sombre ou en clair selon Windows.</summary>
     public static Look Default(int oldTheme)
     {
-        var l = Styles[0].Themes[oldTheme == 2 || oldTheme == 0 && SystemLight() ? 1 : 0].Clone();
+        var l = Styles[0].Themes.First(t => t.Name == (oldTheme == 2 || oldTheme == 0 && SystemLight() ? "Clair" : "Sombre")).Clone();
         l.PanelRadius = 15; l.ButtonRadius = 11; l.CardRadius = 6;      // arrondis par défaut
         return l;
     }
@@ -130,20 +135,33 @@ sealed class Theme
     }
 
     /// <summary>Palette tonale tirée d'une teinte : surfaces presque neutres teintées, accent pâle (sombre) ou profond (clair).</summary>
-    public static Look Tonal(Look l, Color s, bool dark)
+    public static Look Tonal(Look l, Color s, bool dark, double tint = .3, double depth = 0, Color? duo = null)
     {
         var (h, sat, _) = Hsl(s);
-        double ns = Math.Min(sat, .5) * .3;      // surfaces : juste une nuance de la teinte
-        double a = sat < .12 ? sat : Math.Clamp(sat, .35, .7);      // fond gris : accent gris aussi (sinon la teinte 0 donnerait du rose)
+        double ns = Math.Min(sat, .5) * tint;      // surfaces : une nuance de la teinte (tint : plus ou moins marquée)
+        var (ah, asat, _) = duo is Color d2 ? Hsl(d2) : (h, sat, 0);      // « Duo » : accent pris dans une autre couleur du fond
+        double a = asat < .12 ? asat : Math.Clamp(asat, .35, .7);      // fond gris : accent gris aussi (sinon la teinte 0 donnerait du rose)
         var r = l.Clone();
-        if (dark) { r.Background = Hex6(FromHsl(h, ns, .085)); r.Panel = Hex6(FromHsl(h, ns, .115)); r.Field = Hex6(FromHsl(h, ns, .17)); r.Text = Hex6(FromHsl(h, .1, .93)); r.Text2 = Hex6(FromHsl(h, .08, .68)); r.Accent = Hex6(FromHsl(h, a, .76)); }
-        else { r.Background = Hex6(FromHsl(h, ns, .955)); r.Panel = Hex6(FromHsl(h, ns, .985)); r.Field = Hex6(FromHsl(h, ns, .9)); r.Text = Hex6(FromHsl(h, .15, .11)); r.Text2 = Hex6(FromHsl(h, .1, .37)); r.Accent = Hex6(FromHsl(h, a, .34)); }
+        if (dark) { r.Background = Hex6(FromHsl(h, ns, .085 + depth)); r.Panel = Hex6(FromHsl(h, ns, .115 + depth)); r.Field = Hex6(FromHsl(h, ns, .17 + depth)); r.Text = Hex6(FromHsl(h, .1, .93)); r.Text2 = Hex6(FromHsl(h, .08, .68)); r.Accent = Hex6(FromHsl(ah, a, .76)); }
+        else { r.Background = Hex6(FromHsl(h, ns, .955)); r.Panel = Hex6(FromHsl(h, ns, .985)); r.Field = Hex6(FromHsl(h, ns, .9)); r.Text = Hex6(FromHsl(h, .15, .11)); r.Text2 = Hex6(FromHsl(h, .1, .37)); r.Accent = Hex6(FromHsl(ah, a, .34)); }
         r.Border = "#1A" + r.Text[1..];
         return r;
     }
 
     /// <summary>Thème « couleurs du fond » rendu en couleurs fixes (base d'un thème perso).</summary>
-    public static Look Resolved(Look l) => l.Style != "dynamique" ? l : Tonal(l, Wallpaper().Seed, l.Name != "Clair");
+    public static Look Resolved(Look l) => l.Style != "dynamique" ? l : Dyn(l, Wallpaper().Seed, Wallpaper().Palette is { Length: > 1 } p ? p[1] : Wallpaper().Seed);
+
+    // Variantes « couleurs du fond » : sombre ou clair, teinte des surfaces, profondeur du noir, accent tiré de la 2e couleur du fond
+    static readonly Dictionary<string, (bool Dark, double Tint, double Depth, bool Duo)> Variants = new()
+    {
+        ["Sombre"] = (true, .3, 0, false), ["Noir"] = (true, .12, -.06, false), ["Intense"] = (true, .8, 0, false), ["Duo sombre"] = (true, .3, 0, true),
+        ["Clair"] = (false, .3, 0, false), ["Pastel"] = (false, .85, 0, false), ["Duo clair"] = (false, .3, 0, true),
+    };
+    static Look Dyn(Look l, Color seed, Color second)
+    {
+        var v = Variants.TryGetValue(l.Name, out var x) ? x : Variants["Sombre"];      // thème perso tiré d'un ancien « couleurs du fond » : sombre
+        return Tonal(l, seed, v.Dark, v.Tint, v.Depth, v.Duo ? second : null);
+    }
 
     /// <summary>Auto-contrôle : texte principal ≥ 4,5:1 sur le fond, les panneaux et les champs de chaque thème intégré,
     /// et pour les thèmes « couleurs du fond », sur 24 teintes de départ (toutes les couleurs vives et ternes). Renvoie les échecs.</summary>
@@ -154,7 +172,7 @@ sealed class Theme
         for (int i = 0; i < 24; i++)
         {
             var s = FromHsl(i * 30 % 360, i < 12 ? .9 : .15, i < 12 ? .5 : .3);
-            cases = cases.Append((Tonal(Styles[0].Themes[0], s, true), $"Sombre, teinte {i}")).Append((Tonal(Styles[0].Themes[1], s, false), $"Clair, teinte {i}"));
+            foreach (var t in Styles[0].Themes) cases = cases.Append((Dyn(t, s, FromHsl((i * 30 + 150) % 360, .6, .5)), $"{t.Name}, teinte {i}"));
         }
         foreach (var (l, name) in cases)
         {
