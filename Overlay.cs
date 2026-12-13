@@ -1024,12 +1024,12 @@ class Overlay : Window
             }
     }
 
-    // Fond flou « live » : après un choix, le flou se fond en douceur vers le nouveau fond d'écran.
-    // Il est calculé depuis l'image (pas de nouvelle capture, la galerie n'est jamais masquée : aucun clignotement).
-    async Task SwapBackdrop(string path)
+    // Fond flou « live » : après un choix, le flou se fond en douceur vers une nouvelle capture de l'écran, prise pendant que la galerie
+    // est retirée (Peek) : le nouveau fond avec la barre des tâches et les applis, comme à l'ouverture (et non l'image seule).
+    async Task SwapBackdrop()
     {
         int v = ++bgVer;
-        var bs = await Task.Run(() => BlurFile(path, cfg.BlurLevel));
+        var bs = await Task.Run(() => Capture(cfg.BlurLevel));
         if (closed || v != bgVer || bs == null) return;
         double from = bgB.Opacity;
         bgB.Background = new ImageBrush(bs) { Stretch = Stretch.UniformToFill };
@@ -1043,27 +1043,6 @@ class Overlay : Window
             bgB.Opacity = 0;
         };
         bgB.BeginAnimation(OpacityProperty, anim);
-    }
-
-    static BitmapSource? BlurFile(string path, int level)
-    {
-        try
-        {
-            var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
-            int div = 2 + level * 4 / 100, rad = Math.Clamp((level + 20) / 35, 1, 3);      // level en % : 33 = ancien « léger », 66 = « moyen », 100 = « fort »
-            var bi = new BitmapImage();
-            bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = Math.Max(1, b.Width / div);
-            bi.UriSource = new Uri(path); bi.EndInit();
-            var fc = new FormatConvertedBitmap(bi, PixelFormats.Bgr32, null, 0);
-            int w = fc.PixelWidth, h = fc.PixelHeight, stride = w * 4;
-            var px = new byte[stride * h];
-            fc.CopyPixels(px, stride, 0);
-            BoxBlur(px, w, h, stride, rad); BoxBlur(px, w, h, stride, rad);
-            var bs = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, stride);
-            bs.Freeze();
-            return bs;
-        }
-        catch { return null; }
     }
 
     // Seules les miniatures proches de l'écran sont en mémoire.
@@ -1137,7 +1116,7 @@ class Overlay : Window
             if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
             status.Text = "Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
             Sfx.Play(Sfx.Kind.Apply);
-            var swap = cfg.BlurLevel > 0 && p != null ? SwapBackdrop(p) : Task.CompletedTask;
+            var swap = cfg.BlurLevel > 0 && peeked ? SwapBackdrop() : Task.CompletedTask;      // galerie restée visible : on garde la capture de l'ouverture
             if (peeked) { await Task.Delay(1100); await swap; }      // le temps de voir le nouveau fond, puis la galerie revient
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
