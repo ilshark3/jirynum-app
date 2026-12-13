@@ -164,7 +164,7 @@ class FavWindow : Window
         zoom.MouseLeftButtonUp += (_, e) => { e.Handled = true; ShowPreview(it, img.Source, name); };      // Handled : ne coche pas le favori
         System.Windows.Automation.AutomationProperties.SetName(zoom, L.T("Aperçu en grand"));
         g.Children.Add(img); g.Children.Add(shade); g.Children.Add(cap); g.Children.Add(badge); g.Children.Add(zoom);
-        var tile = new Border { Width = 204, Height = 128, Margin = new Thickness(5), Child = g, Cursor = Cursors.Hand, BorderThickness = new Thickness(2), ToolTip = name };
+        var tile = new Border { Width = 204, Height = 128, Margin = new Thickness(5), Child = g, Cursor = Cursors.Hand, BorderThickness = new Thickness(2) };      // pas d'info-bulle : le nom est déjà écrit sur la tuile
         tile.SetResourceReference(Border.BackgroundProperty, "WsField");
         tile.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
         double r = TryFindResource("WsButtonRadius") is CornerRadius cr ? Math.Max(0, cr.TopLeft - 2) : 4;      // rayon intérieur = extérieur - bordure
