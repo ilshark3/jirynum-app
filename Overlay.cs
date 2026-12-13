@@ -449,21 +449,22 @@ class Overlay : Window
             "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>" +
             $"<Border x:Name='b' Background='Transparent' CornerRadius='{(int)Math.Max(0, T.ButtonRadius - 4)}' Padding='10,0'><ContentPresenter VerticalAlignment='Center'/></Border>" +
             $"<ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{Hex(T.FieldHover)}'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
+        var lbl = (TextBlock)((StackPanel)sourceBtn.Content).Children[1];      // même texte que « Local »
         var list = new StackPanel { Margin = new Thickness(0, 2, 0, 4) };
         foreach (var s in Core.ActiveSources(cfg).Where(s => s != source))
         {
             var b = new Button { Template = rowTpl, Height = 30, Margin = new Thickness(4, 0, 4, 2), Cursor = Cursors.Hand, Foreground = new SolidColorBrush(T.Text), HorizontalContentAlignment = HorizontalAlignment.Left,
-                Content = new TextBlock { Text = L.T(s), Margin = new Thickness(23, 0, 10, 0) } };      // 23 : aligné sur le texte du bouton (icône + espace)
+                Content = new TextBlock { Text = L.T(s), Margin = new Thickness(23, 0, 10, 0), FontSize = lbl.FontSize, FontFamily = lbl.FontFamily } };      // 23 : aligné sur le texte du bouton (icône + espace)
             b.Click += (_, _) => { srcMenu!.IsOpen = false; SetSource(s); };
             list.Children.Add(b);
         }
         list.SetValue(TextElement.ForegroundProperty, new SolidColorBrush(T.Text));      // une Popup n'hérite pas du texte de la galerie
-        list.SetValue(TextElement.FontFamilyProperty, T.Font); list.SetValue(TextElement.FontSizeProperty, T.FontSize);
+       
         // Le bouton reste tel quel ; la liste sort de son bord bas, même largeur au minimum, coins du haut carrés : un seul bloc
         double r = T.ButtonRadius, w = sourceBtn.ActualWidth;
         list.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var box = new Border { Background = new SolidColorBrush(bg), MinWidth = w, Child = list,
-            CornerRadius = new CornerRadius(0, list.DesiredSize.Width > w + 1 ? r : 0, r, r) };
+            CornerRadius = new CornerRadius(0, list.DesiredSize.Width > w + 1 ? r : 0, r, r), LayoutTransform = bar.LayoutTransform };      // une Popup n'hérite pas de l'agrandissement de la barre
         var face = (Border)sourceBtn.Template.FindName("b", sourceBtn);
         var chev = (TextBlock)((StackPanel)sourceBtn.Content).Children[2];
         face.CornerRadius = new CornerRadius(r, r, 0, 0); chev.Text = "\uE70E";
