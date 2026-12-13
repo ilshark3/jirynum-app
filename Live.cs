@@ -117,11 +117,13 @@ static class Live
     /// <summary>Au démarrage de Windows le bureau n'est pas toujours prêt : on réessaie quelques secondes.</summary>
     public static async Task RestoreAsync(Config cfg)
     {
-        if (cfg.LiveVideo == "" || !File.Exists(cfg.LiveVideo)) return;
+        var video = cfg.LiveVideo;
+        if (video == "" || !File.Exists(video)) return;
         for (int i = 0; i < 8; i++)
         {
             await Task.Delay(2500);
-            if ((await StartAsync(cfg.LiveVideo)).Ok) return;
+            if (cfg.LiveVideo != video || media != null) return;      // un autre fond a été choisi entre-temps : on ne l'écrase pas
+            if ((await StartAsync(video)).Ok) return;
         }
     }
 
