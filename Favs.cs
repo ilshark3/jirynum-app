@@ -114,7 +114,8 @@ class FavWindow : Window
         DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom);
         root.Children.Add(head); root.Children.Add(foot); root.Children.Add(scroll);
         var nav = new StackPanel();
-        nav.Children.Add(new TextBlock { Text = "WallSwitch", FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(28, 20, 20, 20) });
+        var logo = MainWindow.Logo(); logo.Margin = new Thickness(28, 20, 20, 20);
+        nav.Children.Add(logo);
         nav.Children.Add(tabs);
         var navBox = new Border { Width = 240, Child = nav };
         DockPanel.SetDock(navBox, Dock.Left);

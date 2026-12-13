@@ -120,6 +120,17 @@ class MainWindow : Window
         tb.SetResourceReference(TextBlock.ForegroundProperty, "WsText2"); tb.SetResourceReference(TextBlock.FontSizeProperty, "WsSmall");
         return tb;
     }
+    /// <summary>Logo « bascule » : carré arrondi coupé en diagonale, une moitié pleine (passer d'un fond à l'autre), couleur d'accent du thème.</summary>
+    internal static FrameworkElement Logo()
+    {
+        var frame = new Border { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(2) };
+        frame.SetResourceReference(Border.BorderBrushProperty, "WsAccent");
+        var half = new System.Windows.Shapes.Path { Data = Geometry.Parse("M 7,4 H 19.5 A 4.5,4.5 0 0 1 24,8.5 V 21 Z") };
+        half.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "WsAccent");
+        var g = new Grid { Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "WallSwitch", Children = { frame, half } };
+        AutomationProperties.SetName(g, "WallSwitch");
+        return g;
+    }
     internal static TextBlock Glyph(string g, double size) => new() { Text = g, FontFamily = new FontFamily(Icons), FontSize = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
     /// <summary>Retire un contrôle de son parent actuel : les contrôles sont réutilisés d'un design à l'autre.</summary>
@@ -1015,7 +1026,7 @@ class MainWindow : Window
         // Navigation : nom de l'application, palette du fond actuel (d'où viennent les couleurs), pages
         var nav = new StackPanel();
         var brand = new StackPanel { Margin = new Thickness(28, 20, 20, 20) };      // aligné sur les icônes des pages
-        brand.Children.Add(new TextBlock { Text = "WallSwitch", FontSize = 15, FontWeight = FontWeights.SemiBold });
+        brand.Children.Add(Logo());
         var sig = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0), ToolTip = L.T("Couleurs du fond d'écran actuel") };
         foreach (var c in Theme.Wallpaper().Palette) sig.Children.Add(new Border { Width = 12, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 0, 4, 0), Background = new SolidColorBrush(c) });
         brand.Children.Add(sig);
