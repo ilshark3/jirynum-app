@@ -117,6 +117,7 @@ class Overlay : Window
         Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));      // invisible, mais capte les clics
         var blurred = Capture(cfg.BlurLevel);
         if (blurred != null) bgA.Background = new ImageBrush(blurred) { Stretch = Stretch.Fill };
+        Title = L.T("WallSwitch – Galerie");      // nom lu par les lecteurs d'écran et Alt+Tab
         Topmost = true; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
         Left = 0; Top = 0;
         Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight;
@@ -487,11 +488,12 @@ class Overlay : Window
                     Fill = (Brush)new BrushConverter().ConvertFromString(swatch)!, Stroke = new SolidColorBrush(T.Border), StrokeThickness = 1 });
             row.Children.Add(new TextBlock { Text = L.T(label), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(swatch == null ? 23 : 0, 0, 0, 0), FontSize = lbl.FontSize, FontFamily = lbl.FontFamily });      // 23 : aligné sur le texte du bouton (icône + espace)
             var b = new Button { Template = rowTpl, Height = 30, Margin = new Thickness(4, 0, 2, 2), Cursor = Cursors.Hand, Foreground = new SolidColorBrush(T.Text), HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = row };
+            System.Windows.Automation.AutomationProperties.SetName(b, L.T(label));      // lecteurs d'écran : le contenu n'est pas un simple texte
             b.Click += (_, _) => { menu!.IsOpen = false; pick(); };
             list.Children.Add(b);
         }
         list.SetValue(TextElement.ForegroundProperty, new SolidColorBrush(T.Text));      // une Popup n'hérite pas du texte de la galerie
-       
+
         // Le bouton reste tel quel ; la liste sort de son bord bas, exactement de sa largeur, coins du haut carrés : un seul bloc
         double r = T.ButtonRadius, w = btn.ActualWidth;
         var box = new Border { Background = new SolidColorBrush(bg), Width = w, Child = list,

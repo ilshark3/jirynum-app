@@ -257,6 +257,6 @@ static class L
         ("Annulé.", "Cancelled."), ("{0} image(s) ajoutée(s). Ouvre la galerie pour les voir.", "{0} image(s) added. Open the gallery to see them."),
         ("Terminé avec des erreurs :\n{0}", "Finished with errors:\n{0}"), ("{0} : extraction des images…", "{0}: extracting images…"), ("{0} : téléchargement…", "{0}: downloading…"),
         ("{0} / {1} images", "{0} / {1} images"), ("Connexion à GitHub…", "Connecting to GitHub…"),
-        ("Modifier", "Edit"), ("Textes de l'interface", "Interface texts"), ("Change un texte dans textes.json, puis relance WallSwitch", "Change a text in textes.json, then restart WallSwitch"),
+        ("WallSwitch – Galerie", "WallSwitch – Gallery"), ("Textes de l'interface", "Interface texts"), ("Change un texte dans textes.json, puis relance WallSwitch", "Change a text in textes.json, then restart WallSwitch"),
     };
 }

@@ -870,7 +870,7 @@ public static class Core
         var dest = System.IO.Path.Combine(DlDir, it.Id + ext);
         if (File.Exists(dest)) return dest;
         Directory.CreateDirectory(DlDir);
-        var tmp = dest + ".part";
+        var tmp = dest + "." + Guid.NewGuid().ToString("N")[..8] + ".part";      // aperçu net et application peuvent télécharger la même image en même temps
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromMinutes(2));
         try
@@ -878,9 +878,9 @@ public static class Core
             using var res = await Http.GetAsync(it.FullUrl, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             res.EnsureSuccessStatusCode();
             await using (var fs = File.Create(tmp)) await res.Content.CopyToAsync(fs, cts.Token);
-            File.Move(tmp, dest, true);
+            File.Move(tmp, dest);
         }
-        catch { try { File.Delete(tmp); } catch { } throw; }
+        catch { try { File.Delete(tmp); } catch { } if (!File.Exists(dest)) throw; }     // l'autre téléchargement a fini avant : son fichier sert
         return dest;
     }
 }
