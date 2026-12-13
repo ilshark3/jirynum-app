@@ -80,7 +80,7 @@ static class Motion
         if (!On) { e.Opacity = away ? 0 : 1; done?.Invoke(); return; }
         if (e.RenderTransform is not ScaleTransform st) { st = new ScaleTransform(1, 1); e.RenderTransform = st; e.RenderTransformOrigin = new Point(.5, .5); }
         double s0 = away ? 1 : .96, s1 = away ? .96 : 1; int ms = away ? 200 : 340;
-        var ease = away ? In : Spring;
+        var ease = away ? In : Out;      // retour de la galerie : sans rebond
         Run(st, ScaleTransform.ScaleXProperty, s0, s1, ms, null, ease);
         Run(st, ScaleTransform.ScaleYProperty, s0, s1, ms, null, ease);
         Run(e, UIElement.OpacityProperty, away ? 1 : 0, away ? 0 : 1, ms, done, away ? In : Out);

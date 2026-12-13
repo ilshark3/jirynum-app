@@ -91,7 +91,7 @@ class Overlay : Window
     CancellationTokenSource? listCts, applyCts;
     string source = "Local";
     int page = 1, reqVer, applyVer, bgVer;
-    double pos, target, vel;
+    double pos, target;
     int srcEnter;          // changement de source : sens d'arrivée des nouvelles cartes (0 = pas d'animation)
     bool peeked;           // galerie retirée pour laisser voir le bureau pendant un changement de fond
     readonly Grid root = new();
@@ -828,9 +828,8 @@ class Overlay : Window
 
     void Tick(object? s, EventArgs e)
     {
-        vel = (vel + (target - pos) * .09) * .74;      // ressort amorti : arrive vite, dépasse à peine, revient
-        pos = Math.Clamp(pos + vel, 0, Math.Max(0, cards.Count - 1));
-        if (Math.Abs(target - pos) < .003 && Math.Abs(vel) < .003) { pos = target; vel = 0; CompositionTarget.Rendering -= Tick; ticking = false; }
+        pos += (target - pos) * .2;      // décélération douce, sans dépassement
+        if (Math.Abs(target - pos) < .003) { pos = target; CompositionTarget.Rendering -= Tick; ticking = false; }
         Layout();
     }
 
