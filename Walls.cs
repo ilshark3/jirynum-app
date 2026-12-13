@@ -106,6 +106,25 @@ static class Library
         Changed?.Invoke();
     }
 
+    /// <summary>Ajoute le fond aux favoris ou l'en retire ; renvoie le nouvel état. Une image en ligne est d'abord téléchargée
+    /// puis copiée dans <dossier>\Favoris, pour la garder même si le cache est vidé.</summary>
+    public static async Task<bool> ToggleFavorite(Item it, Config cfg)
+    {
+        if (IsFavorite(it.Key)) { RemoveFavorite(it.Key); return false; }
+        string? image = it.Local;
+        bool inCache = image != null && image.StartsWith(Core.AppDir, StringComparison.OrdinalIgnoreCase);     // image en ligne déjà téléchargée (source Récents)
+        if (it.Project == null && (image == null || inCache))
+        {
+            var dl = image ?? await Core.Download(it, CancellationToken.None);
+            var dir = Path.Combine(cfg.Folder, "Favoris");
+            Directory.CreateDirectory(dir);
+            image = Path.Combine(dir, Path.GetFileName(dl));
+            if (!File.Exists(image)) File.Copy(dl, image);
+        }
+        AddFavorite(Entry.From(it, image));
+        return true;
+    }
+
     /// <summary>Un fichier a été supprimé ou déplacé : on l'oublie partout.</summary>
     public static void Forget(string path)
     {

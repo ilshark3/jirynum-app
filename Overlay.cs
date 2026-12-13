@@ -241,7 +241,7 @@ class Overlay : Window
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(sourceBtn); row.Children.Add(Sep());
         row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(Sep());
-        row.Children.Add(styleBtn); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
+        row.Children.Add(styleBtn); row.Children.Add(IconBtn("\uE734", "Favoris", "Choisir les favoris", OpenFavs)); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
         row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
                 status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(10, 0, 12, 0); status.VerticalAlignment = VerticalAlignment.Center;
         // la barre prend la taille de son contenu : sans texte, le compteur disparaît (pas de vide à droite)
@@ -417,6 +417,16 @@ class Overlay : Window
         Apply(pick.It);
     }
 
+    // Bouton « Favoris » : grille pour cocher les favoris de chaque source ; la galerie se met à jour ensuite
+    void OpenFavs()
+    {
+        var w = new FavWindow(cfg) { Owner = this };
+        w.ShowDialog();
+        Activate();
+        if (!w.Changed) return;
+        if (source == Core.Fav) _ = Reload(false); else { capSel = -1; Layout(); }
+    }
+
     void CycleStyle()
     {
         cfg.Style = (cfg.Style + 1) % Styles.Length;
@@ -458,31 +468,13 @@ class Overlay : Window
     {
         var c = Current();
         if (c == null) return;
-        var it = c.It;
-        if (Library.IsFavorite(it.Key))
-        {
-            Library.RemoveFavorite(it.Key);
-            status.Text = "Retiré des favoris";
-            capSel = -1; Layout();
-            if (source == Core.Fav) _ = Reload(false);
-            return;
-        }
         try
         {
-            string? image = it.Local;
-            bool inCache = image != null && image.StartsWith(Core.AppDir, StringComparison.OrdinalIgnoreCase);     // image en ligne déjà téléchargée (source Récents)
-            if (it.Project == null && (image == null || inCache))
-            {
-                status.Text = "Téléchargement…";
-                var dl = image ?? await Core.Download(it, CancellationToken.None);
-                var dir = System.IO.Path.Combine(cfg.Folder, "Favoris");
-                System.IO.Directory.CreateDirectory(dir);
-                image = System.IO.Path.Combine(dir, System.IO.Path.GetFileName(dl));
-                if (!System.IO.File.Exists(image)) System.IO.File.Copy(dl, image);
-            }
-            Library.AddFavorite(Entry.From(it, image));
-            status.Text = "Ajouté aux favoris";
+            if (!Library.IsFavorite(c.It.Key) && c.It.Project == null && c.It.Local == null) status.Text = "Téléchargement…";
+            bool on = await Library.ToggleFavorite(c.It, cfg);
+            status.Text = on ? "Ajouté aux favoris" : "Retiré des favoris";
             capSel = -1; Layout();
+            if (!on && source == Core.Fav) _ = Reload(false);
         }
         catch (Exception ex) { Log.Ex("Favori", ex); status.Text = "Erreur : " + ex.Message; }
     }

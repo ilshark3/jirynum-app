@@ -1,0 +1,163 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace WallSwitch;
+
+/// <summary>Choix des favoris : une grille (lignes et colonnes) par source, une case par fond. Les favoris forment la source « Favoris » de la galerie.</summary>
+class FavWindow : Window
+{
+    const int PerPage = 40;
+    static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    readonly Config cfg;
+    readonly WrapPanel grid = new() { Margin = new Thickness(18, 0, 18, 0), HorizontalAlignment = HorizontalAlignment.Center };
+    readonly StackPanel tabs = new() { Orientation = Orientation.Horizontal };
+    readonly TextBox search = new() { Width = 260, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock pageInfo = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0), Opacity = .75 };
+    readonly TextBlock info = new() { VerticalAlignment = VerticalAlignment.Center, Opacity = .75, Margin = new Thickness(18, 0, 0, 0) };
+    readonly Button prev = new() { Content = L.T("Page précédente") }, next = new() { Content = L.T("Page suivante") };
+    readonly ScrollViewer scroll;
+    readonly DispatcherTimer typing = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    string source = "Local";
+    List<Item> all = new();
+    int page = 1;
+    bool hasNext;
+    CancellationTokenSource? cts;
+    public bool Changed { get; private set; }      // la galerie se met à jour à la fermeture
+
+    public FavWindow(Config c)
+    {
+        cfg = c;
+        MainWindow.Paint(this, Theme.From(Theme.GalleryLook(c)));
+        Title = L.T("WallSwitch – Favoris");
+        Width = 1180; Height = 780; MinWidth = 700; MinHeight = 480;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        L.Hook(info);
+
+        var head = new DockPanel { Margin = new Thickness(18, 16, 18, 12) };
+        var title = new TextBlock { Text = L.T("Favoris"), FontSize = 22, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 20, 0) };
+        DockPanel.SetDock(title, Dock.Left); DockPanel.SetDock(search, Dock.Right);
+        head.Children.Add(title); head.Children.Add(search); head.Children.Add(tabs);
+        search.TextChanged += (_, _) => { typing.Stop(); typing.Start(); };
+        typing.Tick += (_, _) => { typing.Stop(); page = 1; _ = Load(); };
+
+        var foot = new DockPanel { Margin = new Thickness(18, 10, 18, 16) };
+        var pager = new StackPanel { Orientation = Orientation.Horizontal };
+        pager.Children.Add(prev); pager.Children.Add(pageInfo); pager.Children.Add(next);
+        DockPanel.SetDock(pager, Dock.Right);
+        foot.Children.Add(pager); foot.Children.Add(info);
+        prev.Click += (_, _) => { if (page > 1) { page--; _ = Load(); } };
+        next.Click += (_, _) => { page++; _ = Load(); };
+
+        scroll = new ScrollViewer { Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var root = new DockPanel();
+        DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom);
+        root.Children.Add(head); root.Children.Add(foot); root.Children.Add(scroll);
+        Content = root;
+
+        BuildTabs();
+        Loaded += async (_, _) => await Load();
+        Closed += (_, _) => cts?.Cancel();
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+    }
+
+    /// <summary>Un onglet par source (sauf Favoris) ; une source en ligne sans clé n'est pas proposée.</summary>
+    void BuildTabs()
+    {
+        tabs.Children.Clear();
+        foreach (var s in Core.ActiveSources(cfg).Where(s => s != Core.Fav && (Core.IsOffline(s) || s == "Wallhaven" || cfg.GetKey(s) != "")))
+        {
+            var b = new Button { Content = L.T(s), Margin = new Thickness(0, 0, 6, 0), FontWeight = s == source ? FontWeights.SemiBold : FontWeights.Normal };
+            if (s == source) b.SetResourceReference(BackgroundProperty, "WsAccentSoft");
+            var src = s;
+            b.Click += (_, _) => { if (source == src) return; source = src; page = 1; BuildTabs(); _ = Load(); };
+            tabs.Children.Add(b);
+        }
+    }
+
+    async Task Load()
+    {
+        cts?.Cancel();
+        var ct = (cts = new CancellationTokenSource()).Token;
+        grid.Children.Clear(); scroll.ScrollToTop();
+        info.Text = "Chargement…";
+        var q = search.Text.Trim();
+        bool offline = Core.IsOffline(source);
+        try
+        {
+            List<Item> items;
+            if (offline)
+            {
+                if (page == 1 || all.Count == 0)      // nouvelle source ou recherche : relue ; sinon on pagine la liste déjà lue
+                {
+                    var src = source; var hist = Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key).Where(e => e.Exists).ToList();
+                    all = await Task.Run(() => (src == "Local" ? Core.ListImages(cfg.Folder) : src == Core.WE ? Core.ListWE(cfg, q) : hist.Select(e => e.ToItem()).ToList())
+                        .Where(i => q == "" || src == Core.WE || (i.Title ?? System.IO.Path.GetFileName(i.Local ?? "")).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList(), ct);
+                }
+                int pages = Math.Max(1, (all.Count + PerPage - 1) / PerPage);
+                page = Math.Clamp(page, 1, pages);
+                items = all.Skip((page - 1) * PerPage).Take(PerPage).ToList();
+                hasNext = page < pages;
+                pageInfo.Text = L.T("Page " + page + " / " + pages);
+            }
+            else
+            {
+                (items, hasNext) = await Core.Online(source, q, page, 0, cfg, ct);
+                items = items.Where(i => i.Nav == 0).ToList();
+                pageInfo.Text = L.T("Page " + page);
+            }
+            if (ct.IsCancellationRequested) return;
+            prev.IsEnabled = page > 1; next.IsEnabled = hasNext;
+            info.Text = items.Count == 0 ? "Aucun fond ici." : "Clique sur un fond pour l'ajouter aux favoris ou l'en retirer.";
+            var gate = new SemaphoreSlim(4);      // miniatures : 4 à la fois
+            foreach (var it in items) grid.Children.Add(Tile(it, gate, ct));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log.Ex("Favoris : " + source, ex); info.Text = "⚠ " + ex.Message; }
+    }
+
+    Border Tile(Item it, SemaphoreSlim gate, CancellationToken ct)
+    {
+        var img = new Image { Stretch = Stretch.UniformToFill };
+        var mark = new TextBlock { Text = "", FontFamily = IconFont, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var badge = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Child = mark, BorderThickness = new Thickness(1.5), BorderBrush = Brushes.White };
+        var name = it.Title ?? (it.Local != null ? System.IO.Path.GetFileNameWithoutExtension(it.Local) : it.Id);
+        var cap = new TextBlock { Text = name, FontSize = 12, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 0, 8, 6), VerticalAlignment = VerticalAlignment.Bottom };
+        var shade = new Border { Height = 30, VerticalAlignment = VerticalAlignment.Bottom, Background = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(150, 0, 0, 0), 90) };
+        var g = new Grid { ClipToBounds = true };
+        g.Children.Add(img); g.Children.Add(shade); g.Children.Add(cap); g.Children.Add(badge);
+        var tile = new Border { Width = 204, Height = 128, Margin = new Thickness(5), Child = g, Cursor = Cursors.Hand, BorderThickness = new Thickness(2), ToolTip = name };
+        tile.SetResourceReference(Border.BackgroundProperty, "WsField");
+        tile.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
+        System.Windows.Automation.AutomationProperties.SetName(tile, name);
+        void Show(bool on)
+        {
+            if (on) { tile.SetResourceReference(Border.BorderBrushProperty, "WsAccent"); badge.SetResourceReference(Border.BackgroundProperty, "WsAccent"); mark.SetResourceReference(TextBlock.ForegroundProperty, "WsOnAccent"); mark.Visibility = Visibility.Visible; }
+            else { tile.BorderBrush = Brushes.Transparent; badge.Background = new SolidColorBrush(Color.FromArgb(90, 0, 0, 0)); mark.Visibility = Visibility.Hidden; }
+        }
+        Show(Library.IsFavorite(it.Key));
+        bool busy = false;
+        tile.MouseLeftButtonUp += async (_, _) =>
+        {
+            if (busy) return;
+            busy = true; tile.Opacity = .6;
+            try { Show(await Library.ToggleFavorite(it, cfg)); Changed = true; }
+            catch (Exception ex) { Log.Ex("Favori", ex); info.Text = "⚠ " + ex.Message; }
+            finally { busy = false; tile.Opacity = 1; }
+        };
+        _ = LoadThumb();
+        async Task LoadThumb()
+        {
+            try
+            {
+                await gate.WaitAsync(ct);
+                try { img.Source = await Task.Run(() => Core.Thumb(it, ct), ct); }
+                finally { gate.Release(); }
+            }
+            catch { }      // miniature absente : la tuile reste unie
+        }
+        return tile;
+    }
+}
