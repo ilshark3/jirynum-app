@@ -2,13 +2,16 @@ using System.IO;
 
 namespace WallSwitch;
 
-/// <summary>Sons d'interface discrets, synthétisés en mémoire, sauf le clic des boutons (Sons\clic.wav, intégré à l'exe). Coupés par Paramètres › Général › Sons de l'interface.</summary>
+/// <summary>Sons d'interface discrets, tous synthétisés en mémoire (aucun fichier audio). Coupés par Paramètres › Général › Sons de l'interface.</summary>
+/// <remarks>Une seule famille : petites frappes de marimba, toutes dans la gamme de ré majeur (ré, mi, fa#, la, si), donc toujours accordées entre elles.
+/// Volume selon la fréquence d'écoute : tic et clic (entendus sans arrêt) les plus discrets, puis activer / désactiver,
+/// ouvrir / fermer la galerie, et « fond appliqué » le plus présent (le moment qui compte).</remarks>
 static class Sfx
 {
     public static bool On = true;
-    public enum Kind { Tick, Tab, On, Off, Open, Close, Apply, Clic }
+    public enum Kind { Tick, Clic, On, Off, Open, Close, Apply }
 
-    /// <summary>Le clic de l'utilisateur partout : boutons, onglets, listes déroulantes et leurs choix.
+    /// <summary>Le clic partout : boutons, onglets, listes déroulantes et leurs choix.
     /// Pas sur les interrupteurs et cases (son activer / désactiver), ni les champs de saisie et curseurs.</summary>
     public static void HookClicks()
     {
@@ -19,20 +22,23 @@ static class Sfx
         Hook(typeof(System.Windows.Controls.ComboBox), System.Windows.UIElement.PreviewMouseLeftButtonDownEvent, s => !((System.Windows.Controls.ComboBox)s).IsDropDownOpen);
         Hook(typeof(System.Windows.Controls.ComboBoxItem), System.Windows.UIElement.PreviewMouseLeftButtonUpEvent, _ => true);
     }
-    const int Rate = 44100;
-    static readonly Dictionary<Kind, byte[]> cache = new();
+    const int Rate = 44100, Variants = 5;
+    static readonly Dictionary<int, byte[]> cache = new();
     static long last;
 
-    public static void Play(Kind k)
+    /// <summary>Joue un son ; « delay » : attendre que le mouvement se pose (Motion.Land) pour que le son tombe avec lui.</summary>
+    public static void Play(Kind k, int delay = 0)
     {
         if (!On) return;
+        if (delay > 0) { _ = Task.Delay(delay).ContinueWith(_ => Play(k)); return; }
         long now = Environment.TickCount64;
-        if (k == Kind.Tick && now - last < 45) return;      // molette rapide : pas de crépitement
+        if (k is Kind.Tick or Kind.Clic && now - last < 45) return;      // molette ou clics rapides : pas de crépitement
         last = now;
         try
         {
+            int v = k == Kind.Clic ? Random.Shared.Next(Variants) : 0;      // clic : hauteur qui varie de ±3 %, pour éviter l'effet mitraillette
             byte[] wav;
-            lock (cache) if (!cache.TryGetValue(k, out wav!)) cache[k] = wav = Pin(k == Kind.Clic ? File("clic.wav") : Wav(Make(k)));
+            lock (cache) if (!cache.TryGetValue((int)k * 8 + v, out wav!)) cache[(int)k * 8 + v] = wav = Pin(Wav(Make(k, 1 + (v - Variants / 2) * 0.015)));
             // Windows lit le son dans notre mémoire pendant qu'il joue : le tableau est épinglé (ne bouge jamais), sinon le ramasse-miettes
             // le déplace quand la galerie alloue beaucoup, et le son grésille ou se coupe. Asynchrone : un nouveau son remplace le précédent.
             PlaySound(System.Runtime.InteropServices.Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0), IntPtr.Zero, 0x0004 | 0x0001 | 0x0002);      // SND_MEMORY | SND_ASYNC | SND_NODEFAULT
@@ -40,19 +46,23 @@ static class Sfx
         catch (Exception ex) { Log.Ex("Son", ex); On = false; }      // pas de carte son : on n'insiste pas
     }
 
-    // Petites frappes douces (type marimba : fondamentale + partiel aigu qui s'éteint plus vite), aucun bruit de souffle.
-    // Activer = deux notes qui montent, désactiver = qui descendent.
-    static float[] Make(Kind k) => k switch
+    // Notes de ré majeur (Hz)
+    const double A4 = 440, D5 = 587.33, Fs5 = 739.99, A5 = 880, D6 = 1174.66, A6 = 1760;
+
+    // Activer = quinte qui monte (ré → la), désactiver = qui descend, un peu moins fort (retirer n'est pas négatif, juste neutre).
+    // Ouvrir = monte, fermer = descend. Appliquer = arpège ré-fa#-la-ré : le seul son à trois notes.
+    static float[] Make(Kind k, double pitch) => k switch
     {
-        Kind.Tick => Tap(1760, 0.05, 0.03, 90),
-        Kind.Tab => Mix(Tap(587, 0.16, 0.07, 26), Tap(880, 0.14, 0.035, 30), 0.03),
-        Kind.On => Mix(Tap(659, 0.12, 0.06, 30), Tap(988, 0.14, 0.06, 28), 0.05),
-        Kind.Off => Mix(Tap(988, 0.12, 0.05, 30), Tap(659, 0.14, 0.05, 28), 0.05),
-        Kind.Open => Mix(Tap(523, 0.18, 0.05, 20), Tap(784, 0.2, 0.05, 18), 0.06),
-        Kind.Close => Mix(Tap(784, 0.14, 0.045, 26), Tap(523, 0.16, 0.045, 24), 0.05),
-        _ => Mix(Mix(Tap(784, 0.2, 0.055, 14), Tap(988, 0.19, 0.045, 14), 0.045), Tap(1175, 0.16, 0.04, 16), 0.09),      // ≤ 250 ms
+        Kind.Tick => Tap(A6, 0.035, 0.02, 120),
+        Kind.Clic => Tap(D6 * pitch, 0.05, 0.028, 95),
+        Kind.On => Mix(Tap(D5, 0.12, 0.042, 30), Tap(A5, 0.14, 0.042, 28), 0.05),
+        Kind.Off => Mix(Tap(A5, 0.12, 0.036, 30), Tap(D5, 0.14, 0.036, 28), 0.05),
+        Kind.Open => Mix(Tap(A4, 0.2, 0.05, 18), Tap(D5, 0.22, 0.05, 16), 0.06),
+        Kind.Close => Mix(Tap(D5, 0.16, 0.045, 24), Tap(A4, 0.18, 0.045, 22), 0.05),
+        _ => Mix(Mix(Mix(Tap(D5, 0.22, 0.06, 14), Tap(Fs5, 0.2, 0.055, 14), 0.055), Tap(A5, 0.2, 0.055, 15), 0.11), Tap(D6, 0.22, 0.065, 12), 0.165),      // ≈ 390 ms
     };
 
+    // Petite frappe douce (type marimba : fondamentale + partiel aigu qui s'éteint plus vite), aucun bruit de souffle.
     static float[] Tap(double f, double sec, double amp, double decay)
     {
         int n = (int)(sec * Rate);
@@ -77,12 +87,6 @@ static class Sfx
 
     [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     static byte[] Pin(byte[] src) { var a = GC.AllocateArray<byte>(src.Length, pinned: true); src.CopyTo(a, 0); return a; }      // tas épinglé : adresse fixe pour toujours
-
-    static byte[] File(string name)      // WAV PCM intégré à l'exe (Sons\)
-    {
-        using var src = typeof(Sfx).Assembly.GetManifestResourceStream(name)!;
-        using var ms = new MemoryStream(); src.CopyTo(ms); return ms.ToArray();
-    }
 
     static byte[] Wav(float[] s)
     {

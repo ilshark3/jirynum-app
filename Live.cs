@@ -157,7 +157,7 @@ static class Live
         SetWindowPos(h, GetWindow(progman, 3), b.Left, b.Top, b.Width, b.Height, 0x0010 | 0x0040);      // GW_HWNDPREV : juste au-dessus du bureau
         fadeWin = w;
         var shown = new TaskCompletionSource();
-        Motion.Run(top, UIElement.OpacityProperty, 0, 1, 650, () => shown.TrySetResult(), new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut });
+        Motion.Run(top, UIElement.OpacityProperty, 0, 1, Motion.Reveal, () => shown.TrySetResult(), Motion.Flow);
         await Task.WhenAny(shown.Task, Task.Delay(1200));
         return async () =>      // à appeler une fois le vrai fond posé : Windows a le temps de le dessiner sous la fenêtre
         {

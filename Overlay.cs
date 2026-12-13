@@ -157,7 +157,7 @@ class Overlay : Window
             search.Focus(); search.Text += e.Text; search.CaretIndex = search.Text.Length; e.Handled = true;
         };
         // On force le premier plan : sinon la frappe dans la recherche peut partir vers l'application précédente.
-        Loaded += async (_, _) => { Motion.Run(this, OpacityProperty, 0, 1, 180); Motion.Enter(cv, 28, 320, false); Sfx.Play(Sfx.Kind.Open);      // pas de flou ici : à l'ouverture, la galerie crée ses cartes en même temps (45 à 68 images/s, avec ou sans flou)   // ouverture : fondu, les cartes montent un peu
+        Loaded += async (_, _) => { Motion.Run(this, OpacityProperty, 0, 1, Motion.Standard); Sfx.Play(Sfx.Kind.Open, Motion.Land(Motion.Standard));      // ouverture : la fenêtre apparaît, puis les cartes arrivent en cascade quand elles sont prêtes (Reload)
             ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus();
             Log.Write("Galerie ouverte (fenêtre active : " + IsActive + ")");
             await Reload(); };
@@ -166,7 +166,7 @@ class Overlay : Window
         {
             if (!Motion.On || fading) return;
             e.Cancel = true; fading = true; IsHitTestVisible = false; Sfx.Play(Sfx.Kind.Close);
-            Motion.Run(this, OpacityProperty, Opacity, 0, 140, () => Dispatcher.BeginInvoke(Close), Motion.In);
+            Motion.Run(this, OpacityProperty, Opacity, 0, Motion.ExitOf(Motion.Standard), () => Dispatcher.BeginInvoke(Close), Motion.In);
         };
         Closed += (_, _) => { closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
         };
@@ -512,8 +512,8 @@ class Overlay : Window
         menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; };
         menu.IsOpen = true;
         var st = new ScaleTransform(1, 1); box.RenderTransformOrigin = new Point(.5, 0); box.RenderTransform = st;      // ouverture : la liste se déplie depuis le bouton, vite puis lentement
-        Motion.Run(st, ScaleTransform.ScaleYProperty, .82, 1, 380);
-        Motion.Run(box, OpacityProperty, 0, 1, 260);
+        Motion.Run(st, ScaleTransform.ScaleYProperty, .82, 1, Motion.Slow);
+        Motion.Run(box, OpacityProperty, 0, 1, Motion.Standard);
     }
     /// <summary>Fermeture : la liste se replie vers le bouton (lent puis vite), puis la Popup disparaît.</summary>
     void CloseMenu()
@@ -521,8 +521,8 @@ class Overlay : Window
         if (menu is not { IsOpen: true } m || m.Tag != null) return;
         m.Tag = this; menuClosedAt = Environment.TickCount64;      // Tag : fermeture déjà en cours
         var box = (Border)m.Child;
-        Motion.Run((ScaleTransform)box.RenderTransform, ScaleTransform.ScaleYProperty, 1, .82, 220, null, Motion.In);
-        Motion.Run(box, OpacityProperty, 1, 0, 220, () => m.IsOpen = false, Motion.In);
+        Motion.Run((ScaleTransform)box.RenderTransform, ScaleTransform.ScaleYProperty, 1, .82, Motion.ExitOf(Motion.Slow), null, Motion.In);
+        Motion.Run(box, OpacityProperty, 1, 0, Motion.ExitOf(Motion.Slow), () => m.IsOpen = false, Motion.In);
     }
     void CycleSource()
     {
@@ -791,7 +791,7 @@ class Overlay : Window
         pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
         SetLoading(false);
         Layout();
-        if (srcEnter != 0) { Motion.Enter(cv, 24 * srcEnter, 300); srcEnter = 0; }      // nouvelle source : les cartes arrivent dans le sens du choix
+        if (firstShow || srcEnter != 0) { CascadeCards(firstShow ? 1 : srcEnter); firstShow = false; srcEnter = 0; }      // ouverture ou nouvelle source : les cartes arrivent en cascade
         capSel = -1; if (items.Count == 0) status.Text = "";      // le compteur « position / total » est réécrit au prochain affichage
         ShowEmpty(title, sub, btn, act);
     }
@@ -846,6 +846,24 @@ class Overlay : Window
         pos += (target - pos) * .2;      // décélération douce, sans dépassement
         if (Math.Abs(target - pos) < .003) { pos = target; CompositionTarget.Rendering -= Tick; ticking = false; }
         Layout();
+    }
+
+    bool firstShow = true;
+    /// <summary>Les cartes visibles arrivent en cascade, la carte sélectionnée d'abord puis ses voisines (de loin en loin) ;
+    /// sens : +1 du bas, -1 du haut. Le carrousel reprend la main à la fin (Arrive libère opacité et position).</summary>
+    void CascadeCards(int dir)
+    {
+        if (!Motion.On) return;
+        Motion.Measure("cascade cartes", Motion.Standard + Motion.StaggerSteps * Motion.Stagger);
+        int sel = Sel;
+        for (int i = 0; i < cards.Count; i++)
+        {
+            var b = cards[i].Box;
+            if (b.Visibility != Visibility.Visible) continue;
+            int step = Math.Abs(i - sel);
+            Motion.Arrive(b, OpacityProperty, 0, 1, step);
+            Motion.Arrive(b, Canvas.TopProperty, Canvas.GetTop(b) + Motion.Rise * 2 * dir, Canvas.GetTop(b), step);      // cartes plus grandes : montée doublée
+        }
     }
 
     static void Place(FrameworkElement e, double x, double y, double w, double h, double op)
@@ -989,8 +1007,8 @@ class Overlay : Window
         if (closed || v != bgVer || bs == null) return;
         double from = bgB.Opacity;
         bgB.Background = new ImageBrush(bs) { Stretch = Stretch.UniformToFill };
-        var anim = new System.Windows.Media.Animation.DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(Motion.On ? 450 : 0))
-        { EasingFunction = new System.Windows.Media.Animation.QuadraticEase() };
+        var anim = new System.Windows.Media.Animation.DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(Motion.On ? Motion.Slow : 0))
+        { EasingFunction = Motion.Flow };      // fondu sur place : doux aux deux bouts
         anim.Completed += (_, _) =>
         {
             if (v != bgVer) return;

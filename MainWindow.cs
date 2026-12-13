@@ -19,14 +19,24 @@ namespace WallSwitch;
 static class Motion
 {
     public static bool On = true;
-    // Une seule famille de courbes : entrée qui décélère (quint), sortie qui accélère et plus courte, ressort léger pour l'interface
+    // Personnalité : « calme et précis » (Premium, aucun dépassement). Trois constantes pour toute l'application :
+    // 1. Courbe signature : Out (quint, décélère : vite puis lent) pour tout ce qui entre ou se pose ; In (accélère) pour ce qui part ;
+    //    Flow (sinus, doux aux deux bouts) seulement pour les fondus sur place. Seul le rond des interrupteurs garde un léger ressort.
+    // 2. Trois durées : Quick (survol, appui, interrupteur), Standard (pages, cartes), Slow (galerie, liste déroulante, pastille).
+    //    Une sortie dure les 2/3 de son entrée (l'entrée est 1,5 fois plus longue : on regarde ce qui arrive). Reveal : fondu du fond d'écran.
+    // 3. Entrée : fondu + montée de Rise px ; plusieurs éléments arrivent en cascade, le principal d'abord, Stagger ms d'écart, 4 crans au plus.
+    public const int Quick = 150, Standard = 280, Slow = 420, Reveal = 650, Stagger = 30, StaggerSteps = 4;      // cascade : 280 + 4 × 30 = 400 ms au total
+    public const double Rise = 12;
+    public static int ExitOf(int enter) => enter * 2 / 3;
+    /// <summary>Instant où un mouvement décéléré « se pose » à l'œil (90 % du trajet) : le son tombe là.</summary>
+    public static int Land(int ms) => On ? ms * 35 / 100 : 0;
     public static readonly IEasingFunction Out = Frozen(new QuinticEase { EasingMode = EasingMode.EaseOut }),
         In = Frozen(new CubicEase { EasingMode = EasingMode.EaseIn }),
-        Spring = Frozen(new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 });
+        Flow = Frozen(new SineEase { EasingMode = EasingMode.EaseInOut });
     static IEasingFunction Frozen(EasingFunctionBase e) { e.Freeze(); return e; }
     // Mesure : WALLSWITCH_FPS=1 note dans le journal les images par seconde de chaque transition
     static readonly bool Fps = Environment.GetEnvironmentVariable("WALLSWITCH_FPS") == "1";
-    static void Measure(string what, int ms)
+    internal static void Measure(string what, int ms)
     {
         if (!Fps) return;
         int n = 0; var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -52,19 +62,52 @@ static class Motion
         e.Effect = b;
         Run(b, System.Windows.Media.Effects.BlurEffect.RadiusProperty, from, to, ms, () => { if (to == 0 && e.Effect == b) e.Effect = null; }, ease);
     }
-    /// <summary>Entrée : fondu, glissement depuis « rise » (négatif = arrive du haut) et flou qui se dissipe.</summary>
-    public static void Enter(UIElement e, double rise, int ms, bool blur = true)
+    /// <summary>Anime « p » de « from » vers sa valeur normale après « step » crans de cascade, puis rend la propriété libre
+    /// (la valeur normale réapparaît : opacité, position du carrousel…). Avant son tour, l'élément attend en « from » (pas d'éclair).</summary>
+    public static void Arrive<T>(T target, DependencyProperty p, double from, double to, int step, int ms = Standard) where T : DependencyObject, IAnimatable
     {
         if (!On) return;
-        var tt = new TranslateTransform();
-        e.RenderTransform = tt;
-        Run(e, UIElement.OpacityProperty, 0, 1, ms, () => e.BeginAnimation(UIElement.OpacityProperty, null));      // ensuite l'opacité redevient libre (chargement…)
-        Run(tt, TranslateTransform.YProperty, rise, 0, ms);
-        if (blur) Blur(e, 6, 0, ms, Out);
-        Measure("entrée " + e.GetType().Name, ms);
+        var wait = TimeSpan.FromMilliseconds(Math.Min(step, StaggerSteps) * Stagger);
+        var a = new DoubleAnimationUsingKeyFrames { Duration = wait + TimeSpan.FromMilliseconds(ms) };
+        a.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        a.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(wait)));
+        a.KeyFrames.Add(new EasingDoubleKeyFrame(to, KeyTime.FromTimeSpan(a.Duration.TimeSpan), Out));
+        a.Completed += (_, _) => target.BeginAnimation(p, null);
+        target.BeginAnimation(p, a);
+    }
+    /// <summary>Entrée en cascade des enfants d'un panneau : fondu + montée de Rise (sens : +1 du bas, -1 du haut), le premier d'abord.</summary>
+    public static void Cascade(Panel panel, int dir = 1)
+    {
+        if (!On) return;
+        int i = 0;
+        foreach (UIElement c in panel.Children)
+        {
+            if (c.Visibility != Visibility.Visible) continue;
+            var tt = new TranslateTransform(); c.RenderTransform = tt;
+            Arrive(c, UIElement.OpacityProperty, 0, 1, i);
+            Arrive(tt, TranslateTransform.YProperty, Rise * dir, 0, i++);
+        }
+        Measure("cascade " + panel.GetType().Name, Standard + StaggerSteps * Stagger);
+    }
+    /// <summary>Appui sur un bouton : il s'enfonce un peu (0,97), puis revient en place au relâchement. Pour tous les Button de l'application.</summary>
+    public static void HookPress()
+    {
+        static void Press(object s, bool down)
+        {
+            if (!On || s is not Button b) return;
+            if (b.RenderTransform == Transform.Identity) { b.RenderTransformOrigin = new Point(.5, .5); b.RenderTransform = new ScaleTransform(1, 1); }
+            if (b.RenderTransform is not ScaleTransform st || st.IsFrozen) return;
+            double to = down ? .97 : 1; int ms = down ? ExitOf(Quick) : Quick;
+            Run(st, ScaleTransform.ScaleXProperty, st.ScaleX, to, ms);
+            Run(st, ScaleTransform.ScaleYProperty, st.ScaleY, to, ms);
+        }
+        var bb = typeof(System.Windows.Controls.Primitives.ButtonBase);
+        EventManager.RegisterClassHandler(bb, UIElement.PreviewMouseLeftButtonDownEvent, new RoutedEventHandler((s, _) => Press(s, true)), true);
+        EventManager.RegisterClassHandler(bb, UIElement.PreviewMouseLeftButtonUpEvent, new RoutedEventHandler((s, _) => Press(s, false)), true);
+        EventManager.RegisterClassHandler(bb, UIElement.MouseLeaveEvent, new RoutedEventHandler((s, _) => Press(s, false)), true);
     }
     /// <summary>Sortie : plus courte, accélère, glisse de « dy » et se floute.</summary>
-    public static void Exit(UIElement e, double dy, int ms, Action done)
+    public static void Exit(UIElement e, double dy, Action done, int ms = Quick * 2 / 3)
     {
         if (!On) { done(); return; }
         var tt = new TranslateTransform();
@@ -74,12 +117,12 @@ static class Motion
         Blur(e, 0, 6, ms, In);
         Measure("sortie " + e.GetType().Name, ms);
     }
-    /// <summary>Retrait vers l'arrière (galerie qui laisse voir le bureau) ou retour avec un léger ressort.</summary>
+    /// <summary>Retrait vers l'arrière (galerie qui laisse voir le bureau) ou retour, sans dépassement.</summary>
     public static void Recede(FrameworkElement e, bool away, Action? done = null)
     {
         if (!On) { e.Opacity = away ? 0 : 1; done?.Invoke(); return; }
         if (e.RenderTransform is not ScaleTransform st) { st = new ScaleTransform(1, 1); e.RenderTransform = st; e.RenderTransformOrigin = new Point(.5, .5); }
-        double s0 = away ? 1 : .96, s1 = away ? .96 : 1; int ms = away ? 200 : 340;
+        double s0 = away ? 1 : .96, s1 = away ? .96 : 1; int ms = away ? ExitOf(Slow) : Slow;
         var ease = away ? In : Out;      // retour de la galerie : sans rebond
         Run(st, ScaleTransform.ScaleXProperty, s0, s1, ms, null, ease);
         Run(st, ScaleTransform.ScaleYProperty, s0, s1, ms, null, ease);
@@ -150,7 +193,7 @@ class MainWindow : Window
     // Pastille de la page active : elle glisse d'une ligne à l'autre en s'étirant (le bord avant part le premier, l'arrière rattrape).
     // Survit à la reconstruction de la barre : sa position se recalcule depuis l'heure du clic.
     Border? pill; double rowH = 44; int pillFrom, pillTo = -1; long pillStart; bool pillTicking;
-    const int PillMs = 420;
+    const int PillMs = Motion.Slow;
     void Slide(int from, int to)
     {
         if (pillTo >= 0 && Environment.TickCount64 - pillStart < PillMs) from = pillTo;      // clic pendant un glissement : repart de la ligne visée
@@ -261,14 +304,14 @@ class MainWindow : Window
         "<ControlTemplate.Triggers>" +
         "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='knob' Property='Width' Value='14'/><Setter TargetName='knob' Property='Height' Value='14'/></Trigger>" +
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='track' Property='BorderBrush' Value='{DynamicResource WsText}'/></Trigger>" +
-        $"<Trigger Property='IsChecked' Value='True'>{Anim("knob", "(UIElement.RenderTransform).(TranslateTransform.X)", 20, 0, 160)}<Setter TargetName='track' Property='Background' Value='{{DynamicResource WsAccent}}'/>" +
+        $"<Trigger Property='IsChecked' Value='True'>{Anim("knob", "(UIElement.RenderTransform).(TranslateTransform.X)", 20, 0, Motion.Quick)}<Setter TargetName='track' Property='Background' Value='{{DynamicResource WsAccent}}'/>" +
         "<Setter TargetName='track' Property='BorderBrush' Value='{DynamicResource WsAccent}'/><Setter TargetName='knob' Property='Fill' Value='{DynamicResource WsOnAccent}'/></Trigger>" +
         "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='.4'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>");
     internal static CheckBox Switch()
     {
         var c = new CheckBox { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
-        c.Click += (_, _) => Sfx.Play(c.IsChecked == true ? Sfx.Kind.On : Sfx.Kind.Off);
+        c.Click += (_, _) => Sfx.Play(c.IsChecked == true ? Sfx.Kind.On : Sfx.Kind.Off, Motion.Land(Motion.Quick + 80));      // le son tombe quand le rond se pose
         return c;
     }
 
@@ -281,8 +324,8 @@ class MainWindow : Window
         "<Border x:Name='bg' CornerRadius='{DynamicResource WsButtonRadius}' BorderBrush='Transparent' BorderThickness='1'/>" +
         "<ContentPresenter x:Name='cp' Margin='16,0,12,0' VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText2}'/></Grid>" +
         "<ControlTemplate.Triggers>" +
-        $"<Trigger Property='IsMouseOver' Value='True'>{Fade("hov", 1, 120)}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/></Trigger>" +
-        $"<Trigger Property='IsChecked' Value='True'>{(slide ? "<Setter TargetName='hov' Property='Visibility' Value='Hidden'/>" : Fade("sel", 1, 180))}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/><Setter TargetName='cp' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>" +
+        $"<Trigger Property='IsMouseOver' Value='True'>{Fade("hov", 1, Motion.Quick)}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/></Trigger>" +
+        $"<Trigger Property='IsChecked' Value='True'>{(slide ? "<Setter TargetName='hov' Property='Visibility' Value='Hidden'/>" : Fade("sel", 1, Motion.Quick))}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/><Setter TargetName='cp' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>" +
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>";
 
@@ -293,7 +336,7 @@ class MainWindow : Window
         string Ease(bool enter) => spring ? "<BackEase EasingMode='EaseOut' Amplitude='0.35'/>" : enter ? "<QuinticEase EasingMode='EaseOut'/>" : "<CubicEase EasingMode='EaseIn'/>";
         string Step(string kind, double v, int d, bool enter) =>
             $"<Trigger.{kind}><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='{target}' Storyboard.TargetProperty='{prop}' To='{v.ToString(CultureInfo.InvariantCulture)}' Duration='{Motion.Dur(d)}'><DoubleAnimation.EasingFunction>{Ease(enter)}</DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.{kind}>";
-        return Step("EnterActions", to, spring ? ms + 80 : ms, true) + Step("ExitActions", back, spring ? ms + 80 : ms * 3 / 4, false);
+        return Step("EnterActions", to, spring ? ms + 80 : ms, true) + Step("ExitActions", back, spring ? ms + 80 : Motion.ExitOf(ms), false);      // ressort : un peu plus long pour se poser
     }
     static string Fade(string target, double to, int ms) => Anim(target, "Opacity", to, 0, ms);
 
@@ -301,7 +344,7 @@ class MainWindow : Window
         $"<ControlTemplate {Ns} TargetType='Button'><Border x:Name='bg' RenderTransformOrigin='.5,.5' Background='{{DynamicResource WsAccentSoft}}' CornerRadius='{{DynamicResource WsButtonRadius}}' Height='{{TemplateBinding Height}}' BorderThickness='2' BorderBrush='Transparent'>" +
         "<ContentPresenter VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText}'/></Border><ControlTemplate.Triggers>" +
         "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Opacity' Value='.85'/></Trigger>" +
-        "<Trigger Property='IsPressed' Value='True'><Setter TargetName='bg' Property='RenderTransform'><Setter.Value><ScaleTransform ScaleX='.98' ScaleY='.98'/></Setter.Value></Setter></Trigger>" +
+        
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +      // contour seulement au clavier (Tab)
         "</ControlTemplate.Triggers></ControlTemplate>";
 
@@ -318,7 +361,7 @@ class MainWindow : Window
         {
             if (current == i) return;
             pageDir = i > current ? 1 : -1; Slide(current, i); current = i;      // son : le clic commun (Sfx.HookClicks)
-            if (shownCol != null && Motion.On) { var old = shownCol; shownCol = null; Motion.Exit(old, -10 * pageDir, 110, () => Dispatcher.BeginInvoke(Render)); }      // l'ancienne page part dans le sens opposé
+            if (shownCol != null && Motion.On) { var old = shownCol; shownCol = null; Motion.Exit(old, -Motion.Rise * pageDir, () => Dispatcher.BeginInvoke(Render)); }      // l'ancienne page part dans le sens opposé
             else Dispatcher.BeginInvoke(Render);
         };      // différé : l'onglet est remplacé pendant le rendu
         return rb;
@@ -842,8 +885,8 @@ class MainWindow : Window
         veil.Child = vl;
         var thumb = new Grid { Cursor = Cursors.Hand, ToolTip = L.T("Changer le fond…") };
         thumb.Children.Add(img); thumb.Children.Add(veil);
-        thumb.MouseEnter += (_, _) => Motion.Run(veil, UIElement.OpacityProperty, veil.Opacity, 1, 140);
-        thumb.MouseLeave += (_, _) => Motion.Run(veil, UIElement.OpacityProperty, veil.Opacity, 0, 140);
+        thumb.MouseEnter += (_, _) => Motion.Run(veil, UIElement.OpacityProperty, veil.Opacity, 1, Motion.Quick);
+        thumb.MouseLeave += (_, _) => Motion.Run(veil, UIElement.OpacityProperty, veil.Opacity, 0, Motion.ExitOf(Motion.Quick), null, Motion.In);
         thumb.MouseLeftButtonUp += (_, _) =>
         {
             Sfx.Play(Sfx.Kind.Clic);
@@ -1253,7 +1296,7 @@ class MainWindow : Window
         foreach (var c in Theme.Wallpaper().Palette) sig.Children.Add(new Border { Width = 16, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 0, 2, 0), Background = new SolidColorBrush(c) });
         bottom.Children.Add(sig);
         var side = new Grid(); side.Children.Add(navBox); side.Children.Add(bottom);
-        if (current != shownPage) { shownPage = current; Motion.Enter(col, 16 * pageDir, 280); }      // la nouvelle page arrive dans le sens de la navigation
+        if (current != shownPage) { shownPage = current; Motion.Cascade(col, pageDir); }      // la nouvelle page arrive bloc par bloc, dans le sens de la navigation
         shownCol = col;
         Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
