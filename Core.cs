@@ -19,6 +19,7 @@ public class Config
     public string Hotkey { get; set; } = "Ctrl+Alt+W";
     public string HotkeyNext { get; set; } = "Ctrl+Alt+N";     // fond suivant (sans ouvrir la galerie)
     public string HotkeyPrev { get; set; } = "Ctrl+Alt+B";     // fond précédent (historique)
+    public string HotkeySettings { get; set; } = "Ctrl+Alt+S"; // ouvrir les paramètres
     public Dictionary<string, string> GalleryKeys { get; set; } = new();
     public string Language { get; set; } = "";
     public int UiScale { get; set; } = 100;           // taille de l'interface en % (paramètres et barres de la galerie)       // "" = langue de Windows, "fr" ou "en"     // touches de la galerie changées (les autres gardent leur valeur par défaut)

@@ -6,10 +6,10 @@ using Forms = System.Windows.Forms;
 
 namespace WallSwitch;
 
-/// <summary>Raccourcis clavier globaux. Identifiants : 1 galerie, 2 fond suivant, 3 fond précédent.</summary>
+/// <summary>Raccourcis clavier globaux. Identifiants : 1 galerie, 2 fond suivant, 3 fond précédent, 4 paramètres.</summary>
 sealed class HotkeyHost : IDisposable
 {
-    public const int Gallery = 1, Next = 2, Prev = 3;
+    public const int Gallery = 1, Next = 2, Prev = 3, Settings = 4;
     readonly HwndSource src = new(0, 0, 0, 0, 0, "WallSwitchHK", IntPtr.Zero);
     readonly Dictionary<int, string> current = new();
     bool suspended;
@@ -156,7 +156,7 @@ static class Program
 
         void Bind()
         {
-            foreach (var (id, combo) in new[] { (HotkeyHost.Gallery, cfg.Hotkey), (HotkeyHost.Next, cfg.HotkeyNext), (HotkeyHost.Prev, cfg.HotkeyPrev) })
+            foreach (var (id, combo) in new[] { (HotkeyHost.Gallery, cfg.Hotkey), (HotkeyHost.Next, cfg.HotkeyNext), (HotkeyHost.Prev, cfg.HotkeyPrev), (HotkeyHost.Settings, cfg.HotkeySettings) })
             {
                 bool ok = hk.Register(id, combo);
                 Log.Write("Raccourci " + combo + (ok ? " enregistré" : " REFUSÉ (déjà utilisé ?)"));
@@ -197,6 +197,7 @@ static class Program
         hk.Pressed += id =>
         {
             if (id == HotkeyHost.Gallery) Toggle();
+            else if (id == HotkeyHost.Settings) { ov?.Close(); ShowMain(); }
             else if (ov == null) _ = id == HotkeyHost.Next ? rot.Next() : rot.Previous();     // galerie ouverte : elle a ses propres touches
         };
         Bind();

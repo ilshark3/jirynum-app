@@ -327,6 +327,7 @@ class MainWindow : Window
                 new Item("Ouvrir la galerie", null, HotkeyField(HotkeyHost.Gallery, () => cfg.Hotkey, v => cfg.Hotkey = v, false)),
                 new Item("Fond suivant", "Sans ouvrir la galerie", HotkeyField(HotkeyHost.Next, () => cfg.HotkeyNext, v => cfg.HotkeyNext = v, true)),
                 new Item("Fond précédent", "Remonte l'historique", HotkeyField(HotkeyHost.Prev, () => cfg.HotkeyPrev, v => cfg.HotkeyPrev = v, true)),
+                new Item("Ouvrir les paramètres", null, HotkeyField(HotkeyHost.Settings, () => cfg.HotkeySettings, v => cfg.HotkeySettings = v, true)),
             }),
             new Section("Dans la galerie", "", galleryRows.ToArray()),
         });
@@ -1118,7 +1119,7 @@ class MainWindow : Window
             if (m.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
             parts.Add(k.ToString());
             var combo = string.Join("+", parts);
-            var others = new[] { cfg.Hotkey, cfg.HotkeyNext, cfg.HotkeyPrev }.Where(x => x != get());
+            var others = new[] { cfg.Hotkey, cfg.HotkeyNext, cfg.HotkeyPrev, cfg.HotkeySettings }.Where(x => x != get());
             if (others.Contains(combo, StringComparer.OrdinalIgnoreCase)) { msg.Text = "⚠ " + combo + " est déjà utilisé par un autre raccourci de WallSwitch."; return; }
             if (hotkeys.Register(id, combo))
             {
