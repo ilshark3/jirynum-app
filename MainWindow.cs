@@ -381,9 +381,9 @@ class MainWindow : Window
             {
                 new Item("Langue", null, lang),
                 new Item("Taille de l'interface", "Paramètres et barres de la galerie", uiScale),
-                new Item("Animations", "Fondus et transitions. Coupées, elles soulagent un peu le processeur", animations),
+                new Item("Animations", "Fondus et transitions", animations),
                 new Item("Lancer WallSwitch au démarrage de Windows", null, startup),
-                new Item("Démarrer en arrière-plan", "Seulement l'icône près de l'horloge. Sinon, les paramètres s'ouvrent", bgStart),
+                new Item("Démarrer en arrière-plan", "Seulement l'icône près de l'horloge", bgStart),
                 new Item("Adapter la couleur d'accent de Windows", "Elle suit le fond d'écran choisi", accent),
             }),
             new Section("Stockage", "", new[]
@@ -400,7 +400,7 @@ class MainWindow : Window
             }),
             new Section("Réinitialisation", "", new[]
             {
-                new Item("Paramètres par défaut", "Favoris, historique, images, clés API et dossier de fonds sont gardés", reset),
+                new Item("Paramètres par défaut", "Favoris, images et clés API sont gardés", reset),
             }),
         });
 
@@ -440,7 +440,7 @@ class MainWindow : Window
             {
                 new Item("Dossier de fonds d'écran", info, FolderRow(folder, "Dossier de fonds d'écran", openF), true),
                 new Item("Collections GitHub", "Télécharge des packs de fonds d'écran dans ce dossier", packs),
-            }, "Dossier par défaut : " + Core.DefaultFolder + " (créé automatiquement). Dépose-y tes images (jpg, png, bmp, webp)."),
+            }, "Dossier par défaut : " + Core.DefaultFolder + ". Images jpg, png, bmp ou webp"),
             new Section("Favoris", "\uE734", new[]
             {
                 new Item("Fonds favoris", favCount, favManage),
@@ -452,7 +452,7 @@ class MainWindow : Window
             }),
             new Section("Nettoyage", "", new[]
             {
-                new Item("Doublons", "Images identiques, même avec un autre nom. Une copie est gardée.", scan),
+                new Item("Doublons", "Images identiques, même renommées. Une copie est gardée", scan),
                 new Item("", null, dupRes, true),
             }),
         });
@@ -529,7 +529,7 @@ class MainWindow : Window
             new Section("Filtres", "", new[] { new Item("Résolution minimale", null, minRes), new Item("Orientation", null, orient) }),
             new Section("Wallpaper Engine", "", new[]
             {
-                new Item("Fonds installés", "Ils apparaissent dans la galerie. Wallpaper Engine se lance tout seul pour les scènes.", weStore),
+                new Item("Fonds installés", "Ils apparaissent dans la galerie", weStore),
                 new Item("Dossier de Wallpaper Engine", weInfo, FolderRow(weFolder, "Dossier de Wallpaper Engine (contient wallpaper64.exe)"), true),
             }),
             new Section("Clés API", "", apiItems.ToArray()),
@@ -1070,7 +1070,7 @@ class MainWindow : Window
         // Lisibilité : texte sur le fond, sur les panneaux et sur les champs
         double min = new[] { Theme.Contrast(t.Text, bg), Theme.Contrast(t.Text, panel), Theme.Contrast(t.Text, Theme.Over(t.Field, panel)) }.Min();
         contrast.Text = badColors.Count > 0 ? "⚠ Couleur invalide : utilise le format #RRGGBB ou #AARRGGBB (elle n'est pas appliquée)."
-            : min < 4.5 ? $"⚠ Texte peu lisible : contraste de {min:0.0}:1, il faut au moins 4,5:1. Change la couleur du texte ou des fonds."
+            : min < 4.5 ? $"⚠ Texte peu lisible : contraste {min:0.0}:1, il faut 4,5:1"
             : $"Texte lisible (contraste minimal {min:0.0}:1)";
         contrast.Foreground = B(badColors.Count > 0 || min < 4.5 ? Color.FromRgb(232, 72, 85) : t.Text2);
     }
@@ -1254,7 +1254,7 @@ class MainWindow : Window
             e.Handled = true;
             var k = e.Key == Key.System ? e.SystemKey : e.Key;
             // Windows garde pour lui la plupart des Win + lettre (Win+W : widgets) : la lettre n'arrive jamais ici
-            if (k is Key.LWin or Key.RWin) { msg.Text = "⚠ Windows réserve la plupart des raccourcis Win + lettre (Win+W ouvre les widgets) : utilise plutôt Ctrl + Alt + une lettre."; return; }
+            if (k is Key.LWin or Key.RWin) { msg.Text = "⚠ Windows réserve les raccourcis Win + lettre : utilise Ctrl + Alt + une lettre"; return; }
             if (k is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift) return;
             var m = Keyboard.Modifiers;
             if (k == Key.Escape && m == ModifierKeys.None) { Keyboard.ClearFocus(); return; }
