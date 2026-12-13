@@ -182,6 +182,20 @@ class Overlay : Window
         return b;
     }
 
+    /// <summary>Bulle d'aide aux couleurs de la galerie (sinon WPF prend le style de Windows), même fond que les listes déroulantes.</summary>
+    ToolTip Tip(string text)
+    {
+        static string Hex(Color c) => $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+        var bg = Theme.Over(T.Field, Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B));
+        return new ToolTip
+        {
+            Content = text, Foreground = new SolidColorBrush(T.Text), FontSize = 12, HasDropShadow = false,
+            Template = (ControlTemplate)XamlReader.Parse(
+                "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ToolTip'>" +
+                $"<Border Background='{Hex(bg)}' BorderBrush='{Hex(T.Border)}' BorderThickness='1' CornerRadius='{(int)Math.Max(4, T.ButtonRadius - 4)}' Padding='10,6'><ContentPresenter/></Border></ControlTemplate>")
+        };
+    }
+
     // Bouton de la barre : icône + libellé (le libellé change avec SetLabel), bulle d'aide au survol
     Button IconBtn(string glyph, string label, string tip, Action a)
     {
@@ -189,7 +203,7 @@ class Overlay : Window
         sp.Children.Add(new TextBlock { Text = glyph, FontFamily = IconFont, FontSize = 15, VerticalAlignment = VerticalAlignment.Center });
         sp.Children.Add(new TextBlock { Text = L.T(label), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(label == "" ? 0 : 8, 0, 0, 0) });
         var b = Btn("", a);
-        b.Content = sp; b.ToolTip = L.T(tip);
+        b.Content = sp; b.ToolTip = Tip(L.T(tip));
         System.Windows.Automation.AutomationProperties.SetName(b, L.T(tip));      // lecteurs d'écran (le bouton ⚙ n'a pas de texte)
         return b;
     }
@@ -509,7 +523,9 @@ class Overlay : Window
             PlacementTarget = btn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
             StaysOpen = true, AllowsTransparency = true, Child = box      // StaysOpen : fermeture gérée ici (CloseMenu), pour pouvoir l'animer
         };
-        menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; };
+        if (btn.ToolTip is ToolTip tip) tip.IsOpen = false;
+        ToolTipService.SetIsEnabled(btn, false);      // la bulle d'aide ne vient pas se poser sur la liste ouverte
+        menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; ToolTipService.SetIsEnabled(btn, true); };
         menu.IsOpen = true;
         var st = new ScaleTransform(1, 1); box.RenderTransformOrigin = new Point(.5, 0); box.RenderTransform = st;      // ouverture : la liste se déplie depuis le bouton, vite puis lentement
         Motion.Run(st, ScaleTransform.ScaleYProperty, .82, 1, Motion.Slow);
