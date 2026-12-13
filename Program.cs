@@ -98,10 +98,7 @@ static class Program
     {
         try
         {
-            var dv = new System.Windows.Media.DrawingVisual();
-            using (var dc = dv.RenderOpen()) dc.DrawImage(MainWindow.LogoImage(Theme.From(Theme.SettingsLook(cfg)).Accent), new Rect(0, 0, 32, 32));
-            var rt = new System.Windows.Media.Imaging.RenderTargetBitmap(32, 32, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-            rt.Render(dv);
+            var rt = MainWindow.LogoBitmap(Theme.From(Theme.SettingsLook(cfg)).Accent);
             var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rt));
             using var ms = new System.IO.MemoryStream(); enc.Save(ms); ms.Position = 0;
             using var bmp = new System.Drawing.Bitmap(ms);

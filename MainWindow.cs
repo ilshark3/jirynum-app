@@ -120,20 +120,30 @@ class MainWindow : Window
         tb.SetResourceReference(TextBlock.ForegroundProperty, "WsText2"); tb.SetResourceReference(TextBlock.FontSizeProperty, "WsSmall");
         return tb;
     }
-    /// <summary>Logo de l'appli (le même que l'icône près de l'horloge) : paysage sur un carré arrondi à la couleur d'accent, deux crêtes pour la profondeur.</summary>
+    /// <summary>Logo de l'appli (icône près de l'horloge, barre des tâches, paramètres) : carré arrondi très sombre teinté de l'accent,
+    /// une montagne et un soleil pleins à la couleur d'accent, fin contour. Formes simples : lisible même en 16 px.</summary>
     internal static DrawingImage LogoImage(Color a)
     {
-        static Color Shade(Color c, double f) => Color.FromRgb((byte)(c.R * f), (byte)(c.G * f), (byte)(c.B * f));      // assombri : le blanc reste lisible même sur un accent pâle
-        var box = new RectangleGeometry(new Rect(0, 0, 32, 32), 8, 8);
-        var g = new DrawingGroup { ClipGeometry = box };
-        g.Children.Add(new GeometryDrawing(new LinearGradientBrush(Shade(a, .9), Shade(a, .55), 90), null, box));
-        g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(110, 255, 255, 255)), null, Geometry.Parse("M0,25 L8,17 L13,21 L21,12 L32,22 V32 H0 Z")));
-        g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(245, 255, 255, 255)), null, Geometry.Parse("M0,32 V27 L9,20 L15,25 L22,19 L32,27 V32 Z")));
-        g.Children.Add(new GeometryDrawing(Brushes.White, null, new EllipseGeometry(new Point(10, 9.5), 3.2, 3.2)));
+        var box = new RectangleGeometry(new Rect(0.75, 0.75, 30.5, 30.5), 8, 8);
+        var acc = new SolidColorBrush(a);
+        var g = new DrawingGroup();
+        g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb((byte)(16 + a.R * .12), (byte)(16 + a.G * .12), (byte)(18 + a.B * .12))),
+            new Pen(new SolidColorBrush(Color.FromArgb(110, a.R, a.G, a.B)), 1.5), box));
+        g.Children.Add(new GeometryDrawing(acc, null, Geometry.Parse("M5,25 L12.2,14.2 Q13.5,12.4 14.8,14.2 L18.6,19.6 L20.4,17.3 Q21.6,15.8 22.8,17.3 L27,25 Z")));
+        g.Children.Add(new GeometryDrawing(acc, null, new EllipseGeometry(new Point(22, 9.5), 3, 3)));
         var d = new DrawingImage(g); d.Freeze();
         return d;
     }
-    internal static FrameworkElement Logo()
+
+    /// <summary>Logo en image 32 px (icône des fenêtres dans la barre des tâches, et de la zone de notification).</summary>
+    internal static System.Windows.Media.Imaging.BitmapSource LogoBitmap(Color a, int px = 32)
+    {
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen()) dc.DrawImage(LogoImage(a), new Rect(0, 0, px, px));
+        var rt = new System.Windows.Media.Imaging.RenderTargetBitmap(px, px, 96, 96, PixelFormats.Pbgra32);
+        rt.Render(dv); rt.Freeze();
+        return rt;
+    }    internal static FrameworkElement Logo()
     {
         var img = new Image { Width = 30, Height = 30, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "WallSwitch" };
         img.Loaded += (_, _) => img.Source = LogoImage(img.TryFindResource("WsAccent") is SolidColorBrush b ? b.Color : Theme.AccentColor());
@@ -972,6 +982,7 @@ class MainWindow : Window
         var on = Theme.Contrast(Colors.White, t.Accent) >= Theme.Contrast(Colors.Black, t.Accent) ? Colors.White : Colors.Black;
 
         w.Background = B(bg); w.Foreground = B(t.Text);
+        w.Icon = LogoBitmap(t.Accent, 64);      // logo dans la barre des tâches
         w.FontFamily = t.Font; w.FontSize = t.FontSize;
         // Barre de titre Windows aux couleurs du thème (Windows 11 ; ignoré ailleurs)
         void Caption()
