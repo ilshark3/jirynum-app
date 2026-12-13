@@ -1,5 +1,5 @@
 @echo off
-rem Version optimisée (ReadyToRun : moins de compilation à l'exécution, donc moins de RAM et démarrage plus rapide)
+rem Version optimisÃ©e (ReadyToRun : moins de compilation Ã  l'exÃ©cution, donc moins de RAM et dÃ©marrage plus rapide)
 dotnet publish -c Release -r win-x64 --self-contained false -p:PublishReadyToRun=true -o dist
 echo.
 echo Termine : dist\Jirynum.exe  (necessite le runtime .NET Desktop 10)
