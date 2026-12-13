@@ -25,7 +25,29 @@ class FavWindow : Window
     int page = 1;
     bool hasNext;
     CancellationTokenSource? cts;
-    public bool Changed { get; private set; }      // la galerie se met à jour à la fermeture
+    public bool Changed { get; private set; }
+    readonly Border preview = new() { Background = new SolidColorBrush(Color.FromArgb(230, 0, 0, 0)), Visibility = Visibility.Collapsed, Cursor = Cursors.Hand };
+    readonly Image previewImg = new() { Stretch = Stretch.Uniform };
+    readonly TextBlock previewName = new() { Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0), Opacity = .85 };
+    CancellationTokenSource? previewCts;
+
+    /// <summary>Montre le fond en grand : d'abord sa miniature, puis l'image nette si elle est sur le disque.</summary>
+    void ShowPreview(Item it, ImageSource? thumb, string name)
+    {
+        previewCts?.Cancel();
+        var ct = (previewCts = new CancellationTokenSource()).Token;
+        previewImg.Source = thumb; previewName.Text = name;
+        preview.Visibility = Visibility.Visible;
+        if (it.Local == null) return;
+        var path = it.Local;
+        _ = Task.Run(() =>
+        {
+            var b = new System.Windows.Media.Imaging.BitmapImage();
+            b.BeginInit(); b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; b.DecodePixelWidth = 2560; b.UriSource = new Uri(path); b.EndInit(); b.Freeze();
+            return b;
+        }, ct).ContinueWith(t => { if (t.IsCompletedSuccessfully && !ct.IsCancellationRequested) previewImg.Source = t.Result; }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+    void HidePreview() { previewCts?.Cancel(); preview.Visibility = Visibility.Collapsed; previewImg.Source = null; }      // la galerie se met à jour à la fermeture
 
     public FavWindow(Config c)
     {
@@ -55,12 +77,21 @@ class FavWindow : Window
         var root = new DockPanel();
         DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom);
         root.Children.Add(head); root.Children.Add(foot); root.Children.Add(scroll);
-        Content = root;
+        // Aperçu en grand, par-dessus la grille : un clic ou Échap le ferme
+        var pv = new Grid { Margin = new Thickness(40, 30, 40, 30) };
+        pv.RowDefinitions.Add(new RowDefinition()); pv.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(previewName, 1);
+        pv.Children.Add(previewImg); pv.Children.Add(previewName);
+        preview.Child = pv;
+        preview.MouseLeftButtonUp += (_, _) => HidePreview();
+        var layers = new Grid();
+        layers.Children.Add(root); layers.Children.Add(preview);
+        Content = layers;
 
         BuildTabs();
         Loaded += async (_, _) => await Load();
         Closed += (_, _) => cts?.Cancel();
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) { if (preview.Visibility == Visibility.Visible) HidePreview(); else Close(); } };
     }
 
     /// <summary>Un onglet par source (sauf Favoris) ; une source en ligne sans clé n'est pas proposée.</summary>
@@ -127,7 +158,12 @@ class FavWindow : Window
         var cap = new TextBlock { Text = name, FontSize = 12, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 0, 8, 6), VerticalAlignment = VerticalAlignment.Bottom };
         var shade = new Border { Height = 30, VerticalAlignment = VerticalAlignment.Bottom, Background = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(150, 0, 0, 0), 90) };
         var g = new Grid();
-        g.Children.Add(img); g.Children.Add(shade); g.Children.Add(cap); g.Children.Add(badge);
+        var zoom = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Background = new SolidColorBrush(Color.FromArgb(120, 0, 0, 0)), ToolTip = L.T("Aperçu en grand"),
+            Child = new TextBlock { Text = "\uE740", FontFamily = IconFont, FontSize = 12, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        zoom.MouseLeftButtonUp += (_, e) => { e.Handled = true; ShowPreview(it, img.Source, name); };      // Handled : ne coche pas le favori
+        System.Windows.Automation.AutomationProperties.SetName(zoom, L.T("Aperçu en grand"));
+        g.Children.Add(img); g.Children.Add(shade); g.Children.Add(cap); g.Children.Add(badge); g.Children.Add(zoom);
         var tile = new Border { Width = 204, Height = 128, Margin = new Thickness(5), Child = g, Cursor = Cursors.Hand, BorderThickness = new Thickness(2), ToolTip = name };
         tile.SetResourceReference(Border.BackgroundProperty, "WsField");
         tile.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
