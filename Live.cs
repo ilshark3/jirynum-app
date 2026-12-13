@@ -29,6 +29,7 @@ static class Live
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32")] static extern int GetWindowLong(IntPtr h, int i);
     [DllImport("user32")] static extern int SetWindowLong(IntPtr h, int i, int v);
+    [DllImport("user32")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
 
     static Window? win;
     static MediaElement? media;
@@ -125,6 +126,44 @@ static class Live
             if (cfg.LiveVideo != video || media != null) return;      // un autre fond a été choisi entre-temps : on ne l'écrase pas
             if ((await StartAsync(video)).Ok) return;
         }
+    }
+
+    static Window? fadeWin;
+
+    /// <summary>Fondu enchaîné du fond d'écran (Windows le change d'un coup) : une fenêtre derrière les icônes montre l'ancien fond,
+    /// le nouveau apparaît par-dessus, puis le vrai fond est posé dessous et la fenêtre se retire. Retourne de quoi la fermer, ou null
+    /// (animations coupées, fond vidéo, mosaïque ou image illisible : changement direct, comme avant).</summary>
+    public static async Task<Func<Task>?> Crossfade(string? from, string to, int pos)
+    {
+        fadeWin?.Close(); fadeWin = null;
+        var stretch = pos switch { 4 => Stretch.UniformToFill, 3 => Stretch.Uniform, 2 => Stretch.Fill, 0 => Stretch.None, _ => (Stretch?)null };
+        if (!Motion.On || media != null || stretch == null || from == null || !File.Exists(from) || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) { Log.Write($"Fondu sauté (animations {Motion.On}, vidéo {media != null}, ajustement {pos}, ancien « {from} »)"); return null; }
+        var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+        static ImageSource? Load(string p, int w) { try { var bi = new System.Windows.Media.Imaging.BitmapImage(); bi.BeginInit(); bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.DecodePixelWidth = w; bi.UriSource = new Uri(p); bi.EndInit(); bi.Freeze(); return bi; } catch { return null; } }
+        var (a, n) = await Task.Run(() => (Load(from, b.Width), Load(to, b.Width)));
+        if (a == null || n == null) return null;
+        var progman = FindWindow("Progman", null);
+        if (progman == IntPtr.Zero) return null;
+        Image Pic(ImageSource s) => new() { Source = s, Stretch = stretch.Value, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var top = Pic(n); top.Opacity = 0;
+        var grid = new Grid(); grid.Children.Add(Pic(a)); grid.Children.Add(top);
+        var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Background = Brushes.Black, Content = grid };
+        var h = new WindowInteropHelper(w).EnsureHandle();
+        // Fenêtre ordinaire posée juste au-dessus du bureau, sous toutes les autres : sous Windows 11 24H2, une fenêtre enfant
+        // du bureau (Progman / WorkerW) ne s'affiche plus (pas de surface de rendu). Revers : elle couvre les icônes pendant le fondu.
+        SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x80 | 0x20 | 0x8000000);      // outil (pas dans Alt+Tab), clics vers le bureau, jamais active
+        w.Left = b.Left; w.Top = b.Top; w.Width = b.Width; w.Height = b.Height;
+        w.Show();
+        SetWindowPos(h, GetWindow(progman, 3), b.Left, b.Top, b.Width, b.Height, 0x0010 | 0x0040);      // GW_HWNDPREV : juste au-dessus du bureau
+        fadeWin = w;
+        var shown = new TaskCompletionSource();
+        Motion.Run(top, UIElement.OpacityProperty, 0, 1, 650, () => shown.TrySetResult(), new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut });
+        await Task.WhenAny(shown.Task, Task.Delay(1200));
+        return async () =>      // à appeler une fois le vrai fond posé : Windows a le temps de le dessiner sous la fenêtre
+        {
+            await Task.Delay(800);      // mesuré : Windows redessine le bureau jusqu'à ~500 ms après avoir accepté le fond
+            w.Close(); if (fadeWin == w) fadeWin = null;
+        };
     }
 
     // Fenêtre « derrière les icônes » : WorkerW (méthode classique), ou son équivalent enfant de Progman (Windows 11 24H2).
