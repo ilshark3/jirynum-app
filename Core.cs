@@ -390,7 +390,8 @@ public static class Core
     }
 
     // Couleurs d'une image réduite (w px), regroupées par teinte proche : [nombre, somme R, somme G, somme B]
-    static Dictionary<int, double[]> Buckets(string path, int w)
+    static Dictionary<int, double[]> Buckets(string path, int w) => Buckets(Pixels(path, w));
+    static byte[] Pixels(string path, int w)      // BGRA
     {
         var bi = new BitmapImage();
         bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = w;
@@ -398,6 +399,10 @@ public static class Core
         var fc = new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
         var px = new byte[fc.PixelWidth * fc.PixelHeight * 4];
         fc.CopyPixels(px, fc.PixelWidth * 4, 0);
+        return px;
+    }
+    static Dictionary<int, double[]> Buckets(byte[] px)
+    {
         var acc = new Dictionary<int, double[]>();
         for (int i = 0; i < px.Length; i += 4)
         {
@@ -486,10 +491,19 @@ public static class Core
     {
         var fi = new FileInfo(path);
         var key = path + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
-        lock (colorCache!) if (colorCache.TryGetValue(key, out var c)) return c;
-        var (vivid, _, most) = Pick(Buckets(path, 32));      // même choix que Dominant : la couleur vive la plus étendue
+        lock (colorCache!) if (colorCache.TryGetValue(key, out var c) && c.Length >= 9) return c;      // moins de 9 valeurs : ancien format, refait
+        var px = Pixels(path, 32);
+        var (vivid, _, most) = Pick(Buckets(px));      // même choix que Dominant : la couleur vive la plus étendue
         int[] P(double[] a) => new[] { (int)(a[1] / a[0]), (int)(a[2] / a[0]), (int)(a[3] / a[0]) };
-        var res = P(vivid).Concat(P(most)).ToArray();
+        int Share(Func<double, double, double, bool> f)      // % de pixels qui vérifient f(r, g, b)
+        {
+            int k = 0;
+            for (int i = 0; i < px.Length; i += 4) if (f(px[i + 2], px[i + 1], px[i])) k++;
+            return 100 * k / Math.Max(1, px.Length / 4);
+        }
+        var res = P(vivid).Concat(P(most)).Append(Share((r, g, b) => Math.Max(r, Math.Max(g, b)) < 48))      // % de pixels presque noirs
+            .Append(Share((r, g, b) => Math.Min(r, Math.Min(g, b)) > 205))                                     // % de pixels presque blancs
+            .Append(Share((r, g, b) => { double mx = Math.Max(r, Math.Max(g, b)); return mx >= 60 && (mx - Math.Min(r, Math.Min(g, b))) / mx > .4; })).ToArray();      // % de pixels de couleur vive
         lock (colorCache) colorCache[key] = res;
         return res;
     }
@@ -506,7 +520,15 @@ public static class Core
         var keep = new bool[items.Count];
         Parallel.For(0, items.Count, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, i =>
         {
-            try { var c = ImageColors(items[i].Local!); keep[i] = ColorMatch(c[0], c[1], c[2], color, true) || ColorMatch(c[3], c[4], c[5], color, false); }
+            try
+            {
+                var c = ImageColors(items[i].Local!);
+                keep[i] = Colors[color].Name switch      // noir / blanc : l'image doit l'être en majorité, pas seulement son fond
+                {
+                    "Noir" => c[6] >= 70 && c[8] < 10, "Blanc" => c[7] >= 50 && c[8] < 10,
+                    _ => ColorMatch(c[0], c[1], c[2], color) || ColorMatch(c[3], c[4], c[5], color)
+                };
+            }
             catch { }      // image illisible : simplement pas gardée
             int d = Interlocked.Increment(ref done);
             if (d % 25 == 0) progress(d);
@@ -516,14 +538,12 @@ public static class Core
         return items.Where((_, i) => keep[i]).ToList();
     }
 
-    /// <summary>Une couleur correspond-elle au nom Colors[i] ? Noir et blanc ne se jugent que sur la couleur la plus présente.</summary>
-    static bool ColorMatch(int r, int g, int b, int i, bool vivid)
+    /// <summary>Une couleur correspond-elle à la teinte Colors[i] ? (noir et blanc : voir FilterByColor)</summary>
+    static bool ColorMatch(int r, int g, int b, int i)
     {
         double mx = Math.Max(r, Math.Max(g, b)) / 255.0, mn = Math.Min(r, Math.Min(g, b)) / 255.0, l = (mx + mn) / 2, d = mx - mn;
         double s = d < 1e-6 ? 0 : d / (1 - Math.Abs(2 * l - 1));
         var name = Colors[i].Name;
-        if (name == "Noir") return !vivid && l < .15;
-        if (name == "Blanc") return !vivid && l > .85 && s < .35;
         if (s < .25 || l < .15 || l > .9) return false;
         double h = d < 1e-6 ? 0 : mx == r / 255.0 ? 60 * (((g - b) / 255.0 / d) % 6) : mx == g / 255.0 ? 60 * ((b - r) / 255.0 / d + 2) : 60 * ((r - g) / 255.0 / d + 4);
         h = (h + 360) % 360;
