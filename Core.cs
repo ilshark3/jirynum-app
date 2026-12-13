@@ -21,6 +21,7 @@ public class Config
     public string HotkeyPrev { get; set; } = "Ctrl+Alt+B";     // fond précédent (historique)
     public string HotkeySettings { get; set; } = "Ctrl+Alt+S"; // ouvrir les paramètres
     public Dictionary<string, string> GalleryKeys { get; set; } = new();
+    public Dictionary<string, int> Sort { get; set; } = new();          // tri de la galerie choisi pour chaque source (voir Overlay.Sorts)
     public string Language { get; set; } = "";
     public int UiScale { get; set; } = 100;           // taille de l'interface en % (paramètres et barres de la galerie)       // "" = langue de Windows, "fr" ou "en"     // touches de la galerie changées (les autres gardent leur valeur par défaut)
     public string Folder { get; set; } = "";          // vide = pas encore de dossier
@@ -807,7 +808,7 @@ public static class Core
         {
             case "Wallhaven":
             {
-                var url = $"https://wallhaven.cc/api/v1/search?q={e}&sorting={(q == "" ? "toplist" : "relevance")}&purity=100&page={page}"
+                var url = $"https://wallhaven.cc/api/v1/search?q={e}&sorting={(cfg.Sort.GetValueOrDefault("Wallhaven") switch { 1 => "date_added", 2 => "views", 3 => "favorites", 4 => "hot", _ => q == "" ? "toplist" : "relevance" })}&purity=100&page={page}"
                           + (orient == 2 ? "" : orient == 0 ? "&ratios=landscape" : "&ratios=portrait")
                           + (minW > 0 ? $"&atleast={minW}x{minH}" : "")
                           + (col.Wh != "" ? "&colors=" + col.Wh + "&topRange=1y" : "")      // le top du mois par défaut n'a qu'une page par couleur

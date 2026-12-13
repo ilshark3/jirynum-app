@@ -71,7 +71,7 @@ class Overlay : Window
     readonly ProgressBar loadingBar = new() { IsIndeterminate = true, Height = 3, Margin = new Thickness(4, 8, 4, 0), Foreground = Brushes.White, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
     readonly TextBlock emptyTitle = new() { Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock emptySub = new() { Foreground = Brushes.White, Opacity = .8, FontSize = 14, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, storeBtn = null!, colorBtn = null!, screenBtn = null!;
+    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, storeBtn = null!, colorBtn = null!, screenBtn = null!, sortBtn = null!;
     readonly List<(string Id, Walls.RECT Rect)> monitors = Walls.Monitors();
     int screen = -1, color;          // écran ciblé (-1 = tous), filtre de couleur (sources en ligne)
     Action? confirmAct;              // Suppr : confirmation en attente
@@ -214,6 +214,9 @@ class Overlay : Window
         colorBtn = IconBtn("", Core.Colors[0].Name, "Filtrer par couleur dominante", ShowColors);
         AddChevron(colorBtn, Core.Colors.Select(x => x.Name));
         colorBtn.Visibility = Visibility.Visible;      // source de départ : dossier local
+        sortBtn = IconBtn("\uE8CB", Sorts["Local"][0], "Trier par", ShowSort);
+        AddChevron(sortBtn, Sorts.Values.SelectMany(x => x));
+        UpdateSort();
         screenBtn = IconBtn("", "Tous les écrans", "Écran sur lequel appliquer l'image", CycleScreen);
         screenBtn.Visibility = monitors.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         search.KeyDown += (_, e) => { if (e.Key == Key.Enter) { searchTimer.Stop(); _ = Reload(); FocusManager.SetFocusedElement(this, null); Keyboard.ClearFocus(); Focus(); } };   // sans SetFocusedElement, Focus() rendait le clavier au champ   // Entrée : cherche puis rend les flèches à la galerie
@@ -243,7 +246,7 @@ class Overlay : Window
         search.LostKeyboardFocus += (_, _) => pill.BorderBrush = rest;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(sourceBtn); row.Children.Add(Sep());
-        row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(Sep());
+        row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(sortBtn); row.Children.Add(Sep());
         row.Children.Add(styleBtn); row.Children.Add(IconBtn("\uE734", "Favoris", "Choisir les favoris", OpenFavs)); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
         row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
                 status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(10, 0, 12, 0); status.VerticalAlignment = VerticalAlignment.Center;
@@ -509,7 +512,30 @@ class Overlay : Window
         SetLabel(sourceBtn, source);
         storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;
         colorBtn.Visibility = source == "Local" || !Core.IsOffline(source) ? Visibility.Visible : Visibility.Collapsed;      // dossier local : couleurs calculées ici
+        UpdateSort();
         UpdateHint();
+        _ = Reload();
+    }
+
+    // Tri : seulement pour les sources qui en proposent un (Favoris, Récents et Pexels ont leur propre ordre). Choix retenu par source.
+    internal static readonly Dictionary<string, string[]> Sorts = new()
+    {
+        ["Local"] = new[] { "Nom", "Plus récents", "Plus anciens", "Aléatoire" },
+        ["Wallhaven"] = new[] { "Populaires", "Plus récents", "Plus vus", "Plus aimés", "Tendances" },      // ordre = valeurs lues par Core.Online
+    };
+    int SortOf(string s) => Sorts.TryGetValue(s, out var o) && cfg.Sort.TryGetValue(s, out var i) && i > 0 && i < o.Length ? i : 0;
+    void UpdateSort()
+    {
+        sortBtn.Visibility = Sorts.ContainsKey(source) ? Visibility.Visible : Visibility.Collapsed;
+        if (Sorts.TryGetValue(source, out var o)) SetLabel(sortBtn, o[SortOf(source)]);
+    }
+    void ShowSort() => ShowMenu(sortBtn, Sorts[source].Select((n, i) => (n, i)).Where(x => x.i != SortOf(source))
+        .Select(x => (x.n, (string?)null, (Action)(() => SetSort(x.i)))));
+    void SetSort(int i)
+    {
+        cfg.Sort[source] = i;
+        try { cfg.Save(); } catch (Exception ex) { Log.Ex("Tri", ex); }
+        UpdateSort();
         _ = Reload();
     }
 
@@ -645,6 +671,14 @@ class Overlay : Window
                     var prog = new Progress<int>(d => { if (v == reqVer) status.Text = L.T("Analyse des couleurs… " + d + " / " + n); });
                     items = await Task.Run(() => Core.FilterByColor(all, color, ((IProgress<int>)prog).Report, ct), ct);
                     if (items.Count == 0) code = 4;
+                }
+                int so = SortOf("Local");
+                if (so > 0 && items.Count > 1)
+                {
+                    var all = items;      // date = dernière modification du fichier (≈ date d'ajout ou de téléchargement)
+                    items = await Task.Run(() => so == 3 ? all.OrderBy(_ => Random.Shared.Next()).ToList()
+                        : so == 1 ? all.OrderByDescending(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList()
+                        : all.OrderBy(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList(), ct);
                 }
                 if (items.Count == 0)
                 {
