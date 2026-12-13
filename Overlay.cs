@@ -122,7 +122,7 @@ class Overlay : Window
         root.Children.Add(cv);
         // Barre, pied de page et panneau central grandissent avec l'écran, comme les cartes (base : 1920 px de large)
         double z = Math.Max(1, Width / 1920.0) * Math.Clamp(cfg.UiScale, 50, 300) / 100.0;      // taille de l'interface (Général)
-        foreach (var e in new[] { (FrameworkElement)MakeEmpty(), (FrameworkElement)MakeFoot(), (FrameworkElement)MakeBar() })
+        foreach (var e in new[] { (FrameworkElement)MakeEmpty(), foot = (FrameworkElement)MakeFoot(), (FrameworkElement)MakeBar() })
         {
             double s = e == bar ? z * T.BarScale : z;      // la barre a sa propre taille (Apparence)
             e.LayoutTransform = new ScaleTransform(s, s);
@@ -131,7 +131,7 @@ class Overlay : Window
         Content = root;
         PlaceBar();
 
-        MouseLeftButtonDown += (_, e) => { if (!bar.IsMouseOver && !empty.IsMouseOver && !(cards.Count > 0 && InBand(e.GetPosition(this).Y))) Close(); };      // la bande des cartes ne retient le clic que s'il y a des fonds affichés
+        MouseLeftButtonDown += (_, e) => { if (!NearShown(e.GetPosition(this))) Close(); };
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
         PreviewKeyDown += OnKey;
         // Alt relâché seul = « menu système » Windows, qui avale la frappe suivante : on l'ignore.
@@ -816,13 +816,18 @@ class Overlay : Window
     }
 
     // Zone de la galerie : un clic entre deux fonds d'écran ne fait rien ; un clic au-dessus/en dessous ferme.
-    bool InBand(double y)
+    // Un clic ne ferme la galerie que loin (20 px) de tout ce qui est affiché : barre, message, pied, fonds
+    FrameworkElement foot = null!;
+    bool NearShown(Point p)
     {
-        var s = Styles[cfg.Style];
-        double k = Width / 1920.0, mh = Math.Max(s.H0 * 1.25, s.SH) * k, cy = Height / 2 + 30;
-        double top = cy - mh / 2 - s.Rise * k - 30;
-        double bot = cy + mh / 2 + 30;
-        return y >= top && y <= bot;
+        foreach (var e in new[] { bar, (FrameworkElement)empty, foot }.Concat(cards.Select(c => (FrameworkElement)c.Box)))
+        {
+            if (!e.IsVisible || e.Opacity < .05 || e.ActualWidth == 0) continue;
+            var r = e.TransformToAncestor(this).TransformBounds(new Rect(e.RenderSize));
+            r.Inflate(20, 20);
+            if (r.Contains(p)) return true;
+        }
+        return false;
     }
 
     // ---------- Flou de l'arrière-plan : capture du bureau, réduite puis floutée (léger, sans assombrir) ----------
