@@ -25,7 +25,7 @@ class PackWindow : Window
         MainWindow.Paint(this, Theme.From(Theme.SettingsLook(c)));      // mêmes couleurs que les paramètres
         Title = L.T("WallSwitch – Fonds d'écran locaux");
         L.Hook(info); L.Hook(detail);
-        Width = 520; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
+        Width = 680; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;      // 680 : nom du dépôt, état et deux boutons sur une ligne
         WindowStartupLocation = WindowStartupLocation.CenterScreen; Topmost = true;
 
         var sp = new StackPanel { Margin = new Thickness(24) };
@@ -40,14 +40,16 @@ class PackWindow : Window
             var cb = new CheckBox { Content = p, VerticalAlignment = VerticalAlignment.Center };
             var state = new TextBlock { Opacity = .6, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
             var del = new Button { Content = L.T("Désinstaller"), Padding = new Thickness(12, 3, 12, 3) };
+            var upd = new Button { Content = L.T("Mettre à jour"), Padding = new Thickness(12, 3, 12, 3), Margin = new Thickness(0, 0, 6, 0) };
             var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
-            DockPanel.SetDock(del, Dock.Right); DockPanel.SetDock(state, Dock.Right);
-            row.Children.Add(del); row.Children.Add(state); row.Children.Add(cb);
+            DockPanel.SetDock(del, Dock.Right); DockPanel.SetDock(upd, Dock.Right); DockPanel.SetDock(state, Dock.Right);
+            row.Children.Add(del); row.Children.Add(upd); row.Children.Add(state); row.Children.Add(cb);
+            upd.Click += async (_, _) => await Run(new() { p });      // retélécharge l'archive, n'ajoute que les nouvelles images
             void Refresh()
             {
                 int n = Installed(p);
                 state.Text = n > 0 ? L.T("Installé · " + n + " images") : cb.IsChecked == true ? "≈ " + Size(Core.PackSizes[i]) : "";
-                del.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+                del.Visibility = upd.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
                 cb.IsChecked = n == 0 && i < Core.DefaultPacks && !cfg.PacksAsked;
                 cb.IsEnabled = n == 0;      // déjà installée : on ne peut que la désinstaller
             }
@@ -82,10 +84,10 @@ class PackWindow : Window
         Closed += (_, _) => { cfg.PacksAsked = true; try { cfg.Save(); } catch { } };      // la question n'est posée qu'une fois
     }
 
-    async Task Run()
+    async Task Run(List<string>? update = null)
     {
         if (working) return;
-        var chosen = Core.Packs.Where((p, i) => boxes[i].IsChecked == true && Installed(p) == 0).ToList();
+        var chosen = update ?? Core.Packs.Where((p, i) => boxes[i].IsChecked == true && Installed(p) == 0).ToList();
         if (chosen.Count == 0) { Close(); return; }
         working = true; go.IsEnabled = false; foreach (var b in boxes) b.IsEnabled = false;
         bar.Visibility = Visibility.Visible; detail.Visibility = Visibility.Visible;
@@ -102,7 +104,7 @@ class PackWindow : Window
             catch (Exception ex) { Log.Ex("Collection " + repo, ex); errors.Add(repo + " : " + ex.Message); }
         }
         bar.Visibility = Visibility.Collapsed; detail.Visibility = Visibility.Collapsed;
-        info.Text = errors.Count > 0 ? "Terminé avec des erreurs :\n" + string.Join("\n", errors) : cts.IsCancellationRequested ? "Annulé." : total + " image(s) ajoutée(s). Ouvre la galerie pour les voir.";
+        info.Text = errors.Count > 0 ? "Terminé avec des erreurs :\n" + string.Join("\n", errors) : cts.IsCancellationRequested ? "Annulé." : total == 0 ? "Déjà à jour : aucune nouvelle image." : total + " image(s) ajoutée(s). Ouvre la galerie pour les voir.";
         working = false; later.Content = L.T("Fermer"); go.IsEnabled = true; foreach (var b in boxes) b.IsEnabled = true;
         foreach (var r in refresh) r();
     }

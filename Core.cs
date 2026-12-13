@@ -296,7 +296,7 @@ public static class Core
             {
                 using var zip = ZipFile.OpenRead(tmp);
                 var entries = zip.Entries.Where(e => e.Name != "" && IsImage(e.Name)).ToList();
-                int count = 0;
+                int count = 0, added = 0;
                 var sw = Stopwatch.StartNew();
                 long last = -1000;
                 foreach (var e in entries)
@@ -311,11 +311,12 @@ public static class Core
                         target = System.IO.Path.Combine(dest, parent + "_" + file);              // même nom dans un autre dossier du dépôt
                     }
                     count++;
-                    if (File.Exists(target) && new FileInfo(target).Length == e.Length) continue;     // déjà là (relance)
+                    if (File.Exists(target) && new FileInfo(target).Length == e.Length) continue;     // déjà là (relance, mise à jour)
                     e.ExtractToFile(target, true);
+                    added++;
                 }
                 report(new(name, true, count, entries.Count, false, 0));
-                return count;
+                return added;
             }, ct);
         }
         finally { try { File.Delete(tmp); } catch { } }
