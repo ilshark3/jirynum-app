@@ -23,7 +23,7 @@ class PackWindow : Window
     {
         cfg = c;
         MainWindow.Paint(this, Theme.From(Theme.SettingsLook(c)));      // mêmes couleurs que les paramètres
-        Title = L.T("WallSwitch – Fonds d'écran locaux");
+        Title = L.T("Jirynum – Fonds d'écran locaux");
         L.Hook(info); L.Hook(detail);
         Width = 680; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;      // 680 : nom du dépôt, état et deux boutons sur une ligne
         WindowStartupLocation = WindowStartupLocation.CenterScreen; Topmost = true;
@@ -59,7 +59,7 @@ class PackWindow : Window
             {
                 if (working) return;
                 var dir = Dir(p);
-                if (MessageBox.Show(this, L.T("Mettre le dossier « " + dir + " » à la corbeille ?"), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if (MessageBox.Show(this, L.T("Mettre le dossier « " + dir + " » à la corbeille ?"), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 del.IsEnabled = false;
                 bool ok = await Task.Run(() => Walls.Recycle(new[] { dir }));
                 info.Text = ok ? L.T("" + p + " désinstallé.") : L.T("Suppression impossible (fichier utilisé ?)");

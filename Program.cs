@@ -146,10 +146,11 @@ static class Program
         var cfg = Config.Load();
         try { L.WriteTexts(); } catch (Exception ex) { Log.Ex("Textes", ex); }
         L.Set(cfg.Language); Motion.On = cfg.Animations;
-        Log.Write("Démarrage de WallSwitch");
+        Log.Write("Démarrage de Jirynum");
+        try { Core.RepairStartup(cfg); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
         Core.EnsureFolder(cfg);       // dossier de fonds par défaut : C:\Users\<nom>\wallpapers
         var hk = new HotkeyHost();
-        var tray = new Forms.NotifyIcon { Icon = MakeIcon(cfg), Visible = true, Text = "WallSwitch" };
+        var tray = new Forms.NotifyIcon { Icon = MakeIcon(cfg), Visible = true, Text = "Jirynum" };
         Core.WallpaperChanged += () => app.Dispatcher.BeginInvoke(() => { var old = tray.Icon; tray.Icon = MakeIcon(cfg); old?.Dispose(); });      // l'accent suit le fond d'écran
         var rot = new Rotation(cfg);
         Overlay? ov = null;
@@ -162,7 +163,7 @@ static class Program
                 bool ok = hk.Register(id, combo);
                 Log.Write("Raccourci " + combo + (ok ? " enregistré" : " REFUSÉ (déjà utilisé ?)"));
                 if (!ok && id == HotkeyHost.Gallery)
-                    tray.ShowBalloonTip(3000, "WallSwitch", L.T("Raccourci invalide ou déjà utilisé : " + combo), Forms.ToolTipIcon.Warning);
+                    tray.ShowBalloonTip(3000, "Jirynum", L.T("Raccourci invalide ou déjà utilisé : " + combo), Forms.ToolTipIcon.Warning);
             }
         }
 
@@ -202,7 +203,7 @@ static class Program
             else if (ov == null) _ = id == HotkeyHost.Next ? rot.Next() : rot.Previous();     // galerie ouverte : elle a ses propres touches
         };
         Bind();
-        rot.Notify += msg => tray.ShowBalloonTip(3000, "WallSwitch", L.T(msg), Forms.ToolTipIcon.Info);
+        rot.Notify += msg => tray.ShowBalloonTip(3000, "Jirynum", L.T(msg), Forms.ToolTipIcon.Info);
         rot.Applied += path => Core.SyncAccent(cfg, path);
         // Cache : réduit en arrière-plan au démarrage (favoris et derniers fonds gardés)
         var keep = Library.Protected();
@@ -211,7 +212,7 @@ static class Program
             try { var (n, b) = Walls.TrimCache(Math.Max(50, cfg.CacheMB) * 1048576L, keep); if (n > 0) Log.Write($"Cache réduit : {n} fichier(s), {Walls.Mo(b)}"); }
             catch (Exception ex) { Log.Ex("Nettoyage du cache", ex); }
         });
-        Live.Failed += msg => { Log.Write(msg); tray.ShowBalloonTip(4000, "WallSwitch", L.T(msg), Forms.ToolTipIcon.Warning); };
+        Live.Failed += msg => { Log.Write(msg); tray.ShowBalloonTip(4000, "Jirynum", L.T(msg), Forms.ToolTipIcon.Warning); };
         _ = app.Dispatcher.InvokeAsync(() => Live.RestoreAsync(cfg));       // relance le fond vidéo d'avant
         // Au repos (ni galerie ni paramètres ouverts), on rend régulièrement la mémoire inutilisée à Windows.
         var idle = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };

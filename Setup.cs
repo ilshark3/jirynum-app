@@ -11,9 +11,9 @@ namespace WallSwitch;
 /// Copie l'exe, crée les raccourcis, écrit config.json et l'entrée « Applications installées ». --desinstaller fait l'inverse.</summary>
 class Setup : Window
 {
-    const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\WallSwitch";
-    static string DesktopLnk => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WallSwitch.lnk");
-    static string StartLnk => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "WallSwitch.lnk");
+    const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Jirynum";
+    static string DesktopLnk => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Jirynum.lnk");
+    static string StartLnk => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Jirynum.lnk");
 
     /// <summary>Exe publié (un seul fichier) qui ne tourne pas depuis le dossier installé. Depuis bin\Debug, Assembly.Location n'est pas vide : comportement normal.</summary>
 #pragma warning disable IL3000      // voulu : Location vide = exe publié en un seul fichier
@@ -28,8 +28,8 @@ class Setup : Window
     readonly TextBlock sub = MainWindow.Small(new TextBlock { Margin = new Thickness(0, 0, 0, 18) });
     readonly ContentControl body = new();
     readonly Button back = MainWindow.Btn("Précédent"), next = MainWindow.Btn("Suivant"), skip = MainWindow.Btn("Passer"), cancel = MainWindow.Btn("Annuler");
-    readonly TextBox dir = new() { Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "WallSwitch") };
-    readonly CheckBox desk = MainWindow.Switch(), start = MainWindow.Switch(), run = MainWindow.Switch(), launch = new() { Content = L.T("Lancer WallSwitch"), IsChecked = true };
+    readonly TextBox dir = new() { Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Jirynum") };
+    readonly CheckBox desk = MainWindow.Switch(), start = MainWindow.Switch(), run = MainWindow.Switch(), launch = new() { Content = L.T("Lancer Jirynum"), IsChecked = true };
     readonly TextBox folder = new();
     readonly CheckBox[] packs;
     readonly TextBox whKey = new(), pxKey = new();
@@ -47,7 +47,7 @@ class Setup : Window
         var look = Theme.Default(0);
         accent = Theme.From(look).Accent;
         MainWindow.Paint(this, Theme.From(look));
-        Title = L.T("Installation de WallSwitch");
+        Title = L.T("Installation de Jirynum");
         Width = 640; Height = 520; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterScreen;
         foreach (var s in new[] { desk, start, run }) s.IsChecked = true;
         AutomationName(desk, "Raccourci sur le Bureau"); AutomationName(start, "Menu Démarrer"); AutomationName(run, "Lancer au démarrage de Windows");
@@ -74,7 +74,7 @@ class Setup : Window
         Closing += (_, e) =>
         {
             if (done) return;
-            if (MessageBox.Show(this, L.T(installing ? "Arrêter l'installation ?" : "Quitter l'installation ?"), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) e.Cancel = true;
+            if (MessageBox.Show(this, L.T(installing ? "Arrêter l'installation ?" : "Quitter l'installation ?"), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) e.Cancel = true;
             else cts.Cancel();
         };
         Go(0);
@@ -88,9 +88,9 @@ class Setup : Window
         page = p;
         var (h, s, content) = p switch
         {
-            0 => ("Bienvenue", "WallSwitch change ton fond d'écran : images, vidéos, fonds en ligne et Wallpaper Engine, depuis une galerie qui s'ouvre d'un raccourci.", built[0] ??= Welcome()),
-            1 => ("Emplacement", "Dossier où WallSwitch sera installé. Aucun droit administrateur n'est demandé.", built[1] ??= Browse(dir, "Emplacement de WallSwitch")),
-            2 => ("Raccourcis", "Où retrouver WallSwitch.", built[2] ??= Rows(("Raccourci sur le Bureau", desk), ("Menu Démarrer", start), ("Lancer au démarrage de Windows", run))),
+            0 => ("Bienvenue", "Jirynum change ton fond d'écran : images, vidéos, fonds en ligne et Wallpaper Engine, depuis une galerie qui s'ouvre d'un raccourci.", built[0] ??= Welcome()),
+            1 => ("Emplacement", "Dossier où Jirynum sera installé. Aucun droit administrateur n'est demandé.", built[1] ??= Browse(dir, "Emplacement de Jirynum")),
+            2 => ("Raccourcis", "Où retrouver Jirynum.", built[2] ??= Rows(("Raccourci sur le Bureau", desk), ("Menu Démarrer", start), ("Lancer au démarrage de Windows", run))),
             3 => ("Dossier de fonds d'écran", "Laisse vide pour créer " + Core.DefaultFolder + ".", built[3] ??= Browse(folder, "Dossier de fonds d'écran")),
             4 => ("Installer des collections ?", "Des fonds d'écran gratuits venant de GitHub, téléchargés dans ton dossier de fonds.", built[4] ??= Scroll(packs)),
             5 => ("Clés API", "Facultatives : Wallhaven marche sans clé, Pexels en demande une gratuite.", built[5] ??= Keys()),
@@ -107,14 +107,14 @@ class Setup : Window
     {
         var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         sp.Children.Add(new Image { Source = MainWindow.LogoImage(accent), Width = 96, Height = 96 });
-        sp.Children.Add(new TextBlock { Text = "WallSwitch", FontSize = 30, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) });
+        sp.Children.Add(new TextBlock { Text = "Jirynum", FontSize = 30, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) });
         return sp;
     }
 
     UIElement Browse(TextBox tb, string title)
     {
         var b = MainWindow.Btn("Parcourir…"); b.Margin = new Thickness(8, 0, 0, 0);
-        b.Click += (_, _) => { var d = new OpenFolderDialog { Title = L.T(title) }; if (d.ShowDialog(this) == true) tb.Text = title.StartsWith("Emplacement") ? Path.Combine(d.FolderName, "WallSwitch") : d.FolderName; };
+        b.Click += (_, _) => { var d = new OpenFolderDialog { Title = L.T(title) }; if (d.ShowDialog(this) == true) tb.Text = title.StartsWith("Emplacement") ? Path.Combine(d.FolderName, "Jirynum") : d.FolderName; };
         var row = new DockPanel { VerticalAlignment = VerticalAlignment.Top };
         DockPanel.SetDock(b, Dock.Right); row.Children.Add(b); row.Children.Add(tb);
         return row;
@@ -183,7 +183,7 @@ class Setup : Window
     bool ValidDir()
     {
         try { if (Path.IsPathFullyQualified(dir.Text.Trim())) return true; } catch { }
-        MessageBox.Show(this, L.T("Choisis un dossier complet, par exemple C:\\Programmes\\WallSwitch."), "WallSwitch", MessageBoxButton.OK, MessageBoxImage.Warning);
+        MessageBox.Show(this, L.T("Choisis un dossier complet, par exemple C:\\Programmes\\Jirynum."), "Jirynum", MessageBoxButton.OK, MessageBoxImage.Warning);
         return false;
     }
 
@@ -193,10 +193,10 @@ class Setup : Window
         installing = true; Go(7);
         foreach (var b in new[] { back, next, skip }) b.Visibility = Visibility.Hidden;
         var target = dir.Text.Trim();
-        exe = Path.Combine(target, "WallSwitch.exe");
+        exe = Path.Combine(target, "Jirynum.exe");
         try
         {
-            state.Text = L.T("Copie de WallSwitch…");
+            state.Text = L.T("Copie de Jirynum…");
             await Task.Run(() =>
             {
                 Directory.CreateDirectory(target);
@@ -223,7 +223,7 @@ class Setup : Window
             if (Environment.GetEnvironmentVariable("WALLSWITCH_SANS_REGISTRE") != "1")      // tests : rien dans « Applications installées »
                 using (var k = Registry.CurrentUser.CreateSubKey(UninstallKey))
                 {
-                    k.SetValue("DisplayName", "WallSwitch"); k.SetValue("DisplayVersion", Version); k.SetValue("Publisher", "WallSwitch");
+                    k.SetValue("DisplayName", "Jirynum"); k.SetValue("DisplayVersion", Version); k.SetValue("Publisher", "Jirynum");
                     k.SetValue("DisplayIcon", exe); k.SetValue("InstallLocation", target);
                     k.SetValue("UninstallString", "\"" + exe + "\" --desinstaller");
                     k.SetValue("NoModify", 1, RegistryValueKind.DWord); k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
@@ -246,7 +246,7 @@ class Setup : Window
                 catch (Exception ex) { Log.Ex("Collection " + chosen[i], ex); errors.Add(chosen[i]); }
             }
             done = true;
-            heading.Text = L.T("WallSwitch est installé");
+            heading.Text = L.T("Jirynum est installé");
             state.Text = errors.Count > 0 ? L.T("Collections non téléchargées : " + string.Join(", ", errors) + ". Réessaie depuis Paramètres › Fonds d'écran.") : "";
             bar.Visibility = Visibility.Collapsed; launch.Visibility = Visibility.Visible;
             next.Content = L.T("Terminer"); next.Visibility = Visibility.Visible; cancel.Visibility = Visibility.Collapsed;
@@ -270,7 +270,7 @@ class Setup : Window
     /// <summary>Ferme les autres WallSwitch qui tournent depuis ce fichier.</summary>
     static void StopOthers(string path)
     {
-        foreach (var p in Process.GetProcessesByName("WallSwitch"))
+        foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)))
             using (p)
                 try { if (p.Id != Environment.ProcessId && string.Equals(p.MainModule?.FileName, path, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(5000); } } catch { }
     }
@@ -279,17 +279,17 @@ class Setup : Window
     public static void Uninstall(Config c)
     {
         var self = Environment.ProcessPath!; var installed = c.InstallDir.TrimEnd('\\');
-        if (MessageBox.Show(L.T("Désinstaller WallSwitch ?"), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(L.T("Désinstaller Jirynum ?"), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         StopOthers(self);
         foreach (var lnk in new[] { DesktopLnk, StartLnk })      // seulement nos raccourcis : ceux qui visent cet exe
             if (File.Exists(lnk) && string.Equals(Core.ShortcutTarget(lnk), self, StringComparison.OrdinalIgnoreCase)) File.Delete(lnk);
         using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
             if (k?.GetValue("WallSwitch") is string v && v.Contains(self, StringComparison.OrdinalIgnoreCase)) k.DeleteValue("WallSwitch", false);
         if (Environment.GetEnvironmentVariable("WALLSWITCH_SANS_REGISTRE") != "1") Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
-        if (MessageBox.Show(L.T("Effacer aussi les réglages, les favoris et l'historique ?\nTes images ne sont pas touchées."), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+        if (MessageBox.Show(L.T("Effacer aussi les réglages, les favoris et l'historique ?\nTes images ne sont pas touchées."), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             try { Directory.Delete(Core.AppDir, true); } catch (Exception ex) { Log.Ex("Désinstallation", ex); }
         else { c.InstallDir = ""; try { c.Save(); } catch { } }
-        MessageBox.Show(L.T("WallSwitch a été désinstallé."), "WallSwitch", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(L.T("Jirynum a été désinstallé."), "Jirynum", MessageBoxButton.OK, MessageBoxImage.Information);
         // L'exe ne peut pas s'effacer lui-même : cmd attend 2 s qu'il soit fermé (lancé après le dernier message, juste avant la sortie)
         var d = Path.GetDirectoryName(self)!;
         if (string.Equals(d, installed, StringComparison.OrdinalIgnoreCase))      // jamais l'exe de développement
@@ -319,7 +319,7 @@ class Setup : Window
                 using var doc = System.Text.Json.JsonDocument.Parse(await Core.Http.GetStringAsync("https://api.github.com/repos/ilshark3/jirynum-app/releases/latest"));
                 tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
                 foreach (var a in doc.RootElement.GetProperty("assets").EnumerateArray())
-                    if (a.GetProperty("name").GetString() == "WallSwitch.exe") url = a.GetProperty("browser_download_url").GetString() ?? "";
+                    if (a.GetProperty("name").GetString() == "Jirynum.exe") url = a.GetProperty("browser_download_url").GetString() ?? "";
                 if (url == "") return;
             }
             if (!System.Version.TryParse(tag.TrimStart('v', 'V'), out var remote) || remote <= System.Version.Parse(Version)) return;
@@ -335,20 +335,20 @@ class Setup : Window
     {
         try
         {
-            var tmp = Path.Combine(Path.GetTempPath(), "WallSwitch-" + Available + ".exe");
+            var tmp = Path.Combine(Path.GetTempPath(), "Jirynum-" + Available + ".exe");
             using (var s = await Core.Big.GetStreamAsync(assetUrl))
             using (var o = File.Create(tmp)) await s.CopyToAsync(o);
             Process.Start(new ProcessStartInfo(tmp, "--mettre-a-jour") { UseShellExecute = false })?.Dispose();
             Quit();
         }
-        catch (Exception ex) { Log.Ex("Mise à jour", ex); MessageBox.Show(L.T("Mise à jour impossible : " + ex.Message), "WallSwitch", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { Log.Ex("Mise à jour", ex); MessageBox.Show(L.T("Mise à jour impossible : " + ex.Message), "Jirynum", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     /// <summary>WallSwitch.exe --mettre-a-jour : remplace la copie installée par cet exe, puis la relance.</summary>
     public static void SelfUpdate(Config c)
     {
         if (c.InstallDir == "") return;
-        var target = Path.Combine(c.InstallDir, "WallSwitch.exe");
+        var target = Path.Combine(c.InstallDir, "Jirynum.exe");
         for (int i = 0; ; i++)
             try { StopOthers(target); File.Copy(Environment.ProcessPath!, target, true); break; }
             catch (Exception ex) when (i < 2) { Log.Write("Mise à jour, nouvel essai : " + ex.Message); Thread.Sleep(1000); }

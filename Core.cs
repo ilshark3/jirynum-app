@@ -193,8 +193,8 @@ public static class Core
 
     static Core()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("WallSwitch/1.0");
-        Big.DefaultRequestHeaders.UserAgent.ParseAdd("WallSwitch/1.0");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("Jirynum/1.0");
+        Big.DefaultRequestHeaders.UserAgent.ParseAdd("Jirynum/1.0");
     }
 
     [DllImport("user32", CharSet = CharSet.Unicode)]
@@ -391,7 +391,7 @@ public static class Core
         exe ??= Environment.ProcessPath!;
         dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
         dynamic s = sh.CreateShortcut(lnk);
-        s.TargetPath = exe; s.WorkingDirectory = System.IO.Path.GetDirectoryName(exe); s.Description = "WallSwitch"; s.IconLocation = icon;
+        s.TargetPath = exe; s.WorkingDirectory = System.IO.Path.GetDirectoryName(exe); s.Description = "Jirynum"; s.IconLocation = icon;
         s.Save();
     }
 
@@ -409,6 +409,13 @@ public static class Core
         if (System.IO.Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             exe = System.IO.Path.ChangeExtension(Environment.GetCommandLineArgs()[0], ".exe");
         k.SetValue("WallSwitch", "\"" + exe + "\" --demarrage");      // --demarrage : lancé par Windows (voir StartInBackground)
+    }
+
+    /// <summary>Démarrage automatique qui vise un exe disparu (renommé ou déplacé) : repointé sur celui-ci.</summary>
+    public static void RepairStartup(Config c)
+    {
+        using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+        if (c.Startup && k?.GetValue("WallSwitch") is string v && v.Split('"') is { Length: > 1 } parts && !System.IO.File.Exists(parts[1])) SetStartup(true);
     }
 
     // Couleurs d'une image réduite (w px), regroupées par teinte proche : [nombre, somme R, somme G, somme B]

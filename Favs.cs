@@ -73,7 +73,7 @@ class FavWindow : Window
     {
         cfg = c;
         MainWindow.Paint(this, Theme.From(Theme.GalleryLook(c)));
-        Title = L.T("WallSwitch – Favoris");
+        Title = L.T("Jirynum – Favoris");
         Width = 1180; Height = 780; MinWidth = 900; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         L.Hook(info);
@@ -136,7 +136,7 @@ class FavWindow : Window
         Closing += async (_, e) =>
         {
             if (removed.Count == 0) return;
-            var r = MessageBox.Show(this, L.T("Enregistrer les favoris retirés ?"), "WallSwitch", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            var r = MessageBox.Show(this, L.T("Enregistrer les favoris retirés ?"), "Jirynum", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             if (r == MessageBoxResult.No) { removed.Clear(); return; }
             e.Cancel = true;
             if (r == MessageBoxResult.Yes) { await SaveRemovals(); Close(); }

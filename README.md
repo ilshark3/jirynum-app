@@ -1,4 +1,4 @@
-# WallSwitch
+# Jirynum
 
 Gestionnaire de fonds d'écran pour Windows 10 / 11 (.NET 10, WPF).
 
@@ -38,7 +38,7 @@ Sous Windows :
 publish.cmd
 ```
 
-Le programme est créé dans `dist\WallSwitch.exe` (nécessite le runtime .NET Desktop 10).
+Le programme est créé dans `dist\Jirynum.exe` (nécessite le runtime .NET Desktop 10).
 
 Depuis Linux ou macOS (vérification de compilation seulement) :
 

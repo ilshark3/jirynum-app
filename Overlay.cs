@@ -117,7 +117,7 @@ class Overlay : Window
         Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));      // invisible, mais capte les clics
         var blurred = Capture(cfg.BlurLevel);
         if (blurred != null) bgA.Background = new ImageBrush(blurred) { Stretch = Stretch.Fill };
-        Title = L.T("WallSwitch – Galerie");      // nom lu par les lecteurs d'écran et Alt+Tab
+        Title = L.T("Jirynum – Galerie");      // nom lu par les lecteurs d'écran et Alt+Tab
         Topmost = true; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
         Left = 0; Top = 0;
         Width = SystemParameters.PrimaryScreenWidth; Height = SystemParameters.PrimaryScreenHeight;

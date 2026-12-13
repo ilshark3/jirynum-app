@@ -236,7 +236,7 @@ class MainWindow : Window
         cfg = c; hotkeys = h; rot = r;
         look = Theme.SettingsLook(c).Clone(); other = Theme.GalleryLook(c).Clone();
         same = c.SameStyle; compact = c.Compact;
-        Title = "WallSwitch"; Width = 1040; Height = 740; MinWidth = 760; MinHeight = 500;
+        Title = "Jirynum"; Width = 1040; Height = 740; MinWidth = 760; MinHeight = 500;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (reopenMax) { WindowState = WindowState.Maximized; reopenMax = false; }
 
@@ -348,7 +348,7 @@ class MainWindow : Window
         reset.Background = new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C)); reset.Foreground = Brushes.White;
         reset.Click += (_, _) =>
         {
-            if (MessageBox.Show(this, L.T("Rétablir tous les paramètres par défaut ? Tes favoris, ton historique, tes images, tes clés API et ton dossier de fonds sont gardés."), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(this, L.T("Rétablir tous les paramètres par défaut ? Tes favoris, ton historique, tes images, tes clés API et ton dossier de fonds sont gardés."), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             var d = new Config { Folder = cfg.Folder, WeFolder = cfg.WeFolder, SecretKeys = cfg.SecretKeys, FirstRunDone = true, PacksAsked = true, MyThemes = cfg.MyThemes, Hidden = cfg.Hidden, LiveVideo = cfg.LiveVideo };
             foreach (var p in typeof(Config).GetProperties().Where(p => p.CanRead && p.CanWrite)) p.SetValue(cfg, p.GetValue(d));
             if (!SaveConfig()) return;
@@ -376,8 +376,8 @@ class MainWindow : Window
             };
             return b;
         }
-        var desk = ShortcutBtn(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "WallSwitch.lnk"));
-        var startMenu = ShortcutBtn(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "WallSwitch.lnk"));
+        var desk = ShortcutBtn(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Jirynum.lnk"));
+        var startMenu = ShortcutBtn(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Jirynum.lnk"));
         static Button UpdateBtn() { var b = Btn("Mettre à jour"); b.Click += async (_, _) => { b.IsEnabled = false; b.Content = L.T("Téléchargement…"); await Setup.Apply(); b.IsEnabled = true; b.Content = L.T("Mettre à jour"); }; return b; }
         var general = new PageDef("Général", "", new[]
         {
@@ -387,7 +387,7 @@ class MainWindow : Window
                 new Item("Langue", null, lang),
                 new Item("Échelle de l'interface", null, uiScale),
                 new Item("Animations", "Fondus et transitions", animations),
-                new Item("Lancer WallSwitch au démarrage de Windows", null, startup),
+                new Item("Lancer Jirynum au démarrage de Windows", null, startup),
                 new Item("Démarrer en arrière-plan", null, bgStart),
                 new Item("Adapter au thème Windows", null, accent),
             }),
@@ -395,8 +395,8 @@ class MainWindow : Window
             {
                 new Item("Taille maximale du cache", "Miniatures, images téléchargées, conversions", cacheMax),
                 new Item("Vider le cache", cacheInfo, clear),
-                new Item("Journal de diagnostic", "Erreurs et événements notés par WallSwitch", log),
-                new Item("Textes de l'interface", "Change un texte dans textes.json, puis relance WallSwitch", texts),
+                new Item("Journal de diagnostic", "Erreurs et événements notés par Jirynum", log),
+                new Item("Textes de l'interface", "Change un texte dans textes.json, puis relance Jirynum", texts),
             }),
             new Section("Accès rapide", "", new[]
             {
@@ -564,7 +564,7 @@ class MainWindow : Window
             int i = Mine(look);
             if (i < 0) { msg.Text = Theme.IsBuiltin(look) ? "⚠ Les thèmes prédéfinis ne peuvent pas être supprimés." : "⚠ Ce thème n'est pas enregistré : rien à supprimer."; return; }
             var name = cfg.MyThemes[i].Name;
-            if (MessageBox.Show(this, L.T("Supprimer le thème « " + name + " » ?"), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(this, L.T("Supprimer le thème « " + name + " » ?"), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             cfg.MyThemes.RemoveAt(i);
             if (SaveConfig()) { look = Theme.StyleOf(look.Style).Themes[0].Clone(); LoadLook(); msg.Text = ""; }
         };
@@ -1279,7 +1279,7 @@ class MainWindow : Window
             parts.Add(k.ToString());
             var combo = string.Join("+", parts);
             var others = new[] { cfg.Hotkey, cfg.HotkeyNext, cfg.HotkeyPrev, cfg.HotkeySettings }.Where(x => x != get());
-            if (others.Contains(combo, StringComparer.OrdinalIgnoreCase)) { msg.Text = "⚠ " + combo + " est déjà utilisé par un autre raccourci de WallSwitch."; return; }
+            if (others.Contains(combo, StringComparer.OrdinalIgnoreCase)) { msg.Text = "⚠ " + combo + " est déjà utilisé par un autre raccourci de Jirynum."; return; }
             if (hotkeys.Register(id, combo))
             {
                 set(combo);
@@ -1386,7 +1386,7 @@ class MainWindow : Window
     {
         if (dups == null) return;
         var files = dups.SelectMany(g => g.Skip(1)).ToList();
-        if (MessageBox.Show(this, L.T($"Mettre {files.Count} doublon(s) à la corbeille ?\nUn exemplaire de chaque image est gardé."), "WallSwitch", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(this, L.T($"Mettre {files.Count} doublon(s) à la corbeille ?\nUn exemplaire de chaque image est gardé."), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         dupDelete.IsEnabled = false;
         bool ok = await Task.Run(() => Walls.Recycle(files));
         foreach (var f in files) if (!File.Exists(f)) Library.Forget(f);      // un fichier resté en place (corbeille refusée) garde ses favoris et son historique
