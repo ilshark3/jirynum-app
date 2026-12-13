@@ -517,8 +517,7 @@ class Overlay : Window
         double r = T.ButtonRadius, px = bar.LayoutTransform.Value.M11 * VisualTreeHelper.GetDpi(btn).DpiScaleX, w = Math.Floor(btn.ActualWidth * px) / px;
         var fill = new SolidColorBrush(bg);
         var box = new Border { Background = fill, Width = w, Child = list,
-            CornerRadius = new CornerRadius(0, 0, r, r), LayoutTransform = bar.LayoutTransform, UseLayoutRounding = true,
-            BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1, 0, 1, 1) };      // même liseré que la barre : le contour continue autour de la liste      // une Popup n'hérite pas de l'agrandissement de la barre
+            CornerRadius = new CornerRadius(0, 0, r, r), LayoutTransform = bar.LayoutTransform, UseLayoutRounding = true };      // pas de liseré : la liste prolonge le bouton, d'une seule couleur      // une Popup n'hérite pas de l'agrandissement de la barre
         var face = (Border)btn.Template.FindName("b", btn);
         var chev = (TextBlock)((StackPanel)btn.Content).Children[2];
         face.CornerRadius = new CornerRadius(r, r, 0, 0); chev.Text = "\uE70E";
