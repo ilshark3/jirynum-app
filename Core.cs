@@ -389,43 +389,11 @@ public static class Core
         k.SetValue("WallSwitch", "\"" + exe + "\" --demarrage");      // --demarrage : lancé par Windows (voir StartInBackground)
     }
 
-    public static (byte r, byte g, byte b) Dominant(string path)
+    // Couleurs d'une image réduite (w px), regroupées par teinte proche : [nombre, somme R, somme G, somme B]
+    static Dictionary<int, double[]> Buckets(string path, int w)
     {
         var bi = new BitmapImage();
-        bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 64;
-        bi.UriSource = new Uri(path); bi.EndInit();
-        var fc = new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
-        int w = fc.PixelWidth, h = fc.PixelHeight;
-        var px = new byte[w * h * 4];
-        fc.CopyPixels(px, w * 4, 0);
-        var acc = new Dictionary<int, double[]>();
-        for (int i = 0; i < px.Length; i += 4)
-        {
-            int b = px[i], g = px[i + 1], r = px[i + 2];
-            int k = (r >> 5) << 6 | (g >> 5) << 3 | (b >> 5);
-            if (!acc.TryGetValue(k, out var a)) acc[k] = a = new double[4];
-            a[0]++; a[1] += r; a[2] += g; a[3] += b;
-        }
-        (byte, byte, byte) best = (0, 120, 215), most = best;
-        double bs = -1, bestS = 0, mostN = 0;
-        foreach (var a in acc.Values)
-        {
-            double r = a[1] / a[0], g = a[2] / a[0], b = a[3] / a[0];
-            double mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b));
-            double s = mx < 1 ? 0 : (mx - mn) / mx, v = mx / 255;
-            double sc = Math.Sqrt(a[0]) * s * Math.Min(1, v * 2) * (v > .15 ? 1 : 0);
-            if (sc > bs) { bs = sc; bestS = s; best = ((byte)r, (byte)g, (byte)b); }
-            if (a[0] > mostN) { mostN = a[0]; most = ((byte)r, (byte)g, (byte)b); }
-        }
-        return bestS < .15 ? most : best;      // image presque sans couleur (noir et blanc…) : la couleur la plus présente, pas une teinte au hasard
-    }
-
-    /// <summary>Couleurs principales d'une image : la plus vive d'abord (celle de Dominant), puis les plus présentes, assez différentes entre elles.</summary>
-    public static Color[] Palette(string path, int n)
-    {
-        var (r0, g0, b0) = Dominant(path);
-        var bi = new BitmapImage();
-        bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 64;
+        bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = w;
         bi.UriSource = new Uri(path); bi.EndInit();
         var fc = new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
         var px = new byte[fc.PixelWidth * fc.PixelHeight * 4];
@@ -437,6 +405,37 @@ public static class Core
             if (!acc.TryGetValue(k, out var a)) acc[k] = a = new double[4];
             a[0]++; a[1] += px[i + 2]; a[2] += px[i + 1]; a[3] += px[i];
         }
+        return acc;
+    }
+
+    // La couleur vive la plus étendue (et sa saturation), et la plus présente
+    static (double[] Vivid, double S, double[] Most) Pick(Dictionary<int, double[]> acc)
+    {
+        double[] vivid = null!, most = null!; double bs = -1, bestS = 0;
+        foreach (var a in acc.Values)
+        {
+            double r = a[1] / a[0], g = a[2] / a[0], b = a[3] / a[0], mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b));
+            double s = mx < 1 ? 0 : (mx - mn) / mx, v = mx / 255, sc = Math.Sqrt(a[0]) * s * Math.Min(1, v * 2) * (v > .15 ? 1 : 0);
+            if (sc > bs) { bs = sc; bestS = s; vivid = a; }
+            if (most == null || a[0] > most[0]) most = a;
+        }
+        return (vivid, bestS, most);
+    }
+
+    public static (byte r, byte g, byte b) Dominant(string path) => Dominant(Buckets(path, 64));
+    static (byte r, byte g, byte b) Dominant(Dictionary<int, double[]> acc)
+    {
+        if (acc.Count == 0) return (0, 120, 215);
+        var (vivid, s, most) = Pick(acc);
+        var a = s < .15 ? most : vivid;      // image presque sans couleur (noir et blanc…) : la couleur la plus présente, pas une teinte au hasard
+        return ((byte)(a[1] / a[0]), (byte)(a[2] / a[0]), (byte)(a[3] / a[0]));
+    }
+
+    /// <summary>Couleurs principales d'une image : la plus vive d'abord (celle de Dominant), puis les plus présentes, assez différentes entre elles.</summary>
+    public static Color[] Palette(string path, int n)
+    {
+        var acc = Buckets(path, 64);
+        var (r0, g0, b0) = Dominant(acc);
         var res = new List<Color> { Color.FromRgb(r0, g0, b0) };
         static double D(Color x, Color y) => Math.Sqrt((x.R - y.R) * (x.R - y.R) + (x.G - y.G) * (x.G - y.G) + (x.B - y.B) * (x.B - y.B));
         foreach (var a in acc.Values.OrderByDescending(a => a[0]))
@@ -488,28 +487,9 @@ public static class Core
         var fi = new FileInfo(path);
         var key = path + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
         lock (colorCache!) if (colorCache.TryGetValue(key, out var c)) return c;
-        var bi = new BitmapImage();
-        bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 32; bi.UriSource = new Uri(path); bi.EndInit();
-        var fc = new FormatConvertedBitmap(bi, PixelFormats.Bgra32, null, 0);
-        var px = new byte[fc.PixelWidth * fc.PixelHeight * 4];
-        fc.CopyPixels(px, fc.PixelWidth * 4, 0);
-        var acc = new Dictionary<int, double[]>();
-        for (int i = 0; i < px.Length; i += 4)
-        {
-            int k = (px[i + 2] >> 5) << 6 | (px[i + 1] >> 5) << 3 | (px[i] >> 5);
-            if (!acc.TryGetValue(k, out var a)) acc[k] = a = new double[4];
-            a[0]++; a[1] += px[i + 2]; a[2] += px[i + 1]; a[3] += px[i];
-        }
-        double[]? vivid = null, most = null; double bs = -1;
-        foreach (var a in acc.Values)      // même choix que Dominant : la couleur vive la plus étendue
-        {
-            double r = a[1] / a[0], g = a[2] / a[0], b = a[3] / a[0], mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b));
-            double s = mx < 1 ? 0 : (mx - mn) / mx, v = mx / 255, sc = Math.Sqrt(a[0]) * s * Math.Min(1, v * 2) * (v > .15 ? 1 : 0);
-            if (sc > bs) { bs = sc; vivid = a; }
-            if (most == null || a[0] > most[0]) most = a;
-        }
+        var (vivid, _, most) = Pick(Buckets(path, 32));      // même choix que Dominant : la couleur vive la plus étendue
         int[] P(double[] a) => new[] { (int)(a[1] / a[0]), (int)(a[2] / a[0]), (int)(a[3] / a[0]) };
-        var res = P(vivid!).Concat(P(most!)).ToArray();
+        var res = P(vivid).Concat(P(most)).ToArray();
         lock (colorCache) colorCache[key] = res;
         return res;
     }
