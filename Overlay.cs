@@ -513,13 +513,16 @@ class Overlay : Window
         list.SetValue(TextElement.ForegroundProperty, new SolidColorBrush(T.Text));      // une Popup n'hérite pas du texte de la galerie
 
         // Le bouton reste tel quel ; la liste sort de son bord bas, exactement de sa largeur, coins du haut carrés : un seul bloc
-        double r = T.ButtonRadius, w = btn.ActualWidth;
-        var box = new Border { Background = new SolidColorBrush(bg), Width = w, Child = list,
+        // Largeur arrondie au pixel inférieur : la fenêtre de la liste est arrondie au pixel supérieur, elle dépasserait d'1 px à droite du bouton (largeur à virgule)
+        double r = T.ButtonRadius, px = bar.LayoutTransform.Value.M11 * VisualTreeHelper.GetDpi(btn).DpiScaleX, w = Math.Floor(btn.ActualWidth * px) / px;
+        var fill = new SolidColorBrush(bg);
+        var box = new Border { Background = fill, Width = w, Child = list,
             CornerRadius = new CornerRadius(0, 0, r, r), LayoutTransform = bar.LayoutTransform, UseLayoutRounding = true,
             BorderBrush = new SolidColorBrush(T.Border), BorderThickness = new Thickness(1, 0, 1, 1) };      // même liseré que la barre : le contour continue autour de la liste      // une Popup n'hérite pas de l'agrandissement de la barre
         var face = (Border)btn.Template.FindName("b", btn);
         var chev = (TextBlock)((StackPanel)btn.Content).Children[2];
         face.CornerRadius = new CornerRadius(r, r, 0, 0); chev.Text = "\uE70E";
+        face.Background = fill;      // liste ouverte : le bouton prend exactement la couleur de la liste (plus de survol ni d'appui plus clair : un seul bloc, sans « ombre »)
         menu = new System.Windows.Controls.Primitives.Popup
         {
             PlacementTarget = btn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
@@ -527,7 +530,7 @@ class Overlay : Window
         };
         if (btn.ToolTip is ToolTip tip) tip.IsOpen = false;
         ToolTipService.SetIsEnabled(btn, false);      // la bulle d'aide ne vient pas se poser sur la liste ouverte
-        menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; ToolTipService.SetIsEnabled(btn, true); };
+        menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); face.ClearValue(Border.BackgroundProperty); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; ToolTipService.SetIsEnabled(btn, true); };
         menu.IsOpen = true;
         var st = new ScaleTransform(1, 1); box.RenderTransformOrigin = new Point(.5, 0); box.RenderTransform = st;      // ouverture : la liste se déplie depuis le bouton, vite puis lentement
         Motion.Run(st, ScaleTransform.ScaleYProperty, .82, 1, Motion.Slow);
