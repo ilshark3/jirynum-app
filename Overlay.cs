@@ -39,7 +39,7 @@ class Overlay : Window
 
     static Brush Placeholder = new SolidColorBrush(Color.FromRgb(38, 38, 52));
     static Brush Edge = new SolidColorBrush(Color.FromArgb(210, 255, 255, 255));
-    string tpl = "";       // modèle des boutons, construit d'après le thème
+    ControlTemplate tpl = null!;       // modèle des boutons, construit d'après le thème (lu une fois, partagé)
     Theme T = null!;
 
     [System.Runtime.InteropServices.DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
@@ -97,7 +97,7 @@ class Overlay : Window
         T = Theme.From(Theme.GalleryLook(c));
         var pan = Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B);       // texte illisible sur les panneaux (thème perso mal réglé) : blanc ou noir à la place
         if (Theme.Contrast(T.Text, pan) < 3) T.Text = Theme.Contrast(Colors.White, pan) >= Theme.Contrast(Colors.Black, pan) ? Colors.White : Colors.Black;
-        tpl = T.ButtonXaml();
+        tpl = (ControlTemplate)XamlReader.Parse(T.ButtonXaml());
         Placeholder = new SolidColorBrush(T.Dark ? Color.FromRgb(38, 38, 52) : Color.FromRgb(222, 224, 232));
         Edge = new SolidColorBrush(T.Edge);                        // contour de la carte sélectionnée (accent par défaut)
         FontFamily = T.Font; FontSize = T.FontSize;
@@ -168,7 +168,7 @@ class Overlay : Window
 
     Button Btn(string t, Action a)
     {
-        var b = new Button { Content = L.T(t), Template = (ControlTemplate)XamlReader.Parse(tpl), Foreground = new SolidColorBrush(T.Text), Margin = new Thickness(2, 0, 2, 0), Cursor = Cursors.Hand, Height = 34 };
+        var b = new Button { Content = L.T(t), Template = tpl, Foreground = new SolidColorBrush(T.Text), Margin = new Thickness(2, 0, 2, 0), Cursor = Cursors.Hand, Height = 34 };
         b.Click += (_, _) => a();
         return b;
     }
