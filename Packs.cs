@@ -48,7 +48,8 @@ class PackWindow : Window
                 int n = Installed(p);
                 state.Text = n > 0 ? L.T("Installé · " + n + " images") : cb.IsChecked == true ? "≈ " + Size(Core.PackSizes[i]) : "";
                 del.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
-                cb.IsChecked = n == 0 && i < Core.DefaultPacks && !cfg.PacksAsked;      // déjà là : pas retéléchargé par défaut
+                cb.IsChecked = n == 0 && i < Core.DefaultPacks && !cfg.PacksAsked;
+                cb.IsEnabled = n == 0;      // déjà installée : on ne peut que la désinstaller
             }
             cb.Checked += (_, _) => { Refresh2(); Total(); }; cb.Unchecked += (_, _) => { Refresh2(); Total(); };
             void Refresh2() { if (Installed(p) == 0) state.Text = cb.IsChecked == true ? "≈ " + Size(Core.PackSizes[i]) : ""; }
@@ -85,7 +86,7 @@ class PackWindow : Window
     async Task Run()
     {
         if (working) return;
-        var chosen = Core.Packs.Where((_, i) => boxes[i].IsChecked == true).ToList();
+        var chosen = Core.Packs.Where((p, i) => boxes[i].IsChecked == true && Installed(p) == 0).ToList();
         if (chosen.Count == 0) { Close(); return; }
         working = true; go.IsEnabled = false; foreach (var b in boxes) b.IsEnabled = false;
         bar.Visibility = Visibility.Visible; detail.Visibility = Visibility.Visible;
