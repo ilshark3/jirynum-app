@@ -806,7 +806,7 @@ public static class Core
         {
             case "Wallhaven":
             {
-                var url = $"https://wallhaven.cc/api/v1/search?q={e}&sorting={(q == "" && color == 0 ? "toplist" : "relevance")}&purity=100&page={page}"
+                var url = $"https://wallhaven.cc/api/v1/search?q={e}&sorting={(q == "" ? "toplist" : "relevance")}&purity=100&page={page}"
                           + (orient == 2 ? "" : orient == 0 ? "&ratios=landscape" : "&ratios=portrait")
                           + (minW > 0 ? $"&atleast={minW}x{minH}" : "")
                           + (col.Wh != "" ? "&colors=" + col.Wh : "")
