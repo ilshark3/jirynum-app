@@ -160,7 +160,7 @@ class Overlay : Window
         };
         Closed += (_, _) => { closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
             var pa = pendingAccent;   // la couleur d'accent change à la fermeture : elle est cachée par la galerie, et la changer pendant l'affichage fait saccader l'interface
-            if (cfg.Accent && pa != null) _ = Task.Run(() => Core.Accent(pa));
+            Core.SyncAccent(cfg, pa);
         };
     }
 

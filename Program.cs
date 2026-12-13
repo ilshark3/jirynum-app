@@ -197,7 +197,7 @@ static class Program
         };
         Bind();
         rot.Notify += msg => tray.ShowBalloonTip(3000, "WallSwitch", L.T(msg), Forms.ToolTipIcon.Info);
-        rot.Applied += path => { if (cfg.Accent && path != null) _ = Task.Run(() => Core.Accent(path)); };
+        rot.Applied += path => Core.SyncAccent(cfg, path);
         // Cache : réduit en arrière-plan au démarrage (favoris et derniers fonds gardés)
         var keep = Library.Protected();
         _ = Task.Run(() =>

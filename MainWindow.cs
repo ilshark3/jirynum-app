@@ -61,7 +61,7 @@ class MainWindow : Window
     readonly TextBlock weInfo = new(), info = new(), cacheInfo = new();
     readonly ComboBox blur = Combo(), style = Combo(), fit = Combo(), uiScale = Combo();
     static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
-    readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch();
+    readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch();
     readonly TextBlock msg = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly Dictionary<string, TextBox> keys = new();
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -197,7 +197,7 @@ class MainWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         folder.Text = c.Folder; weFolder.Text = c.WeFolder;
-        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent; animations.IsChecked = c.Animations;
+        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent; animations.IsChecked = c.Animations; winColors.IsChecked = c.WindowsColors;
         void AnimChanged()      // les modèles animés sont lus à la construction : la fenêtre est reconstruite, comme pour la langue
         {
             if (!IsLoaded || (animations.IsChecked == true) == cfg.Animations) return;
@@ -515,6 +515,7 @@ class MainWindow : Window
             new Section("Thème", "\uE771", new[]
             {
                 new Item("Même thème pour la galerie et les paramètres", null, sameBox),
+                new Item("Couleurs de Windows", "Mode sombre ou clair et accent suivent le thème des paramètres", winColors),
                 new Item("", null, pickers, true),
                 new Item("", null, editorRow, true),
             }),
@@ -663,7 +664,7 @@ class MainWindow : Window
         try
         {
             var p = await Walls.ApplyAsync(Entry.From(it, it.Local), cfg, CancellationToken.None);
-            if (cfg.Accent && p != null) _ = Task.Run(() => Core.Accent(p));
+            Core.SyncAccent(cfg, p);
         }
         catch (Exception ex) { Log.Ex("Fond d'écran (paramètres)", ex); msg.Text = "⚠ " + ex.Message; return; }
         Preview(); BuildPickers(); _ = Dispatcher.BeginInvoke(Render);
@@ -1238,7 +1239,7 @@ class MainWindow : Window
 
         cfg.Folder = folder.Text.Trim(); cfg.Blur = Math.Max(0, blur.SelectedIndex); cfg.WeFolder = weFolder.Text.Trim();
         cfg.Style = Math.Max(0, style.SelectedIndex);
-        cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true;
+        cfg.Accent = accent.IsChecked == true; cfg.Startup = startup.IsChecked == true; cfg.WindowsColors = winColors.IsChecked == true;
         cfg.Fit = Math.Max(0, fit.SelectedIndex);
         cfg.RotateOn = rotOn.IsChecked == true; cfg.RotateShuffle = rotShuffle.IsChecked == true; cfg.RotatePerMonitor = rotPerScreen.IsChecked == true;
         cfg.RotateMinutes = Intervals[Math.Max(0, rotEvery.SelectedIndex)]; cfg.RotateSource = Math.Max(0, rotSrc.SelectedIndex);
@@ -1256,6 +1257,7 @@ class MainWindow : Window
         cfg.FirstRunDone = true;
         if (!SaveConfig()) return;
         try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
+        if (cfg.WindowsColors) Core.WindowsColors(cfg);
         rot.Restart();
         msg.Text = "";      // rien à signaler : seules les erreurs s'affichent
         RefreshInfo();

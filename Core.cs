@@ -25,6 +25,7 @@ public class Config
     public string Folder { get; set; } = "";          // vide = pas encore de dossier
     public int Style { get; set; }
     public bool Accent { get; set; } = true;
+    public bool WindowsColors { get; set; } = true;      // le thème des paramètres impose à Windows le mode sombre / clair et l'accent
     public bool Startup { get; set; }
     public string LiveVideo { get; set; } = "";      // fond vidéo en cours (lu par l'application elle-même), relancé au démarrage
     public string WeFolder { get; set; } = "";       // dossier de Wallpaper Engine (vide = détection automatique via Steam)
@@ -443,6 +444,35 @@ public static class Core
             if (res.Count == n) break;
         }
         return res.ToArray();
+    }
+
+    static (Color, bool)? lastWin;
+    /// <summary>Couleurs de Windows d'après le thème des paramètres : mode sombre ou clair, et couleur d'accent. Rien n'est écrit si elles n'ont pas changé.</summary>
+    public static void WindowsColors(Config c)
+    {
+        var t = System.Windows.Application.Current.Dispatcher.Invoke(() => Theme.From(Theme.SettingsLook(c)));
+        if (lastWin == (t.Accent, t.Dark)) return;
+        lastWin = (t.Accent, t.Dark);
+        Task.Run(() =>
+        {
+            lock (Gate)
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    { k.SetValue("AppsUseLightTheme", t.Dark ? 0 : 1, RegistryValueKind.DWord); k.SetValue("SystemUsesLightTheme", t.Dark ? 0 : 1, RegistryValueKind.DWord); }
+                    SetAccent(t.Accent.R, t.Accent.G, t.Accent.B);      // prévient aussi Windows (ImmersiveColorSet)
+                }
+                catch (Exception ex) { Log.Ex("Couleurs de Windows", ex); }
+            }
+        });
+    }
+
+    /// <summary>Après un changement de fond : couleurs du thème si elles pilotent Windows, sinon l'accent tiré de l'image (si activé).</summary>
+    public static void SyncAccent(Config c, string? path)
+    {
+        if (c.WindowsColors) WindowsColors(c);
+        else if (c.Accent && path != null) _ = Task.Run(() => Accent(path));
     }
 
     public static void SetAccent(byte r, byte g, byte b)
