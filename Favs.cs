@@ -126,11 +126,13 @@ class FavWindow : Window
         var name = it.Title ?? (it.Local != null ? System.IO.Path.GetFileNameWithoutExtension(it.Local) : it.Id);
         var cap = new TextBlock { Text = name, FontSize = 12, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 0, 8, 6), VerticalAlignment = VerticalAlignment.Bottom };
         var shade = new Border { Height = 30, VerticalAlignment = VerticalAlignment.Bottom, Background = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(150, 0, 0, 0), 90) };
-        var g = new Grid { ClipToBounds = true };
+        var g = new Grid();
         g.Children.Add(img); g.Children.Add(shade); g.Children.Add(cap); g.Children.Add(badge);
         var tile = new Border { Width = 204, Height = 128, Margin = new Thickness(5), Child = g, Cursor = Cursors.Hand, BorderThickness = new Thickness(2), ToolTip = name };
         tile.SetResourceReference(Border.BackgroundProperty, "WsField");
         tile.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
+        double r = TryFindResource("WsButtonRadius") is CornerRadius cr ? Math.Max(0, cr.TopLeft - 2) : 4;      // rayon intérieur = extérieur - bordure
+        g.Clip = new RectangleGeometry(new Rect(0, 0, tile.Width - 4, tile.Height - 4), r, r);      // l'image ne dépasse plus des coins arrondis
         System.Windows.Automation.AutomationProperties.SetName(tile, name);
         void Show(bool on)
         {

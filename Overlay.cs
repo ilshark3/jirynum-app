@@ -205,7 +205,8 @@ class Overlay : Window
     // Barre : [Source] | [ 🔍 recherche ✕ ] [Couleur] | [Style] [Écran] [Boutique] | [⚙]  état + barre de chargement
     UIElement MakeBar()
     {
-        sourceBtn = IconBtn("", source, "Source des fonds d'écran (clic pour changer)", CycleSource);
+        sourceBtn = IconBtn("", source, "Source des fonds d'écran (clic pour changer)", ShowSources);
+        ((StackPanel)sourceBtn.Content).Children.Add(new TextBlock { Text = "\uE70D", FontFamily = IconFont, FontSize = 10, Opacity = .6, Margin = new Thickness(8, 2, 0, 0), VerticalAlignment = VerticalAlignment.Center });      // ▾ : ouvre la liste
         styleBtn = IconBtn("", Styles[cfg.Style].Name, "Disposition des cartes (Tab)", CycleStyle);
         storeBtn = IconBtn("", "Boutique", "Ouvrir la boutique Wallpaper Engine", OpenStore);
         storeBtn.Visibility = Visibility.Collapsed;      // visible seulement avec la source Wallpaper Engine
@@ -436,10 +437,38 @@ class Overlay : Window
         Layout();
     }
 
+    // Clic sur la source : liste de toutes les sources, pour aller directement à celle voulue
+    System.Windows.Controls.Primitives.Popup? srcMenu;
+    void ShowSources()
+    {
+        var sp = new StackPanel();
+        foreach (var s in Core.ActiveSources(cfg))
+        {
+            var b = Btn("", () => { srcMenu!.IsOpen = false; SetSource(s); });
+            b.Content = new TextBlock { Text = L.T(s), FontWeight = s == source ? FontWeights.SemiBold : FontWeights.Normal };
+            b.Margin = new Thickness(0, 1, 0, 1);
+            if (s == source) b.Opacity = .65;      // source actuelle : déjà affichée
+            sp.Children.Add(b);
+        }
+        srcMenu = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = sourceBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, VerticalOffset = 8,
+            StaysOpen = false, AllowsTransparency = true,
+            Child = Skin(new Border { Padding = new Thickness(6), Child = sp, MinWidth = Math.Max(160, sourceBtn.ActualWidth) })
+        };
+        srcMenu.IsOpen = true;
+    }
+
     void CycleSource()
     {
         var l = Core.ActiveSources(cfg);
-        source = l[(l.IndexOf(source) + 1) % l.Count];
+        SetSource(l[(l.IndexOf(source) + 1) % l.Count]);
+    }
+
+    void SetSource(string s)
+    {
+        if (s == source) return;
+        source = s;
         SetLabel(sourceBtn, source);
         storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;
         colorBtn.Visibility = source == "Local" || !Core.IsOffline(source) ? Visibility.Visible : Visibility.Collapsed;      // dossier local : couleurs calculées ici
