@@ -131,6 +131,7 @@ static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Erreur fatale : " + e.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Ex("Tâche", e.Exception); e.SetObserved(); };
         var cfg = Config.Load();
+        try { L.WriteTexts(); } catch (Exception ex) { Log.Ex("Textes", ex); }
         L.Set(cfg.Language); Motion.On = cfg.Animations;
         Log.Write("Démarrage de WallSwitch");
         Core.EnsureFolder(cfg);       // dossier de fonds par défaut : C:\Users\<nom>\wallpapers
