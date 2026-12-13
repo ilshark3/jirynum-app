@@ -282,7 +282,7 @@ class MainWindow : Window
         "<ContentPresenter x:Name='cp' Margin='16,0,12,0' VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText2}'/></Grid>" +
         "<ControlTemplate.Triggers>" +
         $"<Trigger Property='IsMouseOver' Value='True'>{Fade("hov", 1, 120)}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/></Trigger>" +
-        $"<Trigger Property='IsChecked' Value='True'>{(slide ? "" : Fade("sel", 1, 180))}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/><Setter TargetName='cp' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>" +
+        $"<Trigger Property='IsChecked' Value='True'>{(slide ? "<Setter TargetName='hov' Property='Visibility' Value='Hidden'/>" : Fade("sel", 1, 180))}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/><Setter TargetName='cp' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>" +
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>";
 
