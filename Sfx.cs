@@ -7,7 +7,7 @@ namespace WallSwitch;
 static class Sfx
 {
     public static bool On = true;
-    public enum Kind { Tick, Tab, Toggle, Open, Close, Apply }
+    public enum Kind { Tick, Tab, On, Off, Open, Close, Apply }
     const int Rate = 44100;
     static readonly Dictionary<Kind, byte[]> cache = new();
     static long last;
@@ -28,46 +28,32 @@ static class Sfx
         catch (Exception ex) { Log.Ex("Son", ex); On = false; }      // pas de carte son : on n'insiste pas
     }
 
-    // Formes : sinus court à enveloppe exponentielle (clics), glissando doux (ouverture/fermeture), souffle filtré (onglets), carillon (fond appliqué)
+    // Petites frappes douces (type marimba : fondamentale + partiel aigu qui s'éteint plus vite), aucun bruit de souffle.
+    // Activer = deux notes qui montent, désactiver = qui descendent.
     static float[] Make(Kind k) => k switch
     {
-        Kind.Tick => Tone(2400, 2400, 0.022, 0.05, 260),
-        Kind.Toggle => Mix(Tone(1500, 1500, 0.03, 0.09, 180), Tone(2100, 2100, 0.03, 0.06, 180), 0.018),
-        Kind.Tab => Mix(Breath(0.12, 0.09), Tone(900, 1100, 0.07, 0.035, 40), 0),
-        Kind.Open => Mix(Breath(0.16, 0.06), Tone(520, 880, 0.17, 0.07, 18), 0),
-        Kind.Close => Mix(Breath(0.11, 0.05), Tone(860, 540, 0.12, 0.06, 26), 0),
-        _ => Mix(Tone(880, 880, 0.24, 0.07, 14), Tone(1320, 1320, 0.22, 0.05, 16), 0.05),
+        Kind.Tick => Tap(1760, 0.05, 0.03, 90),
+        Kind.Tab => Mix(Tap(587, 0.16, 0.07, 26), Tap(880, 0.14, 0.035, 30), 0.03),
+        Kind.On => Mix(Tap(659, 0.12, 0.06, 30), Tap(988, 0.14, 0.06, 28), 0.05),
+        Kind.Off => Mix(Tap(988, 0.12, 0.05, 30), Tap(659, 0.14, 0.05, 28), 0.05),
+        Kind.Open => Mix(Tap(523, 0.18, 0.05, 20), Tap(784, 0.2, 0.05, 18), 0.06),
+        Kind.Close => Mix(Tap(784, 0.14, 0.045, 26), Tap(523, 0.16, 0.045, 24), 0.05),
+        _ => Mix(Mix(Tap(784, 0.2, 0.055, 14), Tap(988, 0.19, 0.045, 14), 0.045), Tap(1175, 0.16, 0.04, 16), 0.09),      // ≤ 250 ms
     };
 
-    static float[] Tone(double f0, double f1, double sec, double amp, double decay)
+    static float[] Tap(double f, double sec, double amp, double decay)
     {
         int n = (int)(sec * Rate);
         var s = new float[n];
-        double ph = 0;
         for (int i = 0; i < n; i++)
         {
-            double t = (double)i / n, f = f0 + (f1 - f0) * (1 - Math.Pow(1 - t, 3));      // glissando qui décélère
-            ph += 2 * Math.PI * f / Rate;
-            double attack = Math.Min(1, i / (0.004 * Rate));
-            s[i] = (float)(Math.Sin(ph) * amp * attack * Math.Exp(-decay * i / Rate) * (1 - t * t));
+            double t = (double)i / Rate, fall = 1 - 0.02 * Math.Min(1, t * 40);      // la note se pose : très léger glissement vers le bas
+            double attack = Math.Min(1, i / (0.0015 * Rate)), tail = 1 - Math.Pow((double)i / n, 4);      // attaque sans clic, fin sans coupure
+            double v = Math.Sin(2 * Math.PI * f * fall * t) * Math.Exp(-decay * t) + 0.25 * Math.Sin(2 * Math.PI * f * 3.98 * t) * Math.Exp(-decay * 3 * t);
+            s[i] = (float)(v * amp * attack * tail);
         }
         return s;
     }
-
-    static float[] Breath(double sec, double amp)
-    {
-        int n = (int)(sec * Rate);
-        var s = new float[n];
-        var r = new Random(7);
-        double lp = 0;
-        for (int i = 0; i < n; i++)
-        {
-            lp += 0.08 * (r.NextDouble() * 2 - 1 - lp);      // bruit filtré passe-bas : un souffle, pas un grésillement
-            s[i] = (float)(lp * amp * 4 * Math.Sin(Math.PI * i / n));
-        }
-        return s;
-    }
-
     static float[] Mix(float[] a, float[] b, double offset)
     {
         int o = (int)(offset * Rate);

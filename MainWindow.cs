@@ -146,7 +146,36 @@ class MainWindow : Window
     readonly StackPanel editorRow = new() { Orientation = Orientation.Horizontal };
     readonly Button editorBtn = Btn("Modifier le thème"), createBtn = Btn("Créer un thème");
     readonly List<(Border B, bool First, bool Last)> panelCards = new();
-    int shownPage = -1, pageDir = 1; UIElement? shownCol;      // page déjà affichée : pas de nouvelle animation d'entrée quand elle est seulement redessinée      // cartes des réglages : arrondi relu à chaque aperçu
+    int shownPage = -1, pageDir = 1; UIElement? shownCol;
+    // Pastille de la page active : elle glisse d'une ligne à l'autre en s'étirant (le bord avant part le premier, l'arrière rattrape).
+    // Survit à la reconstruction de la barre : sa position se recalcule depuis l'heure du clic.
+    Border? pill; double rowH = 44; int pillFrom, pillTo = -1; long pillStart; bool pillTicking;
+    const int PillMs = 420;
+    void Slide(int from, int to)
+    {
+        if (pillTo >= 0 && Environment.TickCount64 - pillStart < PillMs) from = pillTo;      // clic pendant un glissement : repart de la ligne visée
+        pillFrom = from; pillTo = to; pillStart = Environment.TickCount64;
+        if (!pillTicking && Motion.On) { pillTicking = true; CompositionTarget.Rendering += PillTick; }
+        PillAt(pillStart);
+    }
+    void PillTick(object? s, EventArgs e)
+    {
+        long now = Environment.TickCount64;
+        PillAt(now);
+        if (now - pillStart >= PillMs || !IsLoaded) { CompositionTarget.Rendering -= PillTick; pillTicking = false; }
+    }
+    void PillAt(long now)
+    {
+        if (pill == null) return;
+        int to = pillTo < 0 ? current : pillTo;
+        double t = Motion.On ? Math.Clamp((now - pillStart) / (double)PillMs, 0, 1) : 1;
+        static double Q(double x) => 1 - Math.Pow(1 - Math.Clamp(x, 0, 1), 5);      // quint : décélère
+        double lead = Q(t * 1.6), trail = Q(t);      // bord avant plus rapide : la pastille s'étire puis se reforme
+        double a = pillFrom + (to - pillFrom) * lead, b = pillFrom + (to - pillFrom) * trail;
+        double top = Math.Min(a, b) * rowH + 2, bottom = Math.Max(a, b) * rowH + rowH - 2;
+        if (t >= 1) { top = to * rowH + 2; bottom = top + rowH - 4; }
+        Canvas.SetTop(pill, top); pill.Height = bottom - top;
+    }      // page déjà affichée : pas de nouvelle animation d'entrée quand elle est seulement redessinée      // cartes des réglages : arrondi relu à chaque aperçu
     readonly ComboBox editTarget = Combo();
     readonly ComboBox lang = Combo();
     public static Action? OpenGallery;                 // ouvre la galerie : fourni par Program
@@ -239,13 +268,13 @@ class MainWindow : Window
     internal static CheckBox Switch()
     {
         var c = new CheckBox { Template = SwitchTpl, Cursor = Cursors.Hand, MinWidth = 0, MinHeight = 0, Width = 40, Height = 20, Padding = new Thickness(0) };
-        c.Click += (_, _) => Sfx.Play(Sfx.Kind.Toggle);
+        c.Click += (_, _) => Sfx.Play(c.IsChecked == true ? Sfx.Kind.On : Sfx.Kind.Off);
         return c;
     }
 
     // Navigation : lignes de 40 px, arrondi des boutons ; survol = fond neutre, page active = fond teinté de l'accent (les deux ne se confondent pas)
     internal static string NavXaml => NavXamlH(40);
-    internal static string NavXamlH(int h) =>      // méthode : la durée des fondus suit le réglage « Animations » ; h = hauteur des lignes (compact : plus basse)
+    internal static string NavXamlH(int h, bool slide = false) =>      // slide : la page active est marquée par la pastille qui glisse (paramètres), pas par le modèle      // méthode : la durée des fondus suit le réglage « Animations » ; h = hauteur des lignes (compact : plus basse)
         $"<ControlTemplate {Ns} TargetType='RadioButton'><Grid Background='Transparent' Height='{h}' Margin='12,2'>" +
         "<Border x:Name='hov' CornerRadius='{DynamicResource WsButtonRadius}' Background='{DynamicResource WsField}' Opacity='0'/>" +
         "<Border x:Name='sel' CornerRadius='{DynamicResource WsButtonRadius}' Background='{DynamicResource WsAccentSoft}' Opacity='0'/>" +
@@ -253,7 +282,7 @@ class MainWindow : Window
         "<ContentPresenter x:Name='cp' Margin='16,0,12,0' VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText2}'/></Grid>" +
         "<ControlTemplate.Triggers>" +
         $"<Trigger Property='IsMouseOver' Value='True'>{Fade("hov", 1, 120)}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/></Trigger>" +
-        $"<Trigger Property='IsChecked' Value='True'>{Fade("sel", 1, 180)}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/><Setter TargetName='cp' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>" +
+        $"<Trigger Property='IsChecked' Value='True'>{(slide ? "" : Fade("sel", 1, 180))}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/><Setter TargetName='cp' Property='TextElement.FontWeight' Value='SemiBold'/></Trigger>" +
         "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +
         "</ControlTemplate.Triggers></ControlTemplate>";
 
@@ -288,7 +317,7 @@ class MainWindow : Window
         rb.Checked += (_, _) =>
         {
             if (current == i) return;
-            pageDir = i > current ? 1 : -1; current = i; Sfx.Play(Sfx.Kind.Tab);
+            pageDir = i > current ? 1 : -1; Slide(current, i); current = i; Sfx.Play(Sfx.Kind.Tab);
             if (shownCol != null && Motion.On) { var old = shownCol; shownCol = null; Motion.Exit(old, -10 * pageDir, 110, () => Dispatcher.BeginInvoke(Render)); }      // l'ancienne page part dans le sens opposé
             else Dispatcher.BeginInvoke(Render);
         };      // différé : l'onglet est remplacé pendant le rendu
@@ -316,7 +345,7 @@ class MainWindow : Window
             Dispatcher.BeginInvoke(() => { Rebuild(); });
         }
         animations.Checked += (_, _) => AnimChanged(); animations.Unchecked += (_, _) => AnimChanged();
-        sounds.Click += (_, _) => { cfg.Sounds = Sfx.On = sounds.IsChecked == true; Save(); Sfx.Play(Sfx.Kind.Toggle); };      // le son de l'interrupteur confirme qu'ils reviennent
+        sounds.Click += (_, _) => { cfg.Sounds = Sfx.On = sounds.IsChecked == true; Save(); Sfx.Play(Sfx.Kind.On); };      // le son de l'interrupteur confirme qu'ils reviennent
         style.ItemsSource = Overlay.StyleNames.Select(L.T).ToArray();
         style.SelectedIndex = Math.Clamp(c.Style, 0, Overlay.Styles.Length - 1);
         blur.Value = Math.Clamp(c.BlurLevel, 0, 100); blurLbl.Text = blur.Value + " %";
@@ -1171,9 +1200,16 @@ class MainWindow : Window
             var g = Glyph(pages[i].Glyph, 16); g.Width = 20;
             label.Children.Add(g);
             label.Children.Add(new TextBlock { Text = L.T(pages[i].Name), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-            nav.Children.Add(Tab(NavXamlH(compact ? 32 : 40), label, i, L.T(pages[i].Name)));
+            nav.Children.Add(Tab(NavXamlH(compact ? 32 : 40, true), label, i, L.T(pages[i].Name)));
         }
-        var navBox = new Border { Width = compact ? 200 : 240, Child = nav };
+        rowH = compact ? 36 : 44;
+        pill = new Border { Margin = new Thickness(12, 0, 12, 0), Height = rowH - 4 };
+        pill.SetResourceReference(Border.BackgroundProperty, "WsAccentSoft"); pill.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
+        var pillLayer = new Canvas { Margin = nav.Margin, IsHitTestVisible = false };
+        pill.Width = (compact ? 200 : 240) - 24; pillLayer.Children.Add(pill);
+        PillAt(Environment.TickCount64);
+        var navGrid = new Grid(); navGrid.Children.Add(pillLayer); navGrid.Children.Add(nav);
+        var navBox = new Border { Width = compact ? 200 : 240, Child = navGrid };
 
         var p = pages[current];
         double side0 = compact ? 20 : 32;      // marge du contenu ; compact : tout est resserré, rien n'est retiré
