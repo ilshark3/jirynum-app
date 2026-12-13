@@ -54,7 +54,7 @@ static class Sfx
     static float[] Make(Kind k, double pitch) => k switch
     {
         Kind.Tick => Tap(A6, 0.035, 0.02, 120),
-        Kind.Clic => Tap(D6 * pitch, 0.05, 0.028, 95),
+        Kind.Clic => Thock(pitch),
         Kind.On => Mix(Tap(D5, 0.12, 0.042, 30), Tap(A5, 0.14, 0.042, 28), 0.05),
         Kind.Off => Mix(Tap(A5, 0.12, 0.036, 30), Tap(D5, 0.14, 0.036, 28), 0.05),
         Kind.Open => Mix(Tap(A4, 0.2, 0.05, 18), Tap(D5, 0.22, 0.05, 16), 0.06),
@@ -73,6 +73,25 @@ static class Sfx
             double attack = Math.Min(1, i / (0.0015 * Rate)), tail = 1 - Math.Pow((double)i / n, 4);      // attaque sans clic, fin sans coupure
             double v = Math.Sin(2 * Math.PI * f * fall * t) * Math.Exp(-decay * t) + 0.25 * Math.Sin(2 * Math.PI * f * 3.98 * t) * Math.Exp(-decay * 3 * t);
             s[i] = (float)(v * amp * attack * tail);
+        }
+        return s;
+    }
+    // Frappe de clavier mécanique à switch linéaire lubrifié (« thock ») : un claquement court et étouffé (bruit filtré, 3 ms)
+    // posé sur un corps grave qui résonne à peine (la et ré graves de la gamme), rien d'aigu. Graine fixe : chaque variante sonne pareil.
+    static float[] Thock(double pitch)
+    {
+        int n = (int)(0.07 * Rate);
+        var s = new float[n];
+        var rnd = new Random((int)(pitch * 1000));
+        double low = 0;
+        for (int i = 0; i < n; i++)
+        {
+            double t = (double)i / Rate;
+            low += (rnd.NextDouble() * 2 - 1 - low) * 0.18;      // bruit passé dans un filtre doux (≈ 1,3 kHz) : un « tac » mat, pas un cliquetis
+            double tac = low * Math.Exp(-t * 900) * 0.3;
+            double body = Math.Sin(2 * Math.PI * 220 * pitch * t) * Math.Exp(-t * 70) + 0.35 * Math.Sin(2 * Math.PI * 147 * pitch * t) * Math.Exp(-t * 55);
+            double attack = Math.Min(1, i / (0.0008 * Rate)), tail = 1 - Math.Pow((double)i / n, 4);
+            s[i] = (float)((tac + body * 0.055) * attack * tail * 0.6);      // les graves paraissent moins forts : à peine plus d'énergie que l'ancien clic aigu, toujours le son le plus discret
         }
         return s;
     }

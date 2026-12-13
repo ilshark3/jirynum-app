@@ -523,6 +523,11 @@ class Overlay : Window
             PlacementTarget = btn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
             StaysOpen = true, AllowsTransparency = true, Child = box      // StaysOpen : fermeture gérée ici (CloseMenu), pour pouvoir l'animer
         };
+        if (btn.RenderTransform is ScaleTransform press)      // le bouton sort juste de l'appui (0,97) : taille normale d'abord, sinon la liste se cale sur le bouton rétréci
+        {
+            press.BeginAnimation(ScaleTransform.ScaleXProperty, null); press.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            press.ScaleX = press.ScaleY = 1;
+        }
         if (btn.ToolTip is ToolTip tip) tip.IsOpen = false;
         ToolTipService.SetIsEnabled(btn, false);      // la bulle d'aide ne vient pas se poser sur la liste ouverte
         menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; ToolTipService.SetIsEnabled(btn, true); };
