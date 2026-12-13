@@ -248,6 +248,7 @@ static class Program
         if (cfg.WindowsColors) _ = app.Dispatcher.InvokeAsync(() => Core.WindowsColors(cfg));      // au lancement aussi : le fond a pu changer sans WallSwitch
         if (!cfg.FirstRunDone) ShowMain("Fonds d'écran");
         else if (!cfg.StartInBackground && Environment.GetCommandLineArgs().Contains("--demarrage")) ShowMain();
+        else Trim();      // démarrage en arrière-plan : rend tout de suite la RAM du chargement
 
         app.Run();
     }
