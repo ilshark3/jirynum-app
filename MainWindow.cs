@@ -1108,8 +1108,9 @@ class MainWindow : Window
             if (k == Key.Escape && m == ModifierKeys.None) { Keyboard.ClearFocus(); return; }
             if (optional && k is Key.Delete or Key.Back && m == ModifierKeys.None)
             {
-                hotkeys.Register(id, ""); set(""); cfg.Save();
-                msg.Text = "✓ Raccourci désactivé"; Keyboard.ClearFocus(); return;
+                hotkeys.Register(id, ""); set("");
+                if (SaveConfig()) msg.Text = "✓ Raccourci désactivé";
+                Keyboard.ClearFocus(); return;
             }
             if (m == ModifierKeys.None) { msg.Text = "⚠ Ajoute Ctrl, Alt, Maj ou Win à la touche."; return; }
             var parts = new List<string>();
@@ -1123,8 +1124,8 @@ class MainWindow : Window
             if (others.Contains(combo, StringComparer.OrdinalIgnoreCase)) { msg.Text = "⚠ " + combo + " est déjà utilisé par un autre raccourci de WallSwitch."; return; }
             if (hotkeys.Register(id, combo))
             {
-                set(combo); cfg.Save();
-                msg.Text = "✓ Raccourci enregistré : " + combo;
+                set(combo);
+                if (SaveConfig()) msg.Text = "✓ Raccourci enregistré : " + combo;
                 Keyboard.ClearFocus();
             }
             else msg.Text = "⚠ " + combo + " est invalide ou déjà utilisé par une autre application.";
