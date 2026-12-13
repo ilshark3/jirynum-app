@@ -513,18 +513,24 @@ class Overlay : Window
         list.SetValue(TextElement.ForegroundProperty, new SolidColorBrush(T.Text));      // une Popup n'hérite pas du texte de la galerie
 
         // Le bouton reste tel quel ; la liste sort de son bord bas, exactement de sa largeur, coins du haut carrés : un seul bloc
-        // Largeur arrondie au pixel inférieur : la fenêtre de la liste est arrondie au pixel supérieur, elle dépasserait d'1 px à droite du bouton (largeur à virgule)
-        double r = T.ButtonRadius, px = bar.LayoutTransform.Value.M11 * VisualTreeHelper.GetDpi(btn).DpiScaleX, w = Math.Floor(btn.ActualWidth * px) / px;
-        var fill = new SolidColorBrush(bg);
-        var box = new Border { Background = fill, Width = w, Child = list,
-            CornerRadius = new CornerRadius(0, 0, r, r), LayoutTransform = bar.LayoutTransform, UseLayoutRounding = true };      // pas de liseré : la liste prolonge le bouton, d'une seule couleur      // une Popup n'hérite pas de l'agrandissement de la barre
+        // Bouton et liste sur la même grille de pixels : le bord du bouton est calé au pixel le plus proche (SnapsToDevicePixels),
+        // la liste est placée et dimensionnée d'après ces mêmes pixels. Sinon un bord à virgule laisse une colonne à demi teintée (cran d'½ px).
         var face = (Border)btn.Template.FindName("b", btn);
+        face.SnapsToDevicePixels = true;
+        double dpi = VisualTreeHelper.GetDpi(btn).DpiScaleX, k = bar.LayoutTransform.Value.M11;
+        Point tl = btn.PointToScreen(new Point(0, 0)), br = btn.PointToScreen(new Point(btn.ActualWidth, btn.ActualHeight));
+        double left = Math.Round(tl.X), right = Math.Round(br.X), bottom = Math.Round(br.Y);
+        double r = T.ButtonRadius;
+        var fill = new SolidColorBrush(bg);
+        // Le fond est hors de l'agrandissement de la barre (sinon sa largeur retombe à virgule) : pile la largeur du bouton en pixels
+        var box = new Border { Background = fill, Width = (right - left) / dpi, CornerRadius = new CornerRadius(0, 0, r * k, r * k), SnapsToDevicePixels = true,
+            Child = new ContentControl { Content = list, LayoutTransform = bar.LayoutTransform } };      // pas de liseré : la liste prolonge le bouton, d'une seule couleur      // une Popup n'hérite pas de l'agrandissement de la barre
         var chev = (TextBlock)((StackPanel)btn.Content).Children[2];
         face.CornerRadius = new CornerRadius(r, r, 0, 0); chev.Text = "\uE70E";
         face.Background = fill;      // liste ouverte : le bouton prend exactement la couleur de la liste (plus de survol ni d'appui plus clair : un seul bloc, sans « ombre »)
         menu = new System.Windows.Controls.Primitives.Popup
         {
-            PlacementTarget = btn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.AbsolutePoint, HorizontalOffset = left / dpi, VerticalOffset = bottom / dpi,
             StaysOpen = true, AllowsTransparency = true, Child = box      // StaysOpen : fermeture gérée ici (CloseMenu), pour pouvoir l'animer
         };
         if (btn.ToolTip is ToolTip tip) tip.IsOpen = false;
