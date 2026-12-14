@@ -70,7 +70,10 @@ class Overlay : Window
     readonly Func<string, Task>? choose;      // mode « choisir une image » (écran de verrouillage) : reçoit le fichier choisi au lieu de l'appliquer en fond
     readonly Canvas cv = new();
     readonly List<Card> cards = new();
-    readonly TextBox jump = new() { Width = 90, Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(10, 0, 12, 0), VerticalContentAlignment = VerticalAlignment.Center };
+    readonly TextBox jump = new() { MinWidth = 16, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0), VerticalContentAlignment = VerticalAlignment.Center };
+    readonly TextBlock jumpTotal = new() { VerticalAlignment = VerticalAlignment.Center, Opacity = .6 };
+    readonly TextBlock counterChev = new() { Text = "\uE70D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 10, Opacity = .7, Margin = new Thickness(8, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    Button counter = null!; Border jumpBox = null!;      // compteur cliquable (pastille) et son champ « aller à »
     readonly TextBlock status = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0), MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBox search = new() { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brushes.White, CaretBrush = Brushes.White, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 7, 2, 7) };
     readonly TextBlock hint = new() { Foreground = Brushes.White, Opacity = .5, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
@@ -114,7 +117,7 @@ class Overlay : Window
         FontFamily = T.Font; FontSize = T.FontSize;
         var txt = new SolidColorBrush(T.Text);
         status.Foreground = txt; search.Foreground = txt; search.CaretBrush = txt; hint.Foreground = txt;
-        jump.Foreground = txt; jump.CaretBrush = txt; jump.Background = new SolidColorBrush(T.Field);
+        jump.Foreground = txt; jump.CaretBrush = txt; jumpTotal.Foreground = txt; counterChev.Foreground = txt;
         emptyTitle.Foreground = txt; emptySub.Foreground = txt; caption.Foreground = txt;
         loadingBar.Foreground = new SolidColorBrush(T.Accent);
         foreach (var tb in new[] { status, hint, caption, emptyTitle, emptySub }) L.Hook(tb);      // textes traduits en anglais
@@ -306,20 +309,34 @@ class Overlay : Window
         row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
                 status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(10, 0, 12, 0); status.VerticalAlignment = VerticalAlignment.Center;
         // la barre prend la taille de son contenu : sans texte, le compteur disparaît (pas de vide à droite)
-        L.Watch(status, () => status.Visibility = string.IsNullOrEmpty(status.Text) || jump.IsVisible ? Visibility.Collapsed : Visibility.Visible);
-        status.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible;
-        // Compteur cliquable : il devient un champ où l'on tape un numéro (« 123 ») ou une page (« p 3 ») ; Entrée pour y aller, Échap pour annuler
-        status.Cursor = Cursors.Hand; status.ToolTip = Tip(L.T("Aller à un numéro, ou « p 3 » pour une page"));
-        status.MouseLeftButtonUp += (_, _) =>
+        // Compteur : une pastille comme les autres boutons (fond au survol, petite flèche) ; un clic l'ouvre en champ « aller à »
+        status.Margin = new Thickness(0); status.Opacity = 1;
+        var cRow = new StackPanel { Orientation = Orientation.Horizontal }; cRow.Children.Add(status); cRow.Children.Add(counterChev);
+        counter = Btn("", OpenJump); counter.Content = cRow; counter.Margin = new Thickness(2, 0, 4, 0);
+        System.Windows.Automation.AutomationProperties.SetName(counter, L.T("Aller à un numéro"));
+        var fieldBg = new SolidColorBrush(T.Field);
+        void ShowCounter() { counter.Visibility = string.IsNullOrEmpty(status.Text) || jumpBox.IsVisible ? Visibility.Collapsed : Visibility.Visible; bool c = Counting; counterChev.Visibility = c ? Visibility.Visible : Visibility.Collapsed; counter.IsHitTestVisible = c; counter.ToolTip = c ? Tip(L.T("Aller à un numéro, ou « p 3 » pour une page")) : null; }
+        var jRow = new StackPanel { Orientation = Orientation.Horizontal };
+        jRow.Children.Add(new TextBlock { Text = "\uE8AD", FontFamily = IconFont, FontSize = 13, Foreground = new SolidColorBrush(T.Accent), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        jRow.Children.Add(jump); jRow.Children.Add(jumpTotal);
+        jumpBox = new Border { Child = jRow, Height = 34, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(2, 0, 4, 0), CornerRadius = new CornerRadius(T.ButtonRadius), Background = fieldBg,
+            BorderBrush = new SolidColorBrush(T.Accent), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed, Cursor = Cursors.IBeam };
+        jumpBox.MouseLeftButtonDown += (_, e) => { jump.Focus(); e.Handled = true; };
+        L.Watch(status, ShowCounter);
+        ShowCounter();
+        // Clic : le champ s'ouvre avec le numéro actuel déjà sélectionné ; on tape un numéro (« 123 ») ou une page (« p 3 »), Entrée pour y aller, Échap pour annuler
+        void OpenJump()
         {
-            if (cards.Count == 0 || loading) return;
-            jump.Text = ""; status.Visibility = Visibility.Collapsed; jump.Visibility = Visibility.Visible;
+            if (cards.Count == 0 || loading || !Counting) return;
+            var parts = status.Text.Split(" / ");
+            jump.Text = parts[0].Trim(); jumpTotal.Text = parts.Length > 1 ? " / " + parts[1].Trim() : "";
+            jumpBox.Visibility = Visibility.Visible; counter.Visibility = Visibility.Collapsed;
             if (!IsActive) Activate();
-            jump.Focus(); Keyboard.Focus(jump);
-        };
+            jump.Focus(); Keyboard.Focus(jump); jump.SelectAll();
+        }
         jump.KeyDown += (_, e) => { if (e.Key == Key.Enter) { var s = jump.Text; EndJump(); JumpTo(s); e.Handled = true; } };
         jump.LostKeyboardFocus += (_, _) => EndJump();
-        row.Children.Add(status); row.Children.Add(jump);
+        row.Children.Add(counter); row.Children.Add(jumpBox);
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
 
@@ -428,7 +445,7 @@ class Overlay : Window
         var m = Keyboard.Modifiers;
         if (peeked) Back();      // galerie retirée : elle revient tout de suite, et la touche sert quand même
         if (k == Key.Escape && menu?.IsOpen == true) { CloseMenu(); e.Handled = true; return; }
-        if (k == Key.Escape && jump.IsVisible) { EndJump(); e.Handled = true; return; }
+        if (k == Key.Escape && jumpBox.IsVisible) { EndJump(); e.Handled = true; return; }
         if (k == Key.Escape)
         {
             if (confirmAct != null || empty.Visibility == Visibility.Visible && cards.Count > 0) { confirmAct = null; ShowEmpty(null, null, null, null); }   // ferme d'abord la question
@@ -787,11 +804,13 @@ class Overlay : Window
         _ = Reload(false, dir);
     }
 
+    bool Counting => System.Text.RegularExpressions.Regex.IsMatch(status.Text, @"^\d+ / \d+");      // le texte est bien le compteur (pas « Chargement… »)
+
     void EndJump()
     {
-        if (!jump.IsVisible) return;
-        jump.Visibility = Visibility.Collapsed;
-        status.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible;
+        if (!jumpBox.IsVisible) return;
+        jumpBox.Visibility = Visibility.Collapsed;
+        counter.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible;
         Keyboard.ClearFocus(); Focus();      // les flèches reviennent à la galerie
     }
 
