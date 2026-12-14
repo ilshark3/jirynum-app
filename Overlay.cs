@@ -77,7 +77,8 @@ class Overlay : Window
     readonly ProgressBar loadingBar = new() { IsIndeterminate = true, Height = 3, Margin = new Thickness(4, 8, 4, 0), Foreground = Brushes.White, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
     readonly TextBlock emptyTitle = new() { Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock emptySub = new() { Foreground = Brushes.White, Opacity = .8, FontSize = 14, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, storeBtn = null!, colorBtn = null!, screenBtn = null!, sortBtn = null!;
+    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, storeBtn = null!, colorBtn = null!, screenBtn = null!, sortBtn = null!, shuffleBtn = null!;
+    string? restoreAt;      // fond à resélectionner au premier chargement (galerie rouverte là où on l'avait laissée)
     readonly List<(string Id, Walls.RECT Rect)> monitors = Walls.Monitors();
     int screen = -1, color;          // écran ciblé (-1 = tous), filtre de couleur (sources en ligne)
     Action? confirmAct;              // Suppr : confirmation en attente
@@ -133,6 +134,12 @@ class Overlay : Window
         root.Children.Add(cv);
         // Barre, pied de page et panneau central grandissent avec l'écran, comme les cartes (base : 1920 px de large)
         double z = Math.Max(1, Width / 1920.0) * Math.Clamp(cfg.UiScale, 50, 300) / 100.0;      // échelle de l'interface (Général)
+        if (cfg.ShuffleSeed == 0) cfg.ShuffleSeed = Random.Shared.Next(1, int.MaxValue);
+        if (choose == null && Core.ActiveSources(cfg).Contains(cfg.GallerySource))      // on reprend où on en était (pas pour le choix de l'écran de verrouillage)
+        {
+            source = cfg.GallerySource; page = Math.Max(1, cfg.GalleryPage); restoreAt = cfg.GalleryAt;
+            if (cfg.GalleryColor > 0 && cfg.GalleryColor < Core.Colors.Length && (source == "Local" || !Core.IsOffline(source))) color = cfg.GalleryColor;
+        }
         foreach (var e in new[] { (FrameworkElement)MakeEmpty(), foot = (FrameworkElement)MakeFoot(), (FrameworkElement)MakeBar() })
         {
             double s = e == bar ? z * T.BarScale : z;      // la barre a sa propre taille (Apparence)
@@ -164,7 +171,7 @@ class Overlay : Window
         Loaded += async (_, _) => { Motion.Run(this, OpacityProperty, 0, 1, Motion.Standard); Sfx.Play(Sfx.Kind.Open, Motion.Land(Motion.Standard));      // ouverture : la fenêtre apparaît, puis les cartes arrivent en cascade quand elles sont prêtes (Reload)
             ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus();
             Log.Write("Galerie ouverte (fenêtre active : " + IsActive + ")");
-            await Reload(); };
+            await Reload(false); };
         bool fading = false;
         Closing += (_, e) =>      // fermeture : court fondu, puis vraie fermeture
         {
@@ -172,8 +179,18 @@ class Overlay : Window
             e.Cancel = true; fading = true; IsHitTestVisible = false; Sfx.Play(Sfx.Kind.Close);
             Motion.Run(this, OpacityProperty, Opacity, 0, Motion.ExitOf(Motion.Standard), () => Dispatcher.BeginInvoke(Close), Motion.In);
         };
-        Closed += (_, _) => { closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
+        Closed += (_, _) => { SavePlace(); closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
         };
+    }
+
+    /// <summary>Retient la source, la couleur, la page et le fond sélectionné pour la prochaine ouverture.</summary>
+    void SavePlace()
+    {
+        if (choose != null || loading) return;
+        cfg.GallerySource = source; cfg.GalleryColor = color; cfg.GalleryPage = page;
+        int i = Math.Clamp(Sel, 0, Math.Max(0, cards.Count - 1));
+        cfg.GalleryIndex = i; cfg.GalleryAt = cards.Count > i && cards[i].It.Nav == 0 ? cards[i].It.Key : "";
+        try { cfg.Save(); } catch (Exception ex) { Log.Ex("Galerie : position", ex); }
     }
 
     const string Inactive = "Fenêtre inactive : clique pour taper";
@@ -240,7 +257,11 @@ class Overlay : Window
         storeBtn.Visibility = Visibility.Collapsed;      // visible seulement avec la source Wallpaper Engine
         colorBtn = IconBtn("", Core.Colors[0].Name, "Filtrer par couleur dominante", ShowColors);
         AddChevron(colorBtn, Core.Colors.Select(x => x.Name));
-        colorBtn.Visibility = Visibility.Visible;      // source de départ : dossier local
+        colorBtn.Visibility = source == "Local" || !Core.IsOffline(source) ? Visibility.Visible : Visibility.Collapsed;
+        SetLabel(colorBtn, Core.Colors[color].Name);
+        SetLabel(sourceBtn, source);
+        storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;
+        shuffleBtn = IconBtn("\uE8B1", "", "Mélanger à nouveau", Reshuffle);      // visible seulement en ordre aléatoire
         sortBtn = IconBtn("\uE8CB", Sorts["Local"][0], "Trier par", ShowSort);
         AddChevron(sortBtn, Sorts.Values.SelectMany(x => x));
         AddChevron(styleBtn, StyleNames, false);      // largeur du plus long nom : changer de disposition ne change pas la barre
@@ -280,7 +301,7 @@ class Overlay : Window
             row.Children.Add(lockLbl); row.Children.Add(Sep());
         }
         row.Children.Add(sourceBtn); row.Children.Add(Sep());
-        row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(sortBtn); row.Children.Add(Sep());
+        row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(sortBtn); row.Children.Add(shuffleBtn); row.Children.Add(Sep());
         row.Children.Add(styleBtn); row.Children.Add(IconBtn("\uE734", "Favoris", "Choisir les favoris", OpenFavs)); row.Children.Add(IconBtn("\uE8F1", "Albums", "Gérer les albums", OpenAlbumManager)); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
         row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
                 status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(10, 0, 12, 0); status.VerticalAlignment = VerticalAlignment.Center;
@@ -606,16 +627,25 @@ class Overlay : Window
     internal static int SortOf(Config cfg, string s) => Sorts.TryGetValue(s, out var o) && cfg.Sort.TryGetValue(s, out var i) && i > 0 && i < o.Length ? i : 0;
     int SortOf(string s) => SortOf(cfg, s);
     // date = dernière modification du fichier (≈ date d'ajout) ; à date égale (images ajoutées par lots), ordre aléatoire
-    internal static List<Item> SortLocal(List<Item> items, int so)
+    internal static List<Item> SortLocal(List<Item> items, int so, int seed = 0)
     {
         if (so == 0 || items.Count < 2) return items;
-        var all = items.OrderBy(_ => Random.Shared.Next()).ToList();
+        var r = seed == 0 ? Random.Shared : new Random(seed);      // graine retenue : le même mélange à la réouverture
+        var all = items.OrderBy(i => i.Local, StringComparer.OrdinalIgnoreCase).OrderBy(_ => r.Next()).ToList();
         return so == 3 ? all : so == 1 ? all.OrderByDescending(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList() : all.OrderBy(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList();
     }
     void UpdateSort()
     {
         sortBtn.Visibility = Sorts.ContainsKey(source) ? Visibility.Visible : Visibility.Collapsed;
         if (Sorts.TryGetValue(source, out var o)) SetLabel(sortBtn, o[SortOf(source)]);
+        bool random = Sorts.TryGetValue(source, out var s) && s[SortOf(source)] == "Aléatoire";
+        if (shuffleBtn != null) shuffleBtn.Visibility = random ? Visibility.Visible : Visibility.Collapsed;
+    }
+    void Reshuffle()
+    {
+        cfg.ShuffleSeed = Random.Shared.Next(1, int.MaxValue);
+        try { cfg.Save(); } catch (Exception ex) { Log.Ex("Mélange", ex); }
+        _ = Reload();
     }
     void ShowSort() => ShowMenu(sortBtn, Sorts[source].Select((n, i) => (n, i)).Where(x => x.i != SortOf(source))
         .Select(x => (x.n, (string?)null, (Action)(() => SetSort(x.i)))));
@@ -826,7 +856,7 @@ class Overlay : Window
                     if (items.Count == 0) code = 4;
                 }
                 int so = SortOf("Local"); var unsorted = items;
-                if (so > 0) items = await Task.Run(() => SortLocal(unsorted, so), ct);
+                int seed = cfg.ShuffleSeed; if (so > 0) items = await Task.Run(() => SortLocal(unsorted, so, seed), ct);
                 if (items.Count == 0)
                 {
                     btn = "Ouvrir les paramètres"; act = openSettings;
@@ -846,8 +876,8 @@ class Overlay : Window
             }
             else if (source is Core.Fav or Core.Recent)
             {
-                int fs = SortOf(Core.Fav);
-                var src = source == Core.Fav ? (fs == 1 ? Library.Favorites.OrderByDescending(f => f.When) : fs == 2 ? Library.Favorites.OrderBy(f => f.When) : Library.Favorites.OrderBy(_ => Random.Shared.Next())).ToList() : Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key).ToList();
+                int fs = SortOf(Core.Fav); var favRnd = new Random(cfg.ShuffleSeed);
+                var src = source == Core.Fav ? (fs == 1 ? Library.Favorites.OrderByDescending(f => f.When) : fs == 2 ? Library.Favorites.OrderBy(f => f.When) : Library.Favorites.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).OrderBy(_ => favRnd.Next())).ToList() : Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key).ToList();
                 items = await Task.Run(() => src.Where(e => e.Exists).Select(e => e.ToItem())
                     .Where(i => q == "" || (i.Title ?? System.IO.Path.GetFileName(i.Local ?? "")).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList(), ct);
                 if (items.Count == 0)
@@ -918,6 +948,12 @@ class Overlay : Window
         if (hasNext) cards.Add(MakeCard(new Item { Nav = 1 }, ct));
         // on arrive sur la première image (page suivante) ou la dernière (page précédente)
         pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
+        if (restoreAt != null && cards.Count > 0)      // réouverture : même fond sélectionné (sinon même rang)
+        {
+            int at = restoreAt == "" ? -1 : cards.FindIndex(c => c.It.Nav == 0 && c.It.Key == restoreAt);
+            pos = target = at >= 0 ? at : Math.Clamp(cfg.GalleryIndex, 0, cards.Count - 1);
+        }
+        restoreAt = null;
         SetLoading(false);
         Layout();
         if (firstShow || srcEnter != 0) { CascadeCards(firstShow ? 1 : srcEnter); firstShow = false; srcEnter = 0; }      // ouverture ou nouvelle source : les cartes arrivent en cascade
