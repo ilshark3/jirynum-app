@@ -67,15 +67,21 @@ class Overlay : Window
 
     readonly Config cfg;
     readonly Action openSettings;
+    readonly Func<string, Task>? choose;      // mode « choisir une image » (écran de verrouillage) : reçoit le fichier choisi au lieu de l'appliquer en fond
     readonly Canvas cv = new();
     readonly List<Card> cards = new();
+    readonly TextBox jump = new() { MinWidth = 16, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Padding = new Thickness(0), VerticalContentAlignment = VerticalAlignment.Center };
+    readonly TextBlock jumpTotal = new() { VerticalAlignment = VerticalAlignment.Center, Opacity = .6 };
+    readonly TextBlock counterChev = new() { Text = "\uE70D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 10, Opacity = .7, Margin = new Thickness(8, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    Button counter = null!; Border jumpBox = null!;      // compteur cliquable (pastille) et son champ « aller à »
     readonly TextBlock status = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0), MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBox search = new() { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = Brushes.White, CaretBrush = Brushes.White, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 7, 2, 7) };
     readonly TextBlock hint = new() { Foreground = Brushes.White, Opacity = .5, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
     readonly ProgressBar loadingBar = new() { IsIndeterminate = true, Height = 3, Margin = new Thickness(4, 8, 4, 0), Foreground = Brushes.White, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Visibility = Visibility.Collapsed };
     readonly TextBlock emptyTitle = new() { Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock emptySub = new() { Foreground = Brushes.White, Opacity = .8, FontSize = 14, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, storeBtn = null!, colorBtn = null!, screenBtn = null!, sortBtn = null!;
+    Button emptyBtn = null!, styleBtn = null!, sourceBtn = null!, storeBtn = null!, colorBtn = null!, screenBtn = null!, sortBtn = null!, shuffleBtn = null!;
+    string? restoreAt;      // fond à resélectionner au premier chargement (galerie rouverte là où on l'avait laissée)
     readonly List<(string Id, Walls.RECT Rect)> monitors = Walls.Monitors();
     int screen = -1, color;          // écran ciblé (-1 = tous), filtre de couleur (sources en ligne)
     Action? confirmAct;              // Suppr : confirmation en attente
@@ -94,13 +100,14 @@ class Overlay : Window
     double pos, target;
     int srcEnter;          // changement de source : sens d'arrivée des nouvelles cartes (0 = pas d'animation)
     bool peeked;           // galerie retirée pour laisser voir le bureau pendant un changement de fond
+    CancellationTokenSource? holdCts;      // attente « voir le nouveau fond » : un clic ou une touche l'écourte
     readonly Grid root = new();
     bool ticking, closed, loading, applying, hasNext, relayout;
     int Sel => (int)Math.Round(target);
 
-    public Overlay(Config c, Action openSettings)
+    public Overlay(Config c, Action openSettings, Func<string, Task>? choose = null)
     {
-        cfg = c; this.openSettings = openSettings;
+        cfg = c; this.openSettings = openSettings; this.choose = choose;
         T = Theme.From(Theme.GalleryLook(c));
         var pan = Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B);       // texte illisible sur les panneaux (thème perso mal réglé) : blanc ou noir à la place
         if (Theme.Contrast(T.Text, pan) < 3) T.Text = Theme.Contrast(Colors.White, pan) >= Theme.Contrast(Colors.Black, pan) ? Colors.White : Colors.Black;
@@ -110,6 +117,7 @@ class Overlay : Window
         FontFamily = T.Font; FontSize = T.FontSize;
         var txt = new SolidColorBrush(T.Text);
         status.Foreground = txt; search.Foreground = txt; search.CaretBrush = txt; hint.Foreground = txt;
+        jump.Foreground = txt; jump.CaretBrush = txt; jumpTotal.Foreground = txt; counterChev.Foreground = txt;
         emptyTitle.Foreground = txt; emptySub.Foreground = txt; caption.Foreground = txt;
         loadingBar.Foreground = new SolidColorBrush(T.Accent);
         foreach (var tb in new[] { status, hint, caption, emptyTitle, emptySub }) L.Hook(tb);      // textes traduits en anglais
@@ -129,6 +137,12 @@ class Overlay : Window
         root.Children.Add(cv);
         // Barre, pied de page et panneau central grandissent avec l'écran, comme les cartes (base : 1920 px de large)
         double z = Math.Max(1, Width / 1920.0) * Math.Clamp(cfg.UiScale, 50, 300) / 100.0;      // échelle de l'interface (Général)
+        if (cfg.ShuffleSeed == 0) cfg.ShuffleSeed = Random.Shared.Next(1, int.MaxValue);
+        if (choose == null && Core.ActiveSources(cfg).Contains(cfg.GallerySource))      // on reprend où on en était (pas pour le choix de l'écran de verrouillage)
+        {
+            source = cfg.GallerySource; page = Math.Max(1, cfg.GalleryPage); restoreAt = cfg.GalleryAt;
+            if (cfg.GalleryColor > 0 && cfg.GalleryColor < Core.Colors.Length && (source == "Local" || !Core.IsOffline(source))) color = cfg.GalleryColor;
+        }
         foreach (var e in new[] { (FrameworkElement)MakeEmpty(), foot = (FrameworkElement)MakeFoot(), (FrameworkElement)MakeBar() })
         {
             double s = e == bar ? z * T.BarScale : z;      // la barre a sa propre taille (Apparence)
@@ -138,7 +152,7 @@ class Overlay : Window
         Content = root;
         PlaceBar();
 
-        PreviewMouseDown += (_, e) => { if (menu?.IsOpen == true) { CloseMenu(); e.Handled = true; } };      // un clic hors de la liste la referme seulement
+        PreviewMouseDown += (_, e) => { if (menu?.IsOpen == true) { CloseMenu(); e.Handled = true; } else if (peeked) { Back(); e.Handled = true; } };      // un clic hors de la liste la referme seulement ; galerie retirée : il la fait revenir tout de suite
         MouseLeftButtonDown += (_, e) => { if (!NearShown(e.GetPosition(this))) Close(); };
         MouseWheel += (_, e) => Go(Sel - Math.Sign(e.Delta));
         PreviewKeyDown += OnKey;
@@ -160,7 +174,7 @@ class Overlay : Window
         Loaded += async (_, _) => { Motion.Run(this, OpacityProperty, 0, 1, Motion.Standard); Sfx.Play(Sfx.Kind.Open, Motion.Land(Motion.Standard));      // ouverture : la fenêtre apparaît, puis les cartes arrivent en cascade quand elles sont prêtes (Reload)
             ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus();
             Log.Write("Galerie ouverte (fenêtre active : " + IsActive + ")");
-            await Reload(); };
+            await Reload(false); };
         bool fading = false;
         Closing += (_, e) =>      // fermeture : court fondu, puis vraie fermeture
         {
@@ -168,8 +182,18 @@ class Overlay : Window
             e.Cancel = true; fading = true; IsHitTestVisible = false; Sfx.Play(Sfx.Kind.Close);
             Motion.Run(this, OpacityProperty, Opacity, 0, Motion.ExitOf(Motion.Standard), () => Dispatcher.BeginInvoke(Close), Motion.In);
         };
-        Closed += (_, _) => { closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
+        Closed += (_, _) => { SavePlace(); closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
         };
+    }
+
+    /// <summary>Retient la source, la couleur, la page et le fond sélectionné pour la prochaine ouverture.</summary>
+    void SavePlace()
+    {
+        if (choose != null || loading) return;
+        cfg.GallerySource = source; cfg.GalleryColor = color; cfg.GalleryPage = page;
+        int i = Math.Clamp(Sel, 0, Math.Max(0, cards.Count - 1));
+        cfg.GalleryIndex = i; cfg.GalleryAt = cards.Count > i && cards[i].It.Nav == 0 ? cards[i].It.Key : "";
+        try { cfg.Save(); } catch (Exception ex) { Log.Ex("Galerie : position", ex); }
     }
 
     const string Inactive = "Fenêtre inactive : clique pour taper";
@@ -236,7 +260,11 @@ class Overlay : Window
         storeBtn.Visibility = Visibility.Collapsed;      // visible seulement avec la source Wallpaper Engine
         colorBtn = IconBtn("", Core.Colors[0].Name, "Filtrer par couleur dominante", ShowColors);
         AddChevron(colorBtn, Core.Colors.Select(x => x.Name));
-        colorBtn.Visibility = Visibility.Visible;      // source de départ : dossier local
+        colorBtn.Visibility = source == "Local" || !Core.IsOffline(source) ? Visibility.Visible : Visibility.Collapsed;
+        SetLabel(colorBtn, Core.Colors[color].Name);
+        SetLabel(sourceBtn, source);
+        storeBtn.Visibility = source == Core.WE ? Visibility.Visible : Visibility.Collapsed;
+        shuffleBtn = IconBtn("\uE8B1", "", "Mélanger à nouveau", Reshuffle);      // visible seulement en ordre aléatoire
         sortBtn = IconBtn("\uE8CB", Sorts["Local"][0], "Trier par", ShowSort);
         AddChevron(sortBtn, Sorts.Values.SelectMany(x => x));
         AddChevron(styleBtn, StyleNames, false);      // largeur du plus long nom : changer de disposition ne change pas la barre
@@ -269,15 +297,46 @@ class Overlay : Window
         search.GotKeyboardFocus += (_, _) => pill.BorderBrush = new SolidColorBrush(T.Accent);   // le champ est actif
         search.LostKeyboardFocus += (_, _) => pill.BorderBrush = rest;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
+        if (choose != null)      // ce que fait Entrée dans ce mode : écrit en tête de barre
+        {
+            var lockLbl = new TextBlock { Text = L.T("Écran de verrouillage"), Foreground = new SolidColorBrush(T.Accent), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0) };
+            row.Children.Add(new TextBlock { Text = "\uE72E", FontFamily = IconFont, FontSize = 15, Foreground = lockLbl.Foreground, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) });
+            row.Children.Add(lockLbl); row.Children.Add(Sep());
+        }
         row.Children.Add(sourceBtn); row.Children.Add(Sep());
-        row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(sortBtn); row.Children.Add(Sep());
-        row.Children.Add(styleBtn); row.Children.Add(IconBtn("\uE734", "Favoris", "Choisir les favoris", OpenFavs)); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
+        row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(sortBtn); row.Children.Add(shuffleBtn); row.Children.Add(Sep());
+        row.Children.Add(styleBtn); row.Children.Add(IconBtn("\uE734", "Favoris", "Choisir les favoris", OpenFavs)); row.Children.Add(IconBtn("\uE8F1", "Albums", "Gérer les albums", OpenAlbumManager)); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
         row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
                 status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(10, 0, 12, 0); status.VerticalAlignment = VerticalAlignment.Center;
         // la barre prend la taille de son contenu : sans texte, le compteur disparaît (pas de vide à droite)
-        L.Watch(status, () => status.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible);
-        status.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible;
-        row.Children.Add(status);
+        // Compteur : une pastille comme les autres boutons (fond au survol, petite flèche) ; un clic l'ouvre en champ « aller à »
+        status.Margin = new Thickness(0); status.Opacity = 1;
+        var cRow = new StackPanel { Orientation = Orientation.Horizontal }; cRow.Children.Add(status); cRow.Children.Add(counterChev);
+        counter = Btn("", OpenJump); counter.Content = cRow; counter.Margin = new Thickness(2, 0, 4, 0);
+        System.Windows.Automation.AutomationProperties.SetName(counter, L.T("Aller à un numéro"));
+        var fieldBg = new SolidColorBrush(T.Field);
+        void ShowCounter() { counter.Visibility = string.IsNullOrEmpty(status.Text) || jumpBox.IsVisible ? Visibility.Collapsed : Visibility.Visible; bool c = Counting; counterChev.Visibility = c ? Visibility.Visible : Visibility.Collapsed; counter.IsHitTestVisible = c; counter.ToolTip = c ? Tip(L.T("Aller à un numéro, ou « p 3 » pour une page")) : null; }
+        var jRow = new StackPanel { Orientation = Orientation.Horizontal };
+        jRow.Children.Add(new TextBlock { Text = "\uE8AD", FontFamily = IconFont, FontSize = 13, Foreground = new SolidColorBrush(T.Accent), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        jRow.Children.Add(jump); jRow.Children.Add(jumpTotal);
+        jumpBox = new Border { Child = jRow, Height = 34, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(2, 0, 4, 0), CornerRadius = new CornerRadius(T.ButtonRadius), Background = fieldBg,
+            BorderBrush = new SolidColorBrush(T.Accent), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed, Cursor = Cursors.IBeam };
+        jumpBox.MouseLeftButtonDown += (_, e) => { jump.Focus(); e.Handled = true; };
+        L.Watch(status, ShowCounter);
+        ShowCounter();
+        // Clic : le champ s'ouvre avec le numéro actuel déjà sélectionné ; on tape un numéro (« 123 ») ou une page (« p 3 »), Entrée pour y aller, Échap pour annuler
+        void OpenJump()
+        {
+            if (cards.Count == 0 || loading || !Counting) return;
+            var parts = status.Text.Split(" / ");
+            jump.Text = parts[0].Trim(); jumpTotal.Text = parts.Length > 1 ? " / " + parts[1].Trim() : "";
+            jumpBox.Visibility = Visibility.Visible; counter.Visibility = Visibility.Collapsed;
+            if (!IsActive) Activate();
+            jump.Focus(); Keyboard.Focus(jump); jump.SelectAll();
+        }
+        jump.KeyDown += (_, e) => { if (e.Key == Key.Enter) { var s = jump.Text; EndJump(); JumpTo(s); e.Handled = true; } };
+        jump.LostKeyboardFocus += (_, _) => EndJump();
+        row.Children.Add(counter); row.Children.Add(jumpBox);
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
 
@@ -346,6 +405,7 @@ class Overlay : Window
         new("random", "Fond au hasard", "Ctrl+R"), new("reveal", "Montrer dans l'Explorateur", "Ctrl+E"),
         new("delete", "Mettre à la corbeille", "Delete"), new("layout", "Changer de disposition", "Tab"),
         new("search", "Aller à la recherche", "Ctrl+F"), new("hide", "Exclure de la rotation / remettre", "Ctrl+H"), new("prevpage", "Page précédente", "PageUp"), new("nextpage", "Page suivante", "PageDown"),
+        new("album", "Ranger dans un album", "Ctrl+K"), new("fit", "Ajustement de cette image", "Ctrl+J"),
     };
     internal static string KeyOf(Config c, string id) => c.GalleryKeys.TryGetValue(id, out var k) ? k : GalleryKeys.First(g => g.Id == id).Default;
 
@@ -383,7 +443,9 @@ class Overlay : Window
     {
         var k = e.Key == Key.System ? e.SystemKey : e.Key;
         var m = Keyboard.Modifiers;
+        if (peeked) Back();      // galerie retirée : elle revient tout de suite, et la touche sert quand même
         if (k == Key.Escape && menu?.IsOpen == true) { CloseMenu(); e.Handled = true; return; }
+        if (k == Key.Escape && jumpBox.IsVisible) { EndJump(); e.Handled = true; return; }
         if (k == Key.Escape)
         {
             if (confirmAct != null || empty.Visibility == Visibility.Visible && cards.Count > 0) { confirmAct = null; ShowEmpty(null, null, null, null); }   // ferme d'abord la question
@@ -408,6 +470,8 @@ class Overlay : Window
             case "hide": ToggleHidden(); break;
             case "prevpage": ChangePage(-1); break;
             case "nextpage": ChangePage(1); break;
+            case "album": OpenAlbums(); break;
+            case "fit": CycleFit(); break;
         }
         e.Handled = true;
     }
@@ -580,16 +644,25 @@ class Overlay : Window
     internal static int SortOf(Config cfg, string s) => Sorts.TryGetValue(s, out var o) && cfg.Sort.TryGetValue(s, out var i) && i > 0 && i < o.Length ? i : 0;
     int SortOf(string s) => SortOf(cfg, s);
     // date = dernière modification du fichier (≈ date d'ajout) ; à date égale (images ajoutées par lots), ordre aléatoire
-    internal static List<Item> SortLocal(List<Item> items, int so)
+    internal static List<Item> SortLocal(List<Item> items, int so, int seed = 0)
     {
         if (so == 0 || items.Count < 2) return items;
-        var all = items.OrderBy(_ => Random.Shared.Next()).ToList();
+        var r = seed == 0 ? Random.Shared : new Random(seed);      // graine retenue : le même mélange à la réouverture
+        var all = items.OrderBy(i => i.Local, StringComparer.OrdinalIgnoreCase).OrderBy(_ => r.Next()).ToList();
         return so == 3 ? all : so == 1 ? all.OrderByDescending(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList() : all.OrderBy(i => System.IO.File.GetLastWriteTimeUtc(i.Local!)).ToList();
     }
     void UpdateSort()
     {
         sortBtn.Visibility = Sorts.ContainsKey(source) ? Visibility.Visible : Visibility.Collapsed;
         if (Sorts.TryGetValue(source, out var o)) SetLabel(sortBtn, o[SortOf(source)]);
+        bool random = Sorts.TryGetValue(source, out var s) && s[SortOf(source)] == "Aléatoire";
+        if (shuffleBtn != null) shuffleBtn.Visibility = random ? Visibility.Visible : Visibility.Collapsed;
+    }
+    void Reshuffle()
+    {
+        cfg.ShuffleSeed = Random.Shared.Next(1, int.MaxValue);
+        try { cfg.Save(); } catch (Exception ex) { Log.Ex("Mélange", ex); }
+        _ = Reload();
     }
     void ShowSort() => ShowMenu(sortBtn, Sorts[source].Select((n, i) => (n, i)).Where(x => x.i != SortOf(source))
         .Select(x => (x.n, (string?)null, (Action)(() => SetSort(x.i)))));
@@ -646,6 +719,44 @@ class Overlay : Window
         capSel = -1; Layout();
     }
 
+    // Ctrl+K : range l'image locale dans un ou plusieurs albums (petite fenêtre : cases à cocher + nouvel album)
+    void OpenAlbums()
+    {
+        var f = Current()?.It.Local;
+        if (f == null) { status.Text = "Seules les images sur le disque vont dans un album (Ctrl+D les garde d'abord en favori)."; return; }
+        new AlbumWindow(cfg, f) { Owner = this }.ShowDialog();
+        Activate();
+        if (source.StartsWith(Core.AlbumPrefix)) _ = Reload(false);      // image retirée de l'album affiché
+    }
+
+    // Bouton « Albums » de la barre : le gestionnaire, ouvert sur l'album affiché s'il y en a un
+    void OpenAlbumManager()
+    {
+        var shown = source.StartsWith(Core.AlbumPrefix) ? source[Core.AlbumPrefix.Length..] : null;
+        new AlbumManager(cfg, shown) { Owner = this }.ShowDialog();
+        Activate();
+        if (shown == null) return;
+        if (!Core.ActiveSources(cfg).Contains(source)) SetSource("Local");      // album supprimé, renommé ou vidé
+        else _ = Reload(false);
+    }
+
+    // Ctrl+J : ajustement propre à cette image (par défaut, puis chaque ajustement) ; le fond actuel suit tout de suite
+    void CycleFit()
+    {
+        var f = Current()?.It.Local;
+        if (f == null) { status.Text = "Seules les images sur le disque ont leur propre ajustement."; return; }
+        int n = Walls.Fits.Length, next = cfg.FitFor.TryGetValue(f, out var cur) ? cur + 1 : 0;
+        if (next == cfg.Fit) next++;      // même valeur que le réglage général : rien à retenir
+        if (next >= n) cfg.FitFor.Remove(f); else cfg.FitFor[f] = next;
+        try { cfg.Save(); } catch (Exception ex) { Log.Ex("Ajustement par image", ex); }
+        status.Text = cfg.FitFor.TryGetValue(f, out var v) ? L.T("Ajustement de cette image : ") + L.T(Walls.FitNames[v]) : L.T("Ajustement par défaut pour cette image");
+        if (string.Equals(Library.Current?.Image, f, StringComparison.OrdinalIgnoreCase))
+        {
+            int fit = cfg.FitOf(f);
+            _ = Task.Run(() => { try { Walls.SetFit(fit); } catch (Exception ex) { Log.Ex("Ajustement du fond", ex); } });
+        }
+    }
+
     // Ctrl+E : montre le fichier dans l'Explorateur (galerie fermée pour le laisser voir)
     void RevealSelected()
     {
@@ -693,6 +804,35 @@ class Overlay : Window
         _ = Reload(false, dir);
     }
 
+    bool Counting => System.Text.RegularExpressions.Regex.IsMatch(status.Text, @"^\d+ / \d+");      // le texte est bien le compteur (pas « Chargement… »)
+
+    void EndJump()
+    {
+        if (!jumpBox.IsVisible) return;
+        jumpBox.Visibility = Visibility.Collapsed;
+        counter.Visibility = string.IsNullOrEmpty(status.Text) ? Visibility.Collapsed : Visibility.Visible;
+        Keyboard.ClearFocus(); Focus();      // les flèches reviennent à la galerie
+    }
+
+    // « 123 » : la carte n° 123 (compté comme le compteur) ; « p 3 » / « page 3 » : la page 3 (sources en ligne)
+    void JumpTo(string s)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(s.Trim().ToLowerInvariant(), @"^(p(age)?\s*)?(\d{1,7})$");
+        if (!m.Success || cards.Count == 0) return;
+        int n = int.Parse(m.Groups[3].Value);
+        if (m.Groups[1].Success)
+        {
+            if (Core.IsOffline(source) || loading || n < 1 || n == page) return;
+            int dir = Math.Sign(n - page);
+            page = n;
+            _ = Reload(false, dir);
+            return;
+        }
+        double t = Math.Clamp(n - 1, 0, cards.Count - 1);
+        if (Math.Abs(t - pos) > 6) pos = t - Math.Sign(t - pos) * 6;      // saut lointain : on part juste à côté, sans faire défiler des milliers de cartes
+        Go(t);
+    }
+
     void SetLoading(bool on) { loading = on; Busy(); }
 
     void Busy() => loadingBar.Visibility = applying ? Visibility.Visible : Visibility.Collapsed;      // pas de barre au chargement d'une liste (changement de source…), seulement pendant l'application d'un fond
@@ -735,7 +875,7 @@ class Overlay : Window
                     if (items.Count == 0) code = 4;
                 }
                 int so = SortOf("Local"); var unsorted = items;
-                if (so > 0) items = await Task.Run(() => SortLocal(unsorted, so), ct);
+                int seed = cfg.ShuffleSeed; if (so > 0) items = await Task.Run(() => SortLocal(unsorted, so, seed), ct);
                 if (items.Count == 0)
                 {
                     btn = "Ouvrir les paramètres"; act = openSettings;
@@ -755,14 +895,26 @@ class Overlay : Window
             }
             else if (source is Core.Fav or Core.Recent)
             {
-                int fs = SortOf(Core.Fav);
-                var src = source == Core.Fav ? (fs == 1 ? Library.Favorites.OrderByDescending(f => f.When) : fs == 2 ? Library.Favorites.OrderBy(f => f.When) : Library.Favorites.OrderBy(_ => Random.Shared.Next())).ToList() : Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key).ToList();
+                int fs = SortOf(Core.Fav); var favRnd = new Random(cfg.ShuffleSeed);
+                var src = source == Core.Fav ? (fs == 1 ? Library.Favorites.OrderByDescending(f => f.When) : fs == 2 ? Library.Favorites.OrderBy(f => f.When) : Library.Favorites.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).OrderBy(_ => favRnd.Next())).ToList() : Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key).ToList();
                 items = await Task.Run(() => src.Where(e => e.Exists).Select(e => e.ToItem())
                     .Where(i => q == "" || (i.Title ?? System.IO.Path.GetFileName(i.Local ?? "")).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList(), ct);
                 if (items.Count == 0)
                 {
                     title = q != "" ? "Aucun résultat pour « " + q + " »" : source == Core.Fav ? "Aucun favori" : "Aucun fond récent";
                     sub = source == Core.Fav ? "Dans la galerie, Ctrl+D ajoute le fond sélectionné aux favoris." : "Les fonds appliqués apparaîtront ici.";
+                    if (q != "") { btn = "Effacer la recherche"; act = ClearSearch; }
+                }
+            }
+            else if (source.StartsWith(Core.AlbumPrefix))
+            {
+                var files = cfg.Albums.TryGetValue(source[Core.AlbumPrefix.Length..], out var al) ? al.ToList() : new();
+                items = await Task.Run(() => files.Where(System.IO.File.Exists).Select(p => new Item { Local = p })
+                    .Where(i => q == "" || System.IO.Path.GetFileName(i.Local!).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList(), ct);
+                if (items.Count == 0)
+                {
+                    title = q != "" ? "Aucun résultat pour « " + q + " »" : "Album vide";
+                    sub = "Dans la galerie, Ctrl+K range l'image sélectionnée dans un album.";
                     if (q != "") { btn = "Effacer la recherche"; act = ClearSearch; }
                 }
             }
@@ -815,6 +967,12 @@ class Overlay : Window
         if (hasNext) cards.Add(MakeCard(new Item { Nav = 1 }, ct));
         // on arrive sur la première image (page suivante) ou la dernière (page précédente)
         pos = target = dir < 0 ? Math.Max(0, cards.Count - 1 - (hasNext ? 1 : 0)) : (prev && items.Count > 0 ? 1 : 0);
+        if (restoreAt != null && cards.Count > 0)      // réouverture : même fond sélectionné (sinon même rang)
+        {
+            int at = restoreAt == "" ? -1 : cards.FindIndex(c => c.It.Nav == 0 && c.It.Key == restoreAt);
+            pos = target = at >= 0 ? at : Math.Clamp(cfg.GalleryIndex, 0, cards.Count - 1);
+        }
+        restoreAt = null;
         SetLoading(false);
         Layout();
         if (firstShow || srcEnter != 0) { CascadeCards(firstShow ? 1 : srcEnter); firstShow = false; srcEnter = 0; }      // ouverture ou nouvelle source : les cartes arrivent en cascade
@@ -1096,28 +1254,40 @@ class Overlay : Window
     // Tout est hors du thread UI ; la barre de chargement reste visible pendant l'opération.
     async void Apply(Item it)
     {
+        if (choose != null) { Choose(it); return; }
         applyCts?.Cancel();
         var ct = (applyCts = new CancellationTokenSource()).Token;
         int v = ++applyVer;
         applying = true; Busy();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             bool we = it.Project != null;      // Wallpaper Engine : c'est lui qui affiche le fond (vidéo, scène, web…)
             status.Text = we || it.Local != null ? "Application…" : "Téléchargement…";
             string? image = we ? null : it.Local ?? await Core.Download(it, ct);
+            Motion.Step("téléchargement", sw);
             status.Text = "Application…";
             if (Motion.On && Motion.RecedeOn) await Peek(true);      // la galerie se retire : on voit le bureau changer de fond
+            Motion.Step("recul", sw);
             if (v != applyVer) return;
             var e = Entry.From(it, image);
             if (!we && screen >= 0 && screen < monitors.Count) e.Monitor = monitors[screen].Id;
             var p = await Walls.ApplyAsync(e, cfg, ct, t => status.Text = t);     // p : image servant à la couleur d'accent et au flou
+            Motion.Step("Walls.ApplyAsync", sw);
             if (v != applyVer) return;
             Core.SyncAccent(cfg, p);      // couleurs de Windows et paramètres ouverts : tout de suite
+            Motion.Step("accent", sw);
             if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
             status.Text = "Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
             Sfx.Play(Sfx.Kind.Apply);
             var swap = cfg.BlurLevel > 0 && peeked ? SwapBackdrop() : Task.CompletedTask;      // galerie restée visible : on garde la capture de l'ouverture
-            if (peeked) { await Task.Delay(1100); await swap; }      // le temps de voir le nouveau fond, puis la galerie revient
+            if (peeked)      // le temps de voir le nouveau fond, puis la galerie revient (plus tôt au premier clic ou à la première touche)
+            {
+                holdCts = new CancellationTokenSource();
+                try { await Task.Delay(1100, holdCts.Token); } catch (OperationCanceledException) { }
+                await swap;
+            }
+            Motion.Step("capture + attente", sw);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
@@ -1129,8 +1299,37 @@ class Overlay : Window
                 ShowEmpty("Impossible d'appliquer ce fond", ex is OperationCanceledException ? "Délai dépassé." : ex.Message, "OK", () => ShowEmpty(null, null, null, null));
             }
         }
-        finally { if (v == applyVer) { applying = false; Busy(); _ = Peek(false); } }
+        finally { if (v == applyVer) { applying = false; Busy(); _ = Peek(false).ContinueWith(_ => Motion.Step("retour", sw)); } }
     }
+
+    // Mode « choisir une image » : télécharge si besoin, passe le fichier à « choose », puis la galerie se ferme
+    async void Choose(Item it)
+    {
+        if (it.Project != null || it.Video != null) { status.Text = "Seules les images peuvent aller sur l'écran de verrouillage."; return; }
+        applyCts?.Cancel();
+        var ct = (applyCts = new CancellationTokenSource()).Token;
+        int v = ++applyVer;
+        applying = true; Busy();
+        try
+        {
+            status.Text = it.Local != null ? "Application…" : "Téléchargement…";
+            var file = it.Local ?? await Core.Download(it, ct);
+            if (v != applyVer) return;
+            status.Text = "Application…";
+            await choose!(file);
+            Sfx.Play(Sfx.Kind.Apply);
+            Close();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Log.Ex("Écran de verrouillage", ex);
+            if (v == applyVer) { status.Text = "Erreur"; ShowEmpty("Impossible de changer l'écran de verrouillage", ex.Message, "OK", () => ShowEmpty(null, null, null, null)); }
+        }
+        finally { if (v == applyVer) { applying = false; Busy(); } }
+    }
+
+    void Back() { holdCts?.Cancel(); _ = Peek(false); }
 
     Task Peek(bool away)
     {

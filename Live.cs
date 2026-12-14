@@ -129,41 +129,59 @@ static class Live
     }
 
     static Window? fadeWin;
+    static Grid? fadeGrid;
+    static int fadeVer;
+
+    /// <summary>Fondu en cours : Revealed = le nouveau fond est entièrement visible ; Close = à appeler une fois le vrai fond posé.</summary>
+    public sealed record Fade(Task Revealed, Func<Task> Close);
 
     /// <summary>Fondu enchaîné du fond d'écran (Windows le change d'un coup) : une fenêtre derrière les icônes montre l'ancien fond,
-    /// le nouveau apparaît par-dessus, puis le vrai fond est posé dessous et la fenêtre se retire. Retourne de quoi la fermer, ou null
-    /// (animations coupées, fond vidéo, mosaïque ou image illisible : changement direct, comme avant).</summary>
-    public static async Task<Func<Task>?> Crossfade(string? from, string to, int pos)
+    /// le nouveau apparaît par-dessus pendant que Windows pose le vrai fond dessous, puis la fenêtre se retire. Retourne dès que la
+    /// fenêtre couvre le bureau, ou null (animations coupées, fond vidéo, mosaïque ou image illisible : changement direct, comme avant).
+    /// Un fondu demandé pendant le précédent reprend sa fenêtre : la nouvelle image apparaît par-dessus ce qui est affiché, sans retour à l'ancien fond.</summary>
+    public static async Task<Fade?> Crossfade(string? from, string to, int pos)
     {
-        fadeWin?.Close(); fadeWin = null;
         var stretch = pos switch { 4 => Stretch.UniformToFill, 3 => Stretch.Uniform, 2 => Stretch.Fill, 0 => Stretch.None, _ => (Stretch?)null };
         if (!Motion.On || !Motion.WallFadeOn || media != null || stretch == null || from == null || !File.Exists(from) || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) { Log.Write($"Fondu sauté (animations {Motion.On}, vidéo {media != null}, ajustement {pos}, ancien « {from} »)"); return null; }
         var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
         static ImageSource? Load(string p, int w) { try { var bi = new System.Windows.Media.Imaging.BitmapImage(); bi.BeginInit(); bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; bi.DecodePixelWidth = w; bi.UriSource = new Uri(p); bi.EndInit(); bi.Freeze(); return bi; } catch { return null; } }
-        var (a, n) = await Task.Run(() => (Load(from, b.Width), Load(to, b.Width)));
-        if (a == null || n == null) return null;
-        var progman = FindWindow("Progman", null);
-        if (progman == IntPtr.Zero) return null;
+        int ver = ++fadeVer;      // ce fondu prend la main tout de suite : le précédent ne fermera plus la fenêtre pendant le chargement
+        void Drop() { if (ver == fadeVer) { fadeWin?.Close(); fadeWin = null; fadeGrid = null; } }
+        bool reuse = fadeWin != null;
+        var (a, n) = await Task.Run(() => (reuse ? null : Load(from, b.Width), Load(to, b.Width)));
+        if (n == null || ver != fadeVer) { Drop(); return null; }
         Image Pic(ImageSource s) => new() { Source = s, Stretch = stretch.Value, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        if (fadeWin == null)      // (le fondu précédent a pu se fermer pendant le chargement)
+        {
+            a ??= await Task.Run(() => Load(from, b.Width));
+            var progman = FindWindow("Progman", null);
+            if (a == null || progman == IntPtr.Zero || ver != fadeVer) { Drop(); return null; }
+            var grid = new Grid(); grid.Children.Add(Pic(a));
+            // Montée hors de l'écran : Show() la met d'abord au-dessus des applis, elle ne doit jamais y être vue
+            var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Background = Brushes.Black, Content = grid,
+                Left = -32000, Top = -32000, Width = b.Width, Height = b.Height };
+            var h = new WindowInteropHelper(w).EnsureHandle();
+            // Fenêtre ordinaire posée juste au-dessus du bureau, sous toutes les autres : sous Windows 11 24H2, une fenêtre enfant
+            // du bureau (Progman / WorkerW) ne s'affiche plus (pas de surface de rendu). Revers : elle couvre les icônes pendant le fondu.
+            SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x80 | 0x20 | 0x8000000);      // outil (pas dans Alt+Tab), clics vers le bureau, jamais active
+            var drawn = new TaskCompletionSource();
+            w.ContentRendered += (_, _) => drawn.TrySetResult();
+            w.Show();
+            await Task.WhenAny(drawn.Task, Task.Delay(300));      // première image dessinée : pas d'éclair noir en arrivant à l'écran
+            SetWindowPos(h, GetWindow(progman, 3), b.Left, b.Top, b.Width, b.Height, 0x0010);      // place et rang en un seul appel : GW_HWNDPREV, juste au-dessus du bureau
+            fadeWin = w; fadeGrid = grid;
+        }
         var top = Pic(n); top.Opacity = 0;
-        var grid = new Grid(); grid.Children.Add(Pic(a)); grid.Children.Add(top);
-        var w = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Background = Brushes.Black, Content = grid };
-        var h = new WindowInteropHelper(w).EnsureHandle();
-        // Fenêtre ordinaire posée juste au-dessus du bureau, sous toutes les autres : sous Windows 11 24H2, une fenêtre enfant
-        // du bureau (Progman / WorkerW) ne s'affiche plus (pas de surface de rendu). Revers : elle couvre les icônes pendant le fondu.
-        SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x80 | 0x20 | 0x8000000);      // outil (pas dans Alt+Tab), clics vers le bureau, jamais active
-        w.Left = b.Left; w.Top = b.Top; w.Width = b.Width; w.Height = b.Height;
-        w.Show();
-        SetWindowPos(h, GetWindow(progman, 3), b.Left, b.Top, b.Width, b.Height, 0x0010 | 0x0040);      // GW_HWNDPREV : juste au-dessus du bureau
-        fadeWin = w;
+        fadeGrid!.Children.Add(top);
         var shown = new TaskCompletionSource();
         Motion.Run(top, UIElement.OpacityProperty, 0, 1, Motion.Reveal, () => shown.TrySetResult(), Motion.Flow);
-        await Task.WhenAny(shown.Task, Task.Delay(1200));
-        return async () =>      // à appeler une fois le vrai fond posé : Windows a le temps de le dessiner sous la fenêtre
+        var revealed = Task.WhenAny(shown.Task, Task.Delay(1200));      // filet : une animation interrompue ne bloque jamais l'application
+        return new Fade(revealed, async () =>      // à appeler une fois le vrai fond posé
         {
-            await Task.Delay(800);      // mesuré : Windows redessine le bureau jusqu'à ~500 ms après avoir accepté le fond
-            w.Close(); if (fadeWin == w) fadeWin = null;
-        };
+            // 800 ms : mesuré, Windows redessine le bureau jusqu'à ~500 ms après avoir accepté le fond, et il ne signale pas la fin
+            await Task.WhenAll(revealed, Task.Delay(800));
+            Drop();      // seulement si aucun fondu plus récent n'a repris la fenêtre : sinon c'est lui qui la fermera
+        });
     }
 
     // Fenêtre « derrière les icônes » : WorkerW (méthode classique), ou son équivalent enfant de Progman (Windows 11 24H2).

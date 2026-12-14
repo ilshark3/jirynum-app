@@ -237,6 +237,13 @@ static class Walls
         catch { return Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop", "WallPaper", null) as string; }
     }
 
+    /// <summary>Change l'ajustement du fond actuel, tout de suite (Paramètres › Fonds d'écran › Ajustement).</summary>
+    public static void SetFit(int fit)
+    {
+        int pos = Fits[Math.Clamp(fit, 0, Fits.Length - 1)].Pos;
+        WithDw(dw => { dw.SetPosition(pos); return 0; });
+    }
+
     public static void SetWallpaper(string file, string? monitor, int fit)
     {
         int pos = Fits[Math.Clamp(fit, 0, Fits.Length - 1)].Pos;
@@ -248,6 +255,76 @@ static class Walls
         catch (Exception ex) { Log.Ex("IDesktopWallpaper (repli sur SystemParametersInfo)", ex); }
         if (!SystemParametersInfo(20, 0, file, 3))     // SPI_SETDESKWALLPAPER, tous les écrans
             throw new Exception("Windows a refusé ce fond d'écran (code " + Marshal.GetLastWin32Error() + ").");
+    }
+
+    // ---------- Écran de verrouillage : API WinRT (LockScreen) appelée directement par ses interfaces COM, sans paquet ----------
+    [DllImport("combase.dll")] static extern int RoGetActivationFactory(IntPtr cls, ref Guid iid, out IntPtr factory);
+    [DllImport("combase.dll", CharSet = CharSet.Unicode)] static extern int WindowsCreateString(string s, int len, out IntPtr h);
+    [DllImport("combase.dll")] static extern int WindowsDeleteString(IntPtr h);
+    [DllImport("combase.dll")] static extern IntPtr WindowsGetStringRawBuffer(IntPtr h, out uint len);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int PtrOut(IntPtr self, out IntPtr result);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int PtrInOut(IntPtr self, IntPtr arg, out IntPtr result);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int IntOut(IntPtr self, out int result);
+    const string LockCls = "Windows.System.UserProfile.LockScreen", LockIid = "3EE9D3AD-B607-40AE-B426-7631D9821269";      // ILockScreenStatics
+
+    /// <summary>Méthode n° i de l'interface COM p (0-2 IUnknown, 3-5 IInspectable, puis celles de l'interface, dans l'ordre des métadonnées de Windows).</summary>
+    static T Slot<T>(IntPtr p, int i) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(p), i * IntPtr.Size));
+    static void Hr(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
+    static IntPtr HStr(string s) { Hr(WindowsCreateString(s, s.Length, out var h)); return h; }
+    static IntPtr Factory(string cls, string iid)
+    {
+        var h = HStr(cls); var g = new Guid(iid);
+        try { Hr(RoGetActivationFactory(h, ref g, out var f)); return f; } finally { WindowsDeleteString(h); }
+    }
+    /// <summary>Attend la fin d'une opération WinRT en lisant son état (IAsyncInfo), sans rappel à implémenter.</summary>
+    static async Task Done(IntPtr op)
+    {
+        var g = new Guid("00000036-0000-0000-C000-000000000046");
+        Hr(Marshal.QueryInterface(op, in g, out var info));
+        try
+        {
+            int st;
+            while (true) { Hr(Slot<IntOut>(info, 7)(info, out st)); if (st != 0) break; await Task.Delay(20); }      // 0 en cours, 1 fini, 2 annulé, 3 erreur
+            if (st != 1) { Slot<IntOut>(info, 8)(info, out int err); Marshal.ThrowExceptionForHR(err < 0 ? err : unchecked((int)0x80004004)); }
+        }
+        finally { Marshal.Release(info); }
+    }
+
+    /// <summary>Image actuelle de l'écran de verrouillage, si c'est un fichier lisible (sinon null).</summary>
+    public static string? LockScreenFile()
+    {
+        IntPtr ls = IntPtr.Zero, uri = IntPtr.Zero, s = IntPtr.Zero;
+        try
+        {
+            ls = Factory(LockCls, LockIid);
+            Hr(Slot<PtrOut>(ls, 6)(ls, out uri));      // OriginalImageFile
+            if (uri == IntPtr.Zero) return null;
+            Hr(Slot<PtrOut>(uri, 6)(uri, out s));      // IUriRuntimeClass.AbsoluteUri
+            var text = Marshal.PtrToStringUni(WindowsGetStringRawBuffer(s, out uint n), (int)n);
+            return Uri.TryCreate(text, UriKind.Absolute, out var u) && u.IsFile && File.Exists(u.LocalPath) ? u.LocalPath : null;
+        }
+        catch (Exception ex) { Log.Ex("Écran de verrouillage", ex); return null; }
+        finally { if (s != IntPtr.Zero) WindowsDeleteString(s); foreach (var p in new[] { ls, uri }) if (p != IntPtr.Zero) Marshal.Release(p); }
+    }
+
+    /// <summary>Met une image locale (jpg, png…) sur l'écran de verrouillage. À appeler depuis le fil de l'interface (COM déjà prêt).</summary>
+    public static async Task SetLockScreen(string file)
+    {
+        file = await Task.Run(() => Compatible(file));
+        IntPtr sf = IntPtr.Zero, op = IntPtr.Zero, sfile = IntPtr.Zero, ls = IntPtr.Zero, act = IntPtr.Zero;
+        try
+        {
+            sf = Factory("Windows.Storage.StorageFile", "5984C710-DAF2-43C8-8BB4-A4D3EACFD03F");      // IStorageFileStatics
+            var h = HStr(file);
+            try { Hr(Slot<PtrInOut>(sf, 6)(sf, h, out op)); } finally { WindowsDeleteString(h); }      // GetFileFromPathAsync
+            await Done(op);
+            Hr(Slot<PtrOut>(op, 8)(op, out sfile));      // IAsyncOperation<StorageFile>.GetResults
+            ls = Factory(LockCls, LockIid);
+            Hr(Slot<PtrInOut>(ls, 8)(ls, sfile, out act));      // SetImageFileAsync
+            await Done(act);
+            Log.Write("Écran de verrouillage : " + file);
+        }
+        finally { foreach (var p in new[] { sf, op, sfile, ls, act }) if (p != IntPtr.Zero) Marshal.Release(p); }
     }
 
     /// <summary>Windows n'affiche de façon fiable que jpg, png et bmp : les autres formats (webp…) sont convertis en jpg dans le cache.</summary>
@@ -301,14 +378,24 @@ static class Walls
         else
         {
             if (e.Image == null || !File.Exists(e.Image)) throw new Exception("Fichier introuvable : " + e.Image);
-            Func<Task>? fade = null;
-            if (e.Monitor == null) try { fade = await Live.Crossfade(Current(), e.Image, Fits[Math.Clamp(cfg.Fit, 0, Fits.Length - 1)].Pos); } catch (Exception ex) { Log.Ex("Fondu du fond d'écran", ex); }
-            try { await Task.Run(() => Core.Apply(e.Image, cfg, e.Monitor, ct), ct); }
-            finally { if (fade != null) _ = fade(); }
+            Live.Fade? fade = null;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            if (e.Monitor == null) try { fade = await Live.Crossfade(Current(), e.Image, Fits[Math.Clamp(cfg.FitOf(e.Image), 0, Fits.Length - 1)].Pos); } catch (Exception ex) { Log.Ex("Fondu du fond d'écran", ex); }
+            Motion.Step("fondu monté", sw);
+            try
+            {
+                await Task.Run(() => Core.Apply(e.Image, cfg, e.Monitor, ct), ct);      // pendant l'apparition : le fondu cache le changement
+                Motion.Step("Core.Apply", sw);
+                if (fade != null) await fade.Revealed;      // la suite (accent, retour de la galerie) attend la fin de l'apparition
+                Motion.Step("fondu prêt", sw);
+            }
+            finally { if (fade != null) _ = fade.Close().ContinueWith(_ => Motion.Step("fondu fermé", sw)); }
             Live.Stop(); cfg.LiveVideo = "";       // seulement une fois l'image posée : pas d'écran noir si l'application échoue
         }
+        var sw2 = System.Diagnostics.Stopwatch.StartNew();
         try { cfg.Save(); } catch (Exception ex) { Log.Ex("Enregistrement de la configuration", ex); }
         if (remember) Library.AddHistory(e);
+        Motion.Step("config + historique", sw2);
         Log.Write("Fond appliqué : " + e.Name + (e.Monitor != null ? " (un écran)" : ""));
         return e.Project != null ? e.Preview : e.Image;
     }
