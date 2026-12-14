@@ -1390,7 +1390,8 @@ class MainWindow : Window
         DockPanel.SetDock(fold, Dock.Top);
         navCol.Children.Add(fold); navCol.Children.Add(navGrid);
         var navBox = new Border { Width = navW, Child = navCol, ClipToBounds = true };
-        if (navFrom >= 0 && Motion.On) Motion.Run(navBox, WidthProperty, navFrom, navW, Motion.Standard);      // la barre glisse vers sa nouvelle largeur
+        bool sliding = navFrom >= 0 && Motion.On;
+        if (sliding) Motion.Run(navBox, WidthProperty, navFrom, navW, Motion.Standard);      // la barre glisse vers sa nouvelle largeur
         navFrom = -1;
 
         var p = pages[current];
@@ -1417,6 +1418,9 @@ class MainWindow : Window
         // Bas de la barre : « Galerie », l'aperçu du fond actuel et ses couleurs (les paramètres se ferment et s'enregistrent : la galerie garde la main)
         var bottom = SideBottom(compact, mini, () => { Close(); OpenGallery?.Invoke(); });
         bottom.Margin = mini ? new Thickness(12, 12, 12, compact ? 8 : 12) : new Thickness(12, 12, 12 - side0, compact ? 8 : 12);      // le contenu commence 32 px après la barre : 12 - side0 laisse 12 px à droite, comme à gauche
+        // largeur finale dès le départ : pendant le glissement l'aperçu est dévoilé ou caché, jamais écrasé ; il apparaît en fondu
+        bottom.Width = navW - 24 + (mini ? 0 : side0); bottom.HorizontalAlignment = HorizontalAlignment.Left;
+        if (sliding) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Slow);
         var side = new Grid(); side.Children.Add(navBox); side.Children.Add(bottom);
         if (current != shownPage) { shownPage = current; Motion.Cascade(col, pageDir); }      // la nouvelle page arrive bloc par bloc, dans le sens de la navigation
         shownCol = col;
