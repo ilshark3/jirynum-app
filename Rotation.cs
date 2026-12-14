@@ -50,6 +50,11 @@ sealed class Rotation
             folder = IsDay(DateTime.Now) ? cfg.DayFolder : cfg.NightFolder;
             if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) folder = cfg.Folder;
         }
+        else if (cfg.RotateSource == 2 && cfg.Albums.TryGetValue(cfg.RotateAlbum, out var album))
+        {
+            var files = album.ToList(); var hid = new HashSet<string>(cfg.Hidden, StringComparer.OrdinalIgnoreCase);
+            return await Task.Run(() => files.Where(p => File.Exists(p) && !hid.Contains(p)).Select(p => new Entry { Key = p, Image = p }).ToList(), ct);
+        }
         else if (cfg.RotateSource == 1)
         {
             var favs = Library.Favorites.Select(Clone).ToList();
@@ -61,9 +66,17 @@ sealed class Rotation
 
     static Entry Clone(Entry e) => new() { Key = e.Key, Image = e.Image, Project = e.Project, Preview = e.Preview, Title = e.Title, Type = e.Type, Video = e.Video };
 
+    [System.Runtime.InteropServices.DllImport("shell32")] static extern int SHQueryUserNotificationState(out int state);
+    /// <summary>Plein écran (jeu, vidéo, présentation) ou batterie, selon les réglages : la minuterie attend, le fond changera après.</summary>
+    bool Held()
+    {
+        if (cfg.PauseOnBattery && System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Offline) return true;
+        return cfg.PauseFullscreen && SHQueryUserNotificationState(out var s) == 0 && s is 2 or 3 or 4;      // QUNS_BUSY, RUNNING_D3D_FULL_SCREEN, PRESENTATION_MODE
+    }
+
     async Task Tick()
     {
-        if (Paused || busy) return;
+        if (Paused || busy || Held()) return;      // avant jour / nuit : un passage manqué pendant la pause est rattrapé ensuite
         var now = DateTime.Now;
         bool phaseChange = false;
         if (cfg.DayNightOn)
@@ -119,7 +132,7 @@ sealed class Rotation
             var pool = await Pool(ct);
             if (pool.Count == 0)
             {
-                if (!quiet) Notify?.Invoke(cfg.RotateSource == 1 && !cfg.DayNightOn ? "Aucun favori pour l'instant (Ctrl+D dans la galerie)." : "Aucune image dans le dossier de fonds d'écran.");
+                if (!quiet) Notify?.Invoke(cfg.DayNightOn || cfg.RotateSource == 0 ? "Aucune image dans le dossier de fonds d'écran." : cfg.RotateSource == 1 ? "Aucun favori pour l'instant (Ctrl+D dans la galerie)." : "Album vide ou introuvable : choisis une autre source dans Paramètres › Rotation.");
                 return;
             }
             var monitors = cfg.RotatePerMonitor ? Walls.Monitors() : new();

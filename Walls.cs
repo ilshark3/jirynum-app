@@ -380,7 +380,7 @@ static class Walls
             if (e.Image == null || !File.Exists(e.Image)) throw new Exception("Fichier introuvable : " + e.Image);
             Live.Fade? fade = null;
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            if (e.Monitor == null) try { fade = await Live.Crossfade(Current(), e.Image, Fits[Math.Clamp(cfg.Fit, 0, Fits.Length - 1)].Pos); } catch (Exception ex) { Log.Ex("Fondu du fond d'écran", ex); }
+            if (e.Monitor == null) try { fade = await Live.Crossfade(Current(), e.Image, Fits[Math.Clamp(cfg.FitOf(e.Image), 0, Fits.Length - 1)].Pos); } catch (Exception ex) { Log.Ex("Fondu du fond d'écran", ex); }
             Motion.Step("fondu monté", sw);
             try
             {

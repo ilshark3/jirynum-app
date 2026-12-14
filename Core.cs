@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
@@ -46,6 +46,12 @@ public class Config
     public int RotateSource { get; set; }              // 0 dossier de fonds, 1 favoris
     public bool RotateShuffle { get; set; } = true;
     public bool RotatePerMonitor { get; set; }         // une image différente sur chaque écran
+    public string RotateAlbum { get; set; } = "";      // RotateSource 2 : album utilisé par la rotation
+    public bool PauseFullscreen { get; set; } = true;   // pas de rotation pendant un jeu, une vidéo ou une présentation en plein écran
+    public bool PauseOnBattery { get; set; }            // pas de rotation sur batterie
+    public Dictionary<string, List<string>> Albums { get; set; } = new();     // albums perso : nom -> images (chemins)
+    public Dictionary<string, int> FitFor { get; set; } = new();              // ajustement propre à une image (index dans Walls.FitNames) ; absente = Fit
+    public int FitOf(string? file) => file != null && FitFor.TryGetValue(file, out var f) ? f : Fit;
     // Jour / nuit : remplace la source de la rotation par un dossier selon l'heure (et change le fond au passage jour <-> nuit)
     public bool DayNightOn { get; set; }
     public string DayFolder { get; set; } = "";
@@ -66,7 +72,7 @@ public class Config
     public int SettingsDesign { get; set; }            // ancien choix Colonne / Tuiles : lu, plus utilisé (chaque style a sa mise en page)
     public bool SameStyle { get; set; } = true;        // même style et thème pour la galerie et les paramètres
     public Look? GalleryLook { get; set; }             // thème de la galerie quand SameStyle est faux
-    public bool Compact { get; set; } = true;
+    public bool Compact { get; set; }                  // faux par défaut : une nouvelle installation a les espaces normaux
     public bool Animations { get; set; } = true;      // fondus et transitions (paramètres et galerie)
     public bool Sounds { get; set; } = true;          // sons de l'interface (Sfx)
     public int SoundVolume { get; set; } = 100;       // volume des sons de l'interface, 0 à 100
@@ -103,6 +109,7 @@ public class Config
         c.keys = Secret.Unprotect(c.SecretKeys);
         if (c.Keys != null) foreach (var (k, v) in c.Keys) if (v != "") c.keys[k] = v;      // ancien format en clair
         if (c.Keys != null) { c.Keys = null; try { c.Save(); } catch { } }
+        c.FitFor = new(c.FitFor, StringComparer.OrdinalIgnoreCase);
         foreach (var l in c.MyThemes.Append(c.Look).Append(c.GalleryLook)) WallSwitch.Theme.Fix(l);      // anciens thèmes sans style : rattachés à un style
         return c;
     }
@@ -356,7 +363,8 @@ public static class Core
 
     public const string Fav = "Favoris", Recent = "Récents";
     /// <summary>Sources sans pagination ni appel réseau (filtrage instantané).</summary>
-    public static bool IsOffline(string src) => src is "Local" or WE or Fav or Recent;
+    public static bool IsOffline(string src) => src is "Local" or WE or Fav or Recent || src.StartsWith(AlbumPrefix);
+    public const string AlbumPrefix = "Album · ";      // sources « Album · Nom » de la galerie
 
     public static void OpenUrl(string url) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
 
@@ -365,6 +373,7 @@ public static class Core
         var l = new List<string> { "Local" };
         if (Library.Favorites.Count > 0) l.Add(Fav);
         if (Library.History.Count > 0) l.Add(Recent);
+        foreach (var a in c.Albums.Where(a => a.Value.Count > 0).Select(a => a.Key).OrderBy(a => a)) l.Add(AlbumPrefix + a);
         if (FindWE(c) != null) l.Add(WE);
         foreach (var s in Sources) l.Add(s.Name);      // sans clé : proposée quand même, la galerie dit qu'elle n'est pas initialisée
         return l;
@@ -382,7 +391,7 @@ public static class Core
         {
             ct.ThrowIfCancellationRequested();
             QuitWE(cfg);          // fond ne venant pas de Wallpaper Engine : on le ferme, sinon son fond animé resterait affiché par-dessus
-            Walls.SetWallpaper(file, monitor, cfg.Fit);
+            Walls.SetWallpaper(file, monitor, cfg.FitOf(path));
         }
     }
 

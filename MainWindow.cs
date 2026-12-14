@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -188,7 +188,7 @@ class MainWindow : Window
     int infoVer;
 
     // Rotation
-    readonly CheckBox rotOn = Switch(), rotShuffle = Switch(), rotPerScreen = Switch(), dayNight = Switch();
+    readonly CheckBox rotOn = Switch(), rotShuffle = Switch(), rotPerScreen = Switch(), dayNight = Switch(), pauseFull = Switch(), pauseBattery = Switch();
     readonly ComboBox rotEvery = Combo(), rotSrc = Combo(), minRes = Combo(), orient = Combo(), cacheMax = Combo();
     readonly TextBox dayFolder = new(), nightFolder = new();
     readonly TextBox dayStart = new() { Width = 70, TextAlignment = TextAlignment.Center }, nightStart = new() { Width = 70, TextAlignment = TextAlignment.Center };
@@ -437,8 +437,8 @@ class MainWindow : Window
         rotEvery.ItemsSource = Intervals.Select(m => L.T(Every(m))).ToArray();
         int ri = Array.IndexOf(Intervals, c.RotateMinutes);
         rotEvery.SelectedIndex = ri >= 0 ? ri : 3;
-        rotSrc.ItemsSource = new[] { "Dossier de fonds d'écran", "Favoris" }.Select(L.T).ToArray();
-        rotSrc.SelectedIndex = Math.Clamp(c.RotateSource, 0, 1);
+        FillRotSrc();
+        pauseFull.IsChecked = c.PauseFullscreen; pauseBattery.IsChecked = c.PauseOnBattery;
         dayNight.IsChecked = c.DayNightOn; dayFolder.Text = c.DayFolder; nightFolder.Text = c.NightFolder;
         dayStart.Text = c.DayStart; nightStart.Text = c.NightStart;
         minRes.ItemsSource = Core.Resolutions.Select(x => L.T(x.Name)).ToArray();
@@ -480,7 +480,7 @@ class MainWindow : Window
         AddHandler(LostKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) => { if (dirty && e.OriginalSource is TextBox) AutoSave(); }));
         Closing += (_, _) => { if (!resetDone && (dirty || autoSave.IsEnabled)) Save(); };
         // La rotation (menu de l'icône) et la disposition (Tab dans la galerie) changent aussi hors d'ici : relues au retour, sinon le prochain enregistrement remettrait l'ancienne valeur
-        Activated += (_, _) => { loading = true; rotOn.IsChecked = cfg.RotateOn; style.SelectedIndex = Math.Clamp(cfg.Style, 0, Overlay.Styles.Length - 1); loading = false; };
+        Activated += (_, _) => { loading = true; FillRotSrc(); FillAlbums(); rotOn.IsChecked = cfg.RotateOn; style.SelectedIndex = Math.Clamp(cfg.Style, 0, Overlay.Styles.Length - 1); loading = false; };
         // Le cadre du message n'apparaît que s'il y a un message
         L.Watch(msg, ShowMsgBox);
         foreach (var tb in new[] { msg, info, weInfo, cacheInfo, dupInfo, contrast }) L.Hook(tb);      // messages traduits en anglais
@@ -523,7 +523,7 @@ class MainWindow : Window
         reset.Click += (_, _) =>
         {
             if (MessageBox.Show(this, L.T("Rétablir tous les paramètres par défaut ? Tes favoris, ton historique, tes images, tes clés API et ton dossier de fonds sont gardés."), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            var d = new Config { Folder = cfg.Folder, WeFolder = cfg.WeFolder, SecretKeys = cfg.SecretKeys, FirstRunDone = true, PacksAsked = true, MyThemes = cfg.MyThemes, Hidden = cfg.Hidden, LiveVideo = cfg.LiveVideo };
+            var d = new Config { Folder = cfg.Folder, WeFolder = cfg.WeFolder, SecretKeys = cfg.SecretKeys, FirstRunDone = true, PacksAsked = true, MyThemes = cfg.MyThemes, Hidden = cfg.Hidden, LiveVideo = cfg.LiveVideo, Albums = cfg.Albums, FitFor = cfg.FitFor };
             foreach (var p in typeof(Config).GetProperties().Where(p => p.CanRead && p.CanWrite)) p.SetValue(cfg, p.GetValue(d));
             if (!SaveConfig()) return;
             foreach (var (id, k) in new[] { (HotkeyHost.Gallery, cfg.Hotkey), (HotkeyHost.Next, cfg.HotkeyNext), (HotkeyHost.Prev, cfg.HotkeyPrev), (HotkeyHost.Settings, cfg.HotkeySettings) }) hotkeys.Register(id, k);
@@ -622,7 +622,7 @@ class MainWindow : Window
         dupRes.Children.Add(dupInfo); dupRes.Children.Add(dupDelete);
         var favManage = Btn("Gérer les favoris");
         favManage.Click += (_, _) => { new FavWindow(cfg) { Owner = this }.ShowDialog(); FillFavStrip(); };
-        FillFavStrip();
+        FillFavStrip(); FillAlbums();
         var walls = new PageDef("Fonds d'écran", "", new[]
         {
             new Section("Dossier local", "", new[]
@@ -635,10 +635,12 @@ class MainWindow : Window
                 new Item("Fonds favoris", favCount, favManage),
                 new Item("", null, favStrip, true),
             }),
+            new Section("Albums", "\uE8F1", new[] { new Item("", null, albumList, true) }, "Dans la galerie, Ctrl+K range l'image sélectionnée dans un album. Un album peut servir à la rotation"),
             new Section("Écran de verrouillage", "\uE72E", new[] { new Item("", null, LockScreenRow(), true) }),
             new Section("Affichage", "", new[]
             {
                 new Item("Ajustement de l'image à l'écran", "Remplir recadre, Ajuster montre tout, Étendre couvre tous les écrans", fit),
+                new Item("Ajustement d'une seule image", "Dans la galerie, Ctrl+J change l'ajustement de l'image sélectionnée, sans toucher aux autres", null),
             }),
             new Section("Nettoyage", "", new[]
             {
@@ -666,6 +668,8 @@ class MainWindow : Window
                 new Item("Images utilisées", "Favoris : Ctrl+D dans la galerie", rotSrc),
                 new Item("Ordre aléatoire", "Chaque image passe une fois avant de revenir", rotShuffle),
                 new Item("Une image différente sur chaque écran", screens < 2 ? "Un seul écran détecté" : null, rotPerScreen),
+                new Item("Pause pendant le plein écran", "Jeu, vidéo ou présentation en plein écran : le fond attend la fin", pauseFull),
+                new Item("Pause sur batterie", "Ordinateur portable débranché : pas de changement automatique", pauseBattery),
                 new Item("Changer de fond maintenant", "Aussi depuis le menu de l'icône de notification", now),
             }),
             new Section("Jour et nuit", "", new[]
@@ -1014,6 +1018,41 @@ class MainWindow : Window
             tile.MouseLeftButtonUp += (_, _) => _ = SetWallpaper(it);
             favStrip.Children.Add(tile);
             _ = Task.Run(() => Core.Thumb(it, ct), ct).ContinueWith(t => { if (t.IsCompletedSuccessfully) img.Source = t.Result; }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+    }
+
+    // Albums : la liste (nom, nombre d'images, Supprimer) ; la rotation peut tirer ses images d'un album
+    readonly StackPanel albumList = new();
+    List<string> AlbumNames() => cfg.Albums.Keys.OrderBy(a => a).ToList();
+    void FillRotSrc()
+    {
+        var names = AlbumNames();
+        rotSrc.ItemsSource = new[] { L.T("Dossier de fonds d'écran"), L.T("Favoris") }.Concat(names.Select(a => L.T("Album : ") + a)).ToArray();
+        int i = names.IndexOf(cfg.RotateAlbum);
+        rotSrc.SelectedIndex = cfg.RotateSource == 2 && i >= 0 ? 2 + i : Math.Clamp(cfg.RotateSource, 0, 1);
+    }
+    void FillAlbums()
+    {
+        albumList.Children.Clear();
+        if (cfg.Albums.Count == 0) { albumList.Children.Add(Small(new TextBlock { Text = L.T("Aucun album pour l'instant") })); return; }
+        foreach (var name in AlbumNames())
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            var del = Btn("Supprimer");
+            DockPanel.SetDock(del, Dock.Right);
+            AutomationProperties.SetName(del, L.T("Supprimer") + " " + name);
+            del.Click += (_, _) =>
+            {
+                if (MessageBox.Show(this, string.Format(L.T("Supprimer l'album « {0} » ? Les images restent sur le disque."), name), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                cfg.Albums.Remove(name);
+                if (cfg.RotateSource == 2 && cfg.RotateAlbum == name) { cfg.RotateSource = 0; cfg.RotateAlbum = ""; }
+                SaveConfig(); loading = true; FillRotSrc(); loading = false; FillAlbums();
+            };
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(new TextBlock { Text = name });
+            info.Children.Add(Small(new TextBlock { Text = string.Format(L.T("{0} image(s)"), cfg.Albums[name].Count) }));
+            row.Children.Add(del); row.Children.Add(info);
+            albumList.Children.Add(row);
         }
     }
 
@@ -1672,10 +1711,11 @@ class MainWindow : Window
         {
             cfg.Fit = Math.Max(0, fit.SelectedIndex);
             int f = cfg.Fit;
-            _ = Task.Run(() => { try { Walls.SetFit(f); } catch (Exception ex) { Log.Ex("Ajustement du fond", ex); } });
+            if (!cfg.FitFor.ContainsKey(Library.Current?.Image ?? "")) _ = Task.Run(() => { try { Walls.SetFit(f); } catch (Exception ex) { Log.Ex("Ajustement du fond", ex); } });      // le fond actuel a son propre ajustement : il le garde
         }
         cfg.RotateOn = rotOn.IsChecked == true; cfg.RotateShuffle = rotShuffle.IsChecked == true; cfg.RotatePerMonitor = rotPerScreen.IsChecked == true;
-        cfg.RotateMinutes = Intervals[Math.Max(0, rotEvery.SelectedIndex)]; cfg.RotateSource = Math.Max(0, rotSrc.SelectedIndex);
+        cfg.RotateMinutes = Intervals[Math.Max(0, rotEvery.SelectedIndex)]; cfg.RotateSource = Math.Min(2, Math.Max(0, rotSrc.SelectedIndex)); if (rotSrc.SelectedIndex >= 2) cfg.RotateAlbum = AlbumNames()[rotSrc.SelectedIndex - 2];
+        cfg.PauseFullscreen = pauseFull.IsChecked == true; cfg.PauseOnBattery = pauseBattery.IsChecked == true;
         cfg.DayNightOn = dayNight.IsChecked == true; cfg.DayFolder = dayFolder.Text.Trim(); cfg.NightFolder = nightFolder.Text.Trim();
         cfg.DayStart = dayStart.Text.Trim(); cfg.NightStart = nightStart.Text.Trim();
         cfg.MinRes = Math.Max(0, minRes.SelectedIndex); cfg.Orientation = Math.Max(0, orient.SelectedIndex);

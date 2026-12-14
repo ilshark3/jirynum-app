@@ -367,6 +367,7 @@ class Overlay : Window
         new("random", "Fond au hasard", "Ctrl+R"), new("reveal", "Montrer dans l'Explorateur", "Ctrl+E"),
         new("delete", "Mettre à la corbeille", "Delete"), new("layout", "Changer de disposition", "Tab"),
         new("search", "Aller à la recherche", "Ctrl+F"), new("hide", "Exclure de la rotation / remettre", "Ctrl+H"), new("prevpage", "Page précédente", "PageUp"), new("nextpage", "Page suivante", "PageDown"),
+        new("album", "Ranger dans un album", "Ctrl+K"), new("fit", "Ajustement de cette image", "Ctrl+J"),
     };
     internal static string KeyOf(Config c, string id) => c.GalleryKeys.TryGetValue(id, out var k) ? k : GalleryKeys.First(g => g.Id == id).Default;
 
@@ -431,6 +432,8 @@ class Overlay : Window
             case "hide": ToggleHidden(); break;
             case "prevpage": ChangePage(-1); break;
             case "nextpage": ChangePage(1); break;
+            case "album": OpenAlbums(); break;
+            case "fit": CycleFit(); break;
         }
         e.Handled = true;
     }
@@ -669,6 +672,33 @@ class Overlay : Window
         capSel = -1; Layout();
     }
 
+    // Ctrl+K : range l'image locale dans un ou plusieurs albums (petite fenêtre : cases à cocher + nouvel album)
+    void OpenAlbums()
+    {
+        var f = Current()?.It.Local;
+        if (f == null) { status.Text = "Seules les images sur le disque vont dans un album (Ctrl+D les garde d'abord en favori)."; return; }
+        new AlbumWindow(cfg, f) { Owner = this }.ShowDialog();
+        Activate();
+        if (source.StartsWith(Core.AlbumPrefix)) _ = Reload(false);      // image retirée de l'album affiché
+    }
+
+    // Ctrl+J : ajustement propre à cette image (par défaut, puis chaque ajustement) ; le fond actuel suit tout de suite
+    void CycleFit()
+    {
+        var f = Current()?.It.Local;
+        if (f == null) { status.Text = "Seules les images sur le disque ont leur propre ajustement."; return; }
+        int n = Walls.Fits.Length, next = cfg.FitFor.TryGetValue(f, out var cur) ? cur + 1 : 0;
+        if (next == cfg.Fit) next++;      // même valeur que le réglage général : rien à retenir
+        if (next >= n) cfg.FitFor.Remove(f); else cfg.FitFor[f] = next;
+        try { cfg.Save(); } catch (Exception ex) { Log.Ex("Ajustement par image", ex); }
+        status.Text = cfg.FitFor.TryGetValue(f, out var v) ? L.T("Ajustement de cette image : ") + L.T(Walls.FitNames[v]) : L.T("Ajustement par défaut pour cette image");
+        if (string.Equals(Library.Current?.Image, f, StringComparison.OrdinalIgnoreCase))
+        {
+            int fit = cfg.FitOf(f);
+            _ = Task.Run(() => { try { Walls.SetFit(fit); } catch (Exception ex) { Log.Ex("Ajustement du fond", ex); } });
+        }
+    }
+
     // Ctrl+E : montre le fichier dans l'Explorateur (galerie fermée pour le laisser voir)
     void RevealSelected()
     {
@@ -813,6 +843,18 @@ class Overlay : Window
                 {
                     title = q != "" ? "Aucun résultat pour « " + q + " »" : source == Core.Fav ? "Aucun favori" : "Aucun fond récent";
                     sub = source == Core.Fav ? "Dans la galerie, Ctrl+D ajoute le fond sélectionné aux favoris." : "Les fonds appliqués apparaîtront ici.";
+                    if (q != "") { btn = "Effacer la recherche"; act = ClearSearch; }
+                }
+            }
+            else if (source.StartsWith(Core.AlbumPrefix))
+            {
+                var files = cfg.Albums.TryGetValue(source[Core.AlbumPrefix.Length..], out var al) ? al.ToList() : new();
+                items = await Task.Run(() => files.Where(System.IO.File.Exists).Select(p => new Item { Local = p })
+                    .Where(i => q == "" || System.IO.Path.GetFileName(i.Local!).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList(), ct);
+                if (items.Count == 0)
+                {
+                    title = q != "" ? "Aucun résultat pour « " + q + " »" : "Album vide";
+                    sub = "Dans la galerie, Ctrl+K range l'image sélectionnée dans un album.";
                     if (q != "") { btn = "Effacer la recherche"; act = ClearSearch; }
                 }
             }
