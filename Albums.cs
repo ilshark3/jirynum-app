@@ -81,10 +81,15 @@ sealed class AlbumManager : Window
     readonly StackPanel tabs = new();
     readonly WrapPanel grid = new() { Margin = new Thickness(18, 0, 18, 0), HorizontalAlignment = HorizontalAlignment.Center };
     readonly ScrollViewer scroll;
-    readonly TextBlock heading = new() { FontSize = 34, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly TextBlock heading = new() { FontSize = 28, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly TextBlock sub = MainWindow.Small(new TextBlock { Margin = new Thickness(0, 2, 0, 0) });
     readonly TextBlock info = new() { VerticalAlignment = VerticalAlignment.Center, Opacity = .75, Margin = new Thickness(12, 0, 12, 0) };
-    readonly ComboBox view = new() { Width = 230, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBox search = new() { Width = 220, VerticalAlignment = VerticalAlignment.Center };
+    // Filtres : ce qu'on parcourt, appartenance à l'album, couleur dominante, ordre, nom
+    readonly ComboBox view = Pick(180), member = Pick(170), color = Pick(150), sort = Pick(160);
+    readonly TextBox search = new() { MinWidth = 140, VerticalAlignment = VerticalAlignment.Center };
+    readonly Grid emptyBox = new() { Visibility = Visibility.Collapsed };
+    UIElement main = null!, nav = null!;
+    static ComboBox Pick(double w) => new() { Width = w, Margin = new Thickness(0, 0, 8, 8), VerticalAlignment = VerticalAlignment.Center };
     readonly Button prev = MainWindow.Btn("Page précédente"), next = MainWindow.Btn("Page suivante"), rename = MainWindow.Btn("Renommer"), delete = MainWindow.Btn("Supprimer"), files = MainWindow.Btn("Ajouter des fichiers…");
     readonly DispatcherTimer typing = new() { Interval = TimeSpan.FromMilliseconds(350) };
     string? album;
@@ -97,7 +102,7 @@ sealed class AlbumManager : Window
         cfg = c;
         MainWindow.Paint(this, Theme.From(Theme.GalleryLook(c)));
         Title = L.T("Jirynum – Albums");
-        Width = 1180; Height = 780; MinWidth = 900; MinHeight = 480;
+        Width = 1180; Height = 780; MinWidth = 1100; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         L.Hook(info);
         album = select != null && cfg.Albums.ContainsKey(select) ? select : cfg.Albums.Keys.OrderBy(a => a).FirstOrDefault();
@@ -106,16 +111,33 @@ sealed class AlbumManager : Window
         search.TextChanged += (_, _) => { hint.Visibility = search.Text == "" ? Visibility.Visible : Visibility.Collapsed; typing.Stop(); typing.Start(); };
         typing.Tick += (_, _) => { typing.Stop(); _ = Load(true); };
         System.Windows.Automation.AutomationProperties.SetName(search, L.T("Rechercher"));
-        view.ItemsSource = new[] { "Images de l'album", "Dossier de fonds d'écran", "Favoris" }.Select(L.T).ToArray();
+        view.ItemsSource = new[] { "Images de l'album", "Mon dossier", "Mes favoris" }.Select(L.T).ToArray();
         view.SelectedIndex = 0;
         System.Windows.Automation.AutomationProperties.SetName(view, L.T("Afficher"));
-        view.SelectionChanged += (_, _) => _ = Load(true);
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        rename.Margin = delete.Margin = new Thickness(8, 0, 0, 0);
-        tools.Children.Add(view); tools.Children.Add(new Grid { Children = { search, hint } }); tools.Children.Add(rename); tools.Children.Add(delete);
-        var head = new DockPanel { Margin = new Thickness(32, 24, 32, 20) };
-        DockPanel.SetDock(tools, Dock.Right);
-        head.Children.Add(tools); head.Children.Add(heading);
+        member.ItemsSource = new[] { "Toutes les images", "Hors de l'album", "Déjà dans l'album" }.Select(L.T).ToArray();
+        color.ItemsSource = Core.Colors.Select((x, i) => L.T(i == 0 ? "Toutes les couleurs" : x.Name)).ToArray();
+        sort.ItemsSource = new[] { "Trier par nom", "Plus récentes", "Plus anciennes", "Au hasard" }.Select(L.T).ToArray();
+        member.SelectedIndex = color.SelectedIndex = sort.SelectedIndex = 0;
+        foreach (var (cb, n) in new[] { (view, "Afficher"), (member, "Images dans l'album"), (color, "Couleur"), (sort, "Ordre") })
+        {
+            System.Windows.Automation.AutomationProperties.SetName(cb, L.T(n));
+            cb.ToolTip = L.T(n);
+            if (cb != view) cb.SelectionChanged += (_, _) => { if (IsLoaded) _ = Load(true); };
+        }
+        view.SelectionChanged += (_, _) => { member.IsEnabled = view.SelectedIndex != 0; _ = Load(true); };      // l'album n'a que des images « dedans »
+        member.IsEnabled = false;
+        // En-tête : nom de l'album et nombre d'images, actions à droite ; dessous, la rangée de filtres
+        var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+        rename.Margin = new Thickness(0, 0, 8, 0);
+        acts.Children.Add(rename); acts.Children.Add(delete);
+        var titles = new StackPanel(); titles.Children.Add(heading); titles.Children.Add(sub);
+        var head = new DockPanel { Margin = new Thickness(32, 24, 32, 16) };
+        DockPanel.SetDock(acts, Dock.Right);
+        head.Children.Add(acts); head.Children.Add(titles);
+        var filters = new DockPanel { Margin = new Thickness(32, 0, 32, 8) };      // une seule rangée : la recherche prend la place qui reste
+        foreach (var cb in new[] { view, member, color, sort }) { DockPanel.SetDock(cb, Dock.Left); filters.Children.Add(cb); }
+        filters.Children.Add(new Grid { Children = { search, hint }, Margin = new Thickness(0, 0, 0, 8), VerticalAlignment = VerticalAlignment.Center });
+        var top = new StackPanel(); top.Children.Add(head); top.Children.Add(filters);
 
         rename.Click += (_, _) =>
         {
@@ -156,29 +178,47 @@ sealed class AlbumManager : Window
 
         scroll = new ScrollViewer { Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var root = new DockPanel();
-        DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom);
-        root.Children.Add(head); root.Children.Add(foot); root.Children.Add(scroll);
-        var create = MainWindow.Btn("Nouvel album");
-        create.Margin = new Thickness(12, 12, 12, 16);
-        create.Click += (_, _) =>
+        DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom);
+        root.Children.Add(top); root.Children.Add(foot); root.Children.Add(scroll);
+        void Create()
         {
             if (Ask(this, cfg, "Nouvel album", "") is not { } n) return;
             if (!cfg.Albums.ContainsKey(n)) cfg.Albums[n] = new();
             album = n; Save(); BuildTabs(); view.SelectedIndex = 1;      // album neuf : on montre tout de suite les images à y mettre
             _ = Load(true);
-        };
-        var nav = new DockPanel { Width = 240, Margin = new Thickness(0, 16, 0, 0) };
+        }
+        var create = MainWindow.Btn("Nouvel album");
+        create.Margin = new Thickness(12, 12, 12, 16);
+        create.Click += (_, _) => Create();
+        var navPanel = new DockPanel { Width = 240, Margin = new Thickness(0, 16, 0, 0) };
         DockPanel.SetDock(create, Dock.Bottom);
-        nav.Children.Add(create); nav.Children.Add(new ScrollViewer { Content = tabs, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        DockPanel.SetDock(nav, Dock.Left);
-        var body = new DockPanel(); body.Children.Add(nav); body.Children.Add(root);
-        Content = body;
+        navPanel.Children.Add(create); navPanel.Children.Add(new ScrollViewer { Content = tabs, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        DockPanel.SetDock(navPanel, Dock.Left);
+        main = root; nav = navPanel;
+
+        // Aucun album : un seul message au centre, avec le bouton pour commencer (pas de filtres ni de pages vides)
+        var hello = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 420 };
+        var icon = MainWindow.Glyph("", 44); icon.Opacity = .5; icon.Margin = new Thickness(0, 0, 0, 16);
+        hello.Children.Add(icon);
+        hello.Children.Add(new TextBlock { Text = L.T("Aucun album pour l'instant"), FontSize = 22, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+        hello.Children.Add(MainWindow.Small(new TextBlock { Text = L.T("Un album regroupe les fonds que tu choisis : par thème, par humeur… Il peut ensuite servir à la rotation."), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 8, 0, 20) }));
+        var first = MainWindow.Btn("Créer un album");
+        first.HorizontalAlignment = HorizontalAlignment.Center;
+        first.SetResourceReference(BackgroundProperty, "WsAccent"); first.SetResourceReference(ForegroundProperty, "WsOnAccent");
+        first.Click += (_, _) => Create();
+        hello.Children.Add(first);
+        emptyBox.Children.Add(hello);
+
+        var body = new DockPanel(); body.Children.Add(navPanel); body.Children.Add(root);
+        Content = new Grid { Children = { body, emptyBox } };
 
         BuildTabs();
         Loaded += async (_, _) => await Load(true);
         Closed += (_, _) => cts?.Cancel();
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
+
+    static string Count(int n) => n == 0 ? L.T("Vide pour l'instant : clique sur des images pour les ajouter") : string.Format(L.T("{0} image(s)"), n);
 
     void Save() { try { cfg.Save(); } catch (Exception ex) { Log.Ex("Albums", ex); info.Text = "⚠ " + ex.Message; } }
 
@@ -209,17 +249,28 @@ sealed class AlbumManager : Window
         cts?.Cancel();
         var ct = (cts = new CancellationTokenSource()).Token;
         bool has = album != null;
-        heading.Text = has ? album! : L.T("Aucun album");
-        foreach (var e in new UIElement[] { view, search, rename, delete, files }) e.IsEnabled = has;
-        if (!has) { grid.Children.Clear(); all.Clear(); prev.IsEnabled = next.IsEnabled = false; info.Text = "Crée un album avec « Nouvel album », en bas à gauche."; return; }
-        info.Text = "Chargement…";
-        var q = search.Text.Trim(); int v = view.SelectedIndex; var folder = cfg.Folder;
+        emptyBox.Visibility = has ? Visibility.Collapsed : Visibility.Visible;
+        main.Visibility = nav.Visibility = has ? Visibility.Visible : Visibility.Hidden;
+        if (!has) { grid.Children.Clear(); all.Clear(); return; }
+        heading.Text = album!;
         var inside = cfg.Albums[album!].ToList();
+        sub.Text = Count(inside.Count);
+        info.Text = "Chargement…";
+        var q = search.Text.Trim(); int v = view.SelectedIndex, m = v == 0 ? 0 : member.SelectedIndex, col = color.SelectedIndex, so = sort.SelectedIndex; var folder = cfg.Folder;
         var favs = Library.Favorites.Where(f => f.Exists).Select(f => f.ToItem()).Where(i => i.Local != null).ToList();
+        var set = new HashSet<string>(inside, StringComparer.OrdinalIgnoreCase);
         try
         {
-            all = await Task.Run(() => (v == 0 ? inside.Where(System.IO.File.Exists).Select(p => new Item { Local = p }).ToList() : v == 1 ? Core.ListImages(folder) : favs)
-                .Where(i => q == "" || System.IO.Path.GetFileName(i.Local!).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList(), ct);
+            var list = await Task.Run(() => (v == 0 ? inside.Where(System.IO.File.Exists).Select(p => new Item { Local = p }).ToList() : v == 1 ? Core.ListImages(folder) : favs)
+                .Where(i => q == "" || System.IO.Path.GetFileName(i.Local!).Contains(q, StringComparison.OrdinalIgnoreCase))
+                .Where(i => m == 0 || set.Contains(i.Local!) == (m == 2)).ToList(), ct);
+            if (col > 0 && list.Count > 0)      // couleur dominante : calculée une fois puis gardée en cache (même analyse que la galerie)
+            {
+                int n = list.Count; var src = list;
+                var prog = new Progress<int>(d => { if (!ct.IsCancellationRequested) info.Text = L.T("Analyse des couleurs… " + d + " / " + n); });
+                list = await Task.Run(() => Core.FilterByColor(src, col, ((IProgress<int>)prog).Report, ct), ct);
+            }
+            all = so > 0 ? await Task.Run(() => Overlay.SortLocal(list, so), ct) : list;
         }
         catch (OperationCanceledException) { return; }
         if (first) page = 1;
@@ -234,7 +285,7 @@ sealed class AlbumManager : Window
         page = Math.Clamp(page, 1, pages);
         prev.IsEnabled = page > 1; next.IsEnabled = page < pages;
         grid.Children.Clear(); scroll.ScrollToTop();
-        info.Text = all.Count == 0 ? (view.SelectedIndex == 0 ? "Album vide : choisis « Dossier de fonds d'écran » ou « Favoris » dans Afficher, puis clique sur des images." : "Aucune image ici.")
+        info.Text = all.Count == 0 ? (view.SelectedIndex == 0 ? "Album vide : choisis « Mon dossier » ou « Mes favoris » dans la première liste, puis clique sur des images." : "Aucune image ici.")
             : L.T("Page " + page + " / " + pages) + " · " + string.Format(L.T("{0} image(s)"), all.Count);
         var gate = new SemaphoreSlim(4);      // miniatures : 4 à la fois
         foreach (var it in all.Skip((page - 1) * PerPage).Take(PerPage)) grid.Children.Add(Tile(it, gate, ct));
@@ -271,7 +322,7 @@ sealed class AlbumManager : Window
         {
             Sfx.Play(Sfx.Kind.Clic);
             if (In()) list.RemoveAll(f => string.Equals(f, file, StringComparison.OrdinalIgnoreCase)); else list.Add(file);
-            Save(); Mark(); BuildTabs();      // la tuile reste affichée : un second clic annule
+            Save(); Mark(); BuildTabs(); sub.Text = Count(list.Count);      // la tuile reste affichée : un second clic annule
         };
         _ = LoadThumb();
         async Task LoadThumb()
