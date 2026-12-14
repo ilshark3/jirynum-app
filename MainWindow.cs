@@ -1367,6 +1367,8 @@ class MainWindow : Window
     readonly ScaleTransform zoom = new();
     void Zoom() { zoom.ScaleX = zoom.ScaleY = Math.Clamp(Math.Min(ActualWidth / 1300, ActualHeight / 820), 1, 1.25) * UiScales[Math.Max(0, uiScale.SelectedIndex)] / 100; }
 
+    internal void Refresh() => Render();      // ex. mise à jour trouvée pendant que les paramètres sont ouverts
+
     void Render()
     {
         rendered = look.Style;

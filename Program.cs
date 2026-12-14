@@ -248,6 +248,16 @@ static class Program
         void Quit() { Live.Stop(); tray.Visible = false; hk.Dispose(); app.Shutdown(); }
         menu.Items.Add("Quitter", null, (_, _) => Quit());
         Setup.Quit = Quit;
+        // Mise à jour trouvée : une notification (un clic dessus lance la mise à jour) et les paramètres ouverts affichent tout de suite la section
+        bool updTip = false;
+        Setup.Found += () => app.Dispatcher.BeginInvoke(() =>
+        {
+            tray.ShowBalloonTip(8000, "Jirynum", string.Format(L.T("Version {0} disponible : clique ici pour mettre à jour."), Setup.Available), Forms.ToolTipIcon.Info);
+            updTip = true;
+            main?.Refresh();
+        });
+        tray.BalloonTipClicked += (_, _) => { if (updTip) { updTip = false; _ = Setup.Apply(); } };
+        tray.BalloonTipClosed += (_, _) => updTip = false;
         var update = new Forms.ToolStripMenuItem("") { Visible = false };
         update.Click += (_, _) => _ = Setup.Apply();
         menu.Items.Insert(0, update);
