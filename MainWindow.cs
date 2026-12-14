@@ -623,6 +623,8 @@ class MainWindow : Window
         var favManage = Btn("Gérer les favoris");
         favManage.Click += (_, _) => { new FavWindow(cfg) { Owner = this }.ShowDialog(); FillFavStrip(); };
         FillFavStrip(); FillAlbums();
+        var albumManage = Btn("Gérer les albums");
+        albumManage.Click += (_, _) => OpenAlbums(null);
         var walls = new PageDef("Fonds d'écran", "", new[]
         {
             new Section("Dossier local", "", new[]
@@ -635,7 +637,7 @@ class MainWindow : Window
                 new Item("Fonds favoris", favCount, favManage),
                 new Item("", null, favStrip, true),
             }),
-            new Section("Albums", "\uE8F1", new[] { new Item("", null, albumList, true) }, "Dans la galerie, Ctrl+K range l'image sélectionnée dans un album. Un album peut servir à la rotation"),
+            new Section("Albums", "\uE8F1", new[] { new Item("Mes albums", "Créer, renommer, ajouter ou retirer des images", albumManage), new Item("", null, albumList, true) }, "Dans la galerie, Ctrl+K range l'image sélectionnée dans un album. Un album peut servir à la rotation"),
             new Section("Écran de verrouillage", "\uE72E", new[] { new Item("", null, LockScreenRow(), true) }),
             new Section("Affichage", "", new[]
             {
@@ -1031,6 +1033,12 @@ class MainWindow : Window
         int i = names.IndexOf(cfg.RotateAlbum);
         rotSrc.SelectedIndex = cfg.RotateSource == 2 && i >= 0 ? 2 + i : Math.Clamp(cfg.RotateSource, 0, 1);
     }
+    void OpenAlbums(string? name)
+    {
+        Save();      // la rotation lit cfg : les réglages en cours sont gardés avant
+        new AlbumManager(cfg, name) { Owner = this }.ShowDialog();
+        loading = true; FillRotSrc(); loading = false; FillAlbums();
+    }
     void FillAlbums()
     {
         albumList.Children.Clear();
@@ -1040,6 +1048,11 @@ class MainWindow : Window
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             var del = Btn("Supprimer");
             DockPanel.SetDock(del, Dock.Right);
+            var open = Btn("Ouvrir");
+            open.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(open, Dock.Right);
+            AutomationProperties.SetName(open, L.T("Ouvrir") + " " + name);
+            open.Click += (_, _) => OpenAlbums(name);
             AutomationProperties.SetName(del, L.T("Supprimer") + " " + name);
             del.Click += (_, _) =>
             {
@@ -1051,7 +1064,7 @@ class MainWindow : Window
             var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             info.Children.Add(new TextBlock { Text = name });
             info.Children.Add(Small(new TextBlock { Text = string.Format(L.T("{0} image(s)"), cfg.Albums[name].Count) }));
-            row.Children.Add(del); row.Children.Add(info);
+            row.Children.Add(del); row.Children.Add(open); row.Children.Add(info);
             albumList.Children.Add(row);
         }
     }

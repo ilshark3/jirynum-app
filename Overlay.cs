@@ -281,7 +281,7 @@ class Overlay : Window
         }
         row.Children.Add(sourceBtn); row.Children.Add(Sep());
         row.Children.Add(pill); row.Children.Add(colorBtn); row.Children.Add(sortBtn); row.Children.Add(Sep());
-        row.Children.Add(styleBtn); row.Children.Add(IconBtn("\uE734", "Favoris", "Choisir les favoris", OpenFavs)); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
+        row.Children.Add(styleBtn); row.Children.Add(IconBtn("\uE734", "Favoris", "Choisir les favoris", OpenFavs)); row.Children.Add(IconBtn("\uE8F1", "Albums", "Gérer les albums", OpenAlbumManager)); row.Children.Add(screenBtn); row.Children.Add(storeBtn); row.Children.Add(Sep());
         row.Children.Add(IconBtn("", "", "Paramètres", openSettings));
                 status.FontSize = 12; status.Opacity = .75; status.Margin = new Thickness(10, 0, 12, 0); status.VerticalAlignment = VerticalAlignment.Center;
         // la barre prend la taille de son contenu : sans texte, le compteur disparaît (pas de vide à droite)
@@ -680,6 +680,17 @@ class Overlay : Window
         new AlbumWindow(cfg, f) { Owner = this }.ShowDialog();
         Activate();
         if (source.StartsWith(Core.AlbumPrefix)) _ = Reload(false);      // image retirée de l'album affiché
+    }
+
+    // Bouton « Albums » de la barre : le gestionnaire, ouvert sur l'album affiché s'il y en a un
+    void OpenAlbumManager()
+    {
+        var shown = source.StartsWith(Core.AlbumPrefix) ? source[Core.AlbumPrefix.Length..] : null;
+        new AlbumManager(cfg, shown) { Owner = this }.ShowDialog();
+        Activate();
+        if (shown == null) return;
+        if (!Core.ActiveSources(cfg).Contains(source)) SetSource("Local");      // album supprimé, renommé ou vidé
+        else _ = Reload(false);
     }
 
     // Ctrl+J : ajustement propre à cette image (par défaut, puis chaque ajustement) ; le fond actuel suit tout de suite
