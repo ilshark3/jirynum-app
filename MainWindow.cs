@@ -1365,24 +1365,33 @@ class MainWindow : Window
         panelCards.Clear();
         // Navigation : pages
         var nav = new StackPanel();
-        nav.Margin = new Thickness(0, 16, 0, 0);      // logo et nom : dans la barre de titre
+        bool mini = cfg.SideCollapsed;      // barre rétrécie : les icônes seules, le nom en info-bulle
 
         for (int i = 0; i < pages.Length; i++)
         {
             var label = new StackPanel { Orientation = Orientation.Horizontal };
             var g = Glyph(pages[i].Glyph, 16); g.Width = 20;
             label.Children.Add(g);
-            label.Children.Add(new TextBlock { Text = L.T(pages[i].Name), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-            nav.Children.Add(Tab(NavXamlH(compact ? 32 : 40, true), label, i, L.T(pages[i].Name)));
+            if (!mini) label.Children.Add(new TextBlock { Text = L.T(pages[i].Name), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            var tab = Tab(NavXamlH(compact ? 32 : 40, true), label, i, L.T(pages[i].Name));
+            if (mini) tab.ToolTip = L.T(pages[i].Name);
+            nav.Children.Add(tab);
         }
         rowH = compact ? 36 : 44;
         pill = new Border { Margin = new Thickness(12, 0, 12, 0), Height = rowH - 4 };
         pill.SetResourceReference(Border.BackgroundProperty, "WsAccentSoft"); pill.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
         var pillLayer = new Canvas { Margin = nav.Margin, IsHitTestVisible = false };
-        pill.Width = (compact ? 200 : 240) - 24; pillLayer.Children.Add(pill);
+        double navW = mini ? MiniW : compact ? 200 : 240;
+        pill.Width = navW - 24; pillLayer.Children.Add(pill);
         PillAt(Environment.TickCount64);
         var navGrid = new Grid(); navGrid.Children.Add(pillLayer); navGrid.Children.Add(nav);
-        var navBox = new Border { Width = compact ? 200 : 240, Child = navGrid };
+        var navCol = new DockPanel();
+        var fold = SideToggle(mini, () => { navFrom = navW; cfg.SideCollapsed = !cfg.SideCollapsed; SaveConfig(); Render(); });
+        DockPanel.SetDock(fold, Dock.Top);
+        navCol.Children.Add(fold); navCol.Children.Add(navGrid);
+        var navBox = new Border { Width = navW, Child = navCol, ClipToBounds = true };
+        if (navFrom >= 0 && Motion.On) Motion.Run(navBox, WidthProperty, navFrom, navW, Motion.Standard);      // la barre glisse vers sa nouvelle largeur
+        navFrom = -1;
 
         var p = pages[current];
         double side0 = compact ? 20 : 32;      // marge du contenu ; compact : tout est resserré, rien n'est retiré
@@ -1405,29 +1414,78 @@ class MainWindow : Window
             col.Children.Add(Items(s));
             if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = L.T(s.Note), Margin = compact ? new Thickness(14, 4, 14, 0) : new Thickness(20, 10, 20, 0) }));
         }
-        // Bouton « Galerie » en bas à gauche, sous les pages, teinté de l'accent comme la page active
-        var open = new Button { Template = Tpl(GalleryBtnXaml), Cursor = Cursors.Hand, FocusVisualStyle = null, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, Padding = new Thickness(0), Margin = new Thickness(12, 12, -20, 12) };      // le contenu commence 32 px après la barre : -20 laisse 12 px à droite, comme à gauche
-        var ol = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        ol.Children.Add(Glyph("\uE8B9", 20));
-        ol.Children.Add(new TextBlock { Text = L.T("Galerie"), FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-        open.Content = ol;
-        AutomationProperties.SetName(open, L.T("Ouvrir la galerie"));
-        open.Click += (_, _) => { Close(); OpenGallery?.Invoke(); };      // les paramètres se ferment (et s'enregistrent) : la galerie garde la main
-        // Sous « Galerie » : aperçu du fond actuel et ses couleurs (d'où viennent les teintes des thèmes dynamiques)
-        open.Margin = new Thickness(0); open.Height = compact ? 40 : 56;
-        var bottom = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 12, 12 - side0, compact ? 8 : 12) };      // le contenu commence 32 px après la barre : -20 laisse 12 px à droite, comme à gauche
-        bottom.Children.Add(open);
-        var wp = new Border { Height = compact ? 64 : 96, Margin = new Thickness(0, compact ? 6 : 10, 0, 0), Background = WallThumb() is ImageSource ws ? new ImageBrush(ws) { Stretch = Stretch.UniformToFill } : null, ToolTip = L.T("Fond d'écran actuel") };
-        wp.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
-        if (wp.Background == null) wp.SetResourceReference(Border.BackgroundProperty, "WsField");
-        bottom.Children.Add(wp);
-        var sig = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, compact ? 5 : 8, 0, 0), ToolTip = L.T("Couleurs du fond d'écran actuel") };
-        foreach (var c in Theme.Wallpaper().Palette) sig.Children.Add(new Border { Width = 16, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 0, 2, 0), Background = new SolidColorBrush(c) });
-        bottom.Children.Add(sig);
+        // Bas de la barre : « Galerie », l'aperçu du fond actuel et ses couleurs (les paramètres se ferment et s'enregistrent : la galerie garde la main)
+        var bottom = SideBottom(compact, mini, () => { Close(); OpenGallery?.Invoke(); });
+        bottom.Margin = mini ? new Thickness(12, 12, 12, compact ? 8 : 12) : new Thickness(12, 12, 12 - side0, compact ? 8 : 12);      // le contenu commence 32 px après la barre : 12 - side0 laisse 12 px à droite, comme à gauche
         var side = new Grid(); side.Children.Add(navBox); side.Children.Add(bottom);
         if (current != shownPage) { shownPage = current; Motion.Cascade(col, pageDir); }      // la nouvelle page arrive bloc par bloc, dans le sens de la navigation
         shownCol = col;
         Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
+    }
+
+    // ---------- Barre latérale (paramètres et albums) : rétrécissable, bas commun ----------
+    internal const double MiniW = 72;
+    double navFrom = -1;      // largeur de la barre avant un pliage / dépliage : point de départ du glissement
+    static readonly string IconBtnXaml =
+        $"<ControlTemplate {Ns} TargetType='Button'><Border x:Name='bg' Background='Transparent' CornerRadius='{{DynamicResource WsButtonRadius}}' BorderThickness='1' BorderBrush='Transparent'>" +
+        "<ContentPresenter HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' Margin='{TemplateBinding Padding}' VerticalAlignment='Center' TextElement.Foreground='{DynamicResource WsText2}'/></Border><ControlTemplate.Triggers>" +
+        "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Background' Value='{DynamicResource WsField}'/></Trigger>" +
+        "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger>" +
+        "</ControlTemplate.Triggers></ControlTemplate>";
+
+    /// <summary>Petit bouton d'icône discret (survol = fond neutre).</summary>
+    internal static Button IconButton(string glyph, string name)
+    {
+        var b = new Button { Template = Tpl(IconBtnXaml), Content = Glyph(glyph, 16), Cursor = Cursors.Hand, FocusVisualStyle = null, Width = 44, Height = 36, Padding = new Thickness(0), ToolTip = L.T(name) };
+        AutomationProperties.SetName(b, L.T(name));
+        return b;
+    }
+
+    /// <summary>Ligne d'action dans la barre (icône + texte, aligné sur les pages) ; barre pliée : l'icône seule, le texte en info-bulle.</summary>
+    internal static Button NavButton(string glyph, string text, bool mini)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        var g = Glyph(glyph, 14); g.Width = 20; sp.Children.Add(g);
+        if (!mini) sp.Children.Add(new TextBlock { Text = L.T(text), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        var b = new Button { Template = Tpl(IconBtnXaml), Content = sp, Cursor = Cursors.Hand, FocusVisualStyle = null, Height = 40, Margin = new Thickness(12, 2, 12, 2),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(16, 0, 12, 0) };
+        if (mini) b.ToolTip = L.T(text);
+        AutomationProperties.SetName(b, L.T(text));
+        return b;
+    }
+
+    /// <summary>Bouton qui plie / déplie la barre latérale, aligné sur la colonne des icônes.</summary>
+    internal static Button SideToggle(bool mini, Action toggle)
+    {
+        var b = IconButton(mini ? "\uE76C" : "\uE76B", mini ? "Agrandir la barre latérale" : "Réduire la barre latérale");
+        b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(16, 8, 0, 4);
+        b.Click += (_, _) => toggle();
+        return b;
+    }
+
+    /// <summary>Bas de la barre latérale : bouton « Galerie », aperçu du fond actuel et ses couleurs (d'où viennent les teintes des thèmes dynamiques).
+    /// Barre rétrécie : le bouton seul, en icône.</summary>
+    internal static StackPanel SideBottom(bool compact, bool mini, Action open)
+    {
+        var btn = new Button { Template = Tpl(GalleryBtnXaml), Cursor = Cursors.Hand, FocusVisualStyle = null, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, Padding = new Thickness(0), Height = compact ? 40 : 56 };
+        var ol = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        ol.Children.Add(Glyph("\uE8B9", 20));
+        if (!mini) ol.Children.Add(new TextBlock { Text = L.T("Galerie"), FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        else btn.ToolTip = L.T("Ouvrir la galerie");
+        btn.Content = ol;
+        AutomationProperties.SetName(btn, L.T("Ouvrir la galerie"));
+        btn.Click += (_, _) => open();
+        var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
+        sp.Children.Add(btn);
+        if (mini) return sp;
+        var wp = new Border { Height = compact ? 64 : 96, Margin = new Thickness(0, compact ? 6 : 10, 0, 0), Background = WallThumb() is ImageSource ws ? new ImageBrush(ws) { Stretch = Stretch.UniformToFill } : null, ToolTip = L.T("Fond d'écran actuel") };
+        wp.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
+        if (wp.Background == null) wp.SetResourceReference(Border.BackgroundProperty, "WsField");
+        sp.Children.Add(wp);
+        var sig = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, compact ? 5 : 8, 0, 0), ToolTip = L.T("Couleurs du fond d'écran actuel") };
+        foreach (var c in Theme.Wallpaper().Palette) sig.Children.Add(new Border { Width = 16, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 0, 2, 0), Background = new SolidColorBrush(c) });
+        sp.Children.Add(sig);
+        return sp;
     }
 
     IEnumerable<Section> Visible(PageDef p) => p.Sections.Where(s => (editorOpen || !s.Editor) && s.Items.Length > 0);      // section vide (pas de mise à jour) : cachée

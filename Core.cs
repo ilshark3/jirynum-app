@@ -72,6 +72,7 @@ public class Config
     public int SettingsDesign { get; set; }            // ancien choix Colonne / Tuiles : lu, plus utilisé (chaque style a sa mise en page)
     public bool SameStyle { get; set; } = true;        // même style et thème pour la galerie et les paramètres
     public Look? GalleryLook { get; set; }             // thème de la galerie quand SameStyle est faux
+    public bool SideCollapsed { get; set; }            // barre latérale rétrécie (paramètres et albums) : icônes seules
     public bool Compact { get; set; }                  // faux par défaut : une nouvelle installation a les espaces normaux
     public bool Animations { get; set; } = true;      // fondus et transitions (paramètres et galerie)
     public bool Sounds { get; set; } = true;          // sons de l'interface (Sfx)

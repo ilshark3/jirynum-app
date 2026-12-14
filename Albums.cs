@@ -85,7 +85,7 @@ sealed class AlbumManager : Window
     readonly TextBlock sub = MainWindow.Small(new TextBlock { Margin = new Thickness(0, 2, 0, 0) });
     readonly TextBlock info = new() { VerticalAlignment = VerticalAlignment.Center, Opacity = .75, Margin = new Thickness(12, 0, 12, 0) };
     // Filtres : ce qu'on parcourt, appartenance à l'album, couleur dominante, ordre, nom
-    readonly ComboBox view = Pick(180), member = Pick(170), color = Pick(150), sort = Pick(160);
+    readonly ComboBox view = Pick(170), member = Pick(170), color = Pick(175), sort = Pick(160);
     readonly TextBox search = new() { MinWidth = 140, VerticalAlignment = VerticalAlignment.Center };
     readonly Grid emptyBox = new() { Visibility = Visibility.Collapsed };
     UIElement main = null!, nav = null!;
@@ -187,12 +187,12 @@ sealed class AlbumManager : Window
             album = n; Save(); BuildTabs(); view.SelectedIndex = 1;      // album neuf : on montre tout de suite les images à y mettre
             _ = Load(true);
         }
-        var create = MainWindow.Btn("Nouvel album");
-        create.Margin = new Thickness(12, 12, 12, 16);
-        create.Click += (_, _) => Create();
-        var navPanel = new DockPanel { Width = 240, Margin = new Thickness(0, 16, 0, 0) };
-        DockPanel.SetDock(create, Dock.Bottom);
-        navPanel.Children.Add(create); navPanel.Children.Add(new ScrollViewer { Content = tabs, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        create = Create;
+        // Barre latérale : pliable (icônes seules), séparée du contenu par un trait fin
+        var line = new Border { Width = 1, Margin = new Thickness(0, 16, 0, 16), Opacity = .6 };
+        line.SetResourceReference(Border.BackgroundProperty, "WsBorder");
+        DockPanel.SetDock(navHost, Dock.Left); DockPanel.SetDock(line, Dock.Left);
+        var navPanel = new DockPanel(); navPanel.Children.Add(navHost); navPanel.Children.Add(line);
         DockPanel.SetDock(navPanel, Dock.Left);
         main = root; nav = navPanel;
 
@@ -212,7 +212,7 @@ sealed class AlbumManager : Window
         var body = new DockPanel(); body.Children.Add(navPanel); body.Children.Add(root);
         Content = new Grid { Children = { body, emptyBox } };
 
-        BuildTabs();
+        BuildNav();
         Loaded += async (_, _) => await Load(true);
         Closed += (_, _) => cts?.Cancel();
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
@@ -222,21 +222,54 @@ sealed class AlbumManager : Window
 
     void Save() { try { cfg.Save(); } catch (Exception ex) { Log.Ex("Albums", ex); info.Text = "⚠ " + ex.Message; } }
 
-    /// <summary>Une ligne par album, avec son nombre d'images.</summary>
+    readonly Border navHost = new() { ClipToBounds = true };
+    Action create = () => { };
+    double navW;
+
+    /// <summary>La barre : bouton de pliage, albums, « Créer un nouvel album » juste dessous, puis Galerie et le fond actuel en bas.</summary>
+    void BuildNav(bool animate = false)
+    {
+        bool mini = cfg.SideCollapsed;
+        double from = navW; navW = mini ? MainWindow.MiniW : 240;
+        var col = new DockPanel();
+        var fold = MainWindow.SideToggle(mini, () => { cfg.SideCollapsed = !cfg.SideCollapsed; Save(); BuildNav(true); });
+        DockPanel.SetDock(fold, Dock.Top); col.Children.Add(fold);
+        // Galerie : depuis les paramètres, ils se ferment comme leur propre bouton ; depuis la galerie, on y revient simplement
+        var bottom = MainWindow.SideBottom(cfg.Compact, mini, () => { var o = Owner; Close(); if (o is MainWindow mw) { mw.Close(); MainWindow.OpenGallery?.Invoke(); } });
+        bottom.Margin = new Thickness(12, 12, 12, 12);
+        DockPanel.SetDock(bottom, Dock.Bottom); col.Children.Add(bottom);
+        var add = MainWindow.NavButton("\uE710", "Créer un nouvel album", mini);
+        add.Click += (_, _) => create();
+        (tabs.Parent as Panel)?.Children.Remove(tabs);      // la liste passe dans la nouvelle barre
+        var list = new StackPanel(); list.Children.Add(tabs); list.Children.Add(add);
+        col.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        navHost.Child = col; navHost.Width = navW;
+        if (animate && Motion.On) Motion.Run(navHost, WidthProperty, from, navW, Motion.Standard);
+        BuildTabs();
+    }
+
+    /// <summary>Une ligne par album, avec son nombre d'images ; barre pliée : l'initiale de l'album, son nom en info-bulle.</summary>
     void BuildTabs()
     {
         tabs.Children.Clear();
+        bool mini = cfg.SideCollapsed;
         foreach (var name in cfg.Albums.Keys.OrderBy(a => a))
         {
             var label = new DockPanel();
-            var g = MainWindow.Glyph("\uE8F1", 16); g.Width = 20;
+            var g = mini ? new TextBlock { Text = name.Length > 0 ? char.ToUpper(name[0]).ToString() : "?", FontSize = 15, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : MainWindow.Glyph("\uE8F1", 16);
+            g.Width = 20;
             var count = new TextBlock { Text = cfg.Albums[name].Count.ToString(), Opacity = .6, Margin = new Thickness(8, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(g, Dock.Left); DockPanel.SetDock(count, Dock.Right);
-            label.Children.Add(g); label.Children.Add(count);
-            label.Children.Add(new TextBlock { Text = name, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            label.Children.Add(g);
+            if (!mini)
+            {
+                label.Children.Add(count);
+                label.Children.Add(new TextBlock { Text = name, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            }
             var rb = new RadioButton { Template = MainWindow.Tpl(MainWindow.NavXaml), Content = label, GroupName = "albums", IsChecked = name == album, Cursor = Cursors.Hand, FocusVisualStyle = null,
                 MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
             System.Windows.Automation.AutomationProperties.SetName(rb, name);
+            if (mini) rb.ToolTip = name + " · " + Count(cfg.Albums[name].Count);
             var n = name;
             rb.Checked += (_, _) => { if (album == n) return; album = n; view.SelectedIndex = 0; _ = Load(true); };
             tabs.Children.Add(rb);
