@@ -1331,6 +1331,14 @@ class MainWindow : Window
         w.Resources["TextFillColorSecondaryBrush"] = B(t.Text2);
         foreach (var k in FluentAccent) w.Resources[k] = B(t.Accent);
         foreach (var k in new[] { "TextOnAccentFillColorPrimaryBrush", "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed" }) w.Resources[k] = B(on);
+        // Listes déroulantes et menus : même forme Fluent, couleurs du thème (fond opaque un cran au-dessus des cartes, survol et choix comme les champs)
+        var pop = B(Theme.Over(t.Field, panel));
+        foreach (var k in new[] { "ComboBoxDropDownBackground", "ContextMenuBackground", "FlyoutBackground" }) w.Resources[k] = pop;
+        foreach (var k in new[] { "ComboBoxDropDownBorderBrush", "ContextMenuBorderBrush", "FlyoutBorderBrush" }) w.Resources[k] = B(t.Border);
+        foreach (var k in new[] { "ComboBoxItemBackgroundSelected", "MenuItemBackgroundSelected", "SubtleFillColorSecondaryBrush" }) w.Resources[k] = B(t.FieldHover);
+        w.Resources["SubtleFillColorTertiaryBrush"] = B(t.FieldPress);
+        foreach (var k in new[] { "ComboBoxDropDownForeground", "ComboBoxItemForeground", "ComboBoxItemForegroundSelected", "ContextMenuForeground" }) w.Resources[k] = B(t.Text);
+        w.Resources["ComboBoxItemPillFillBrush"] = B(t.Accent);
         w.Resources["AccentControlElevationBorderBrush"] = Brushes.Transparent;
         foreach (var k in new[] { "ControlElevationBorderBrush", "TextControlElevationBorderBrush", "CircleElevationBorderBrush", "ControlStrokeColorDefaultBrush", "CardStrokeColorDefaultBrush" }) w.Resources[k] = Brushes.Transparent;      // aucun contour
         return (bg, panel);
