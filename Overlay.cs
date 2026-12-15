@@ -1259,6 +1259,7 @@ class Overlay : Window
         var ct = (applyCts = new CancellationTokenSource()).Token;
         int v = ++applyVer;
         applying = true; Busy();
+        Sfx.Play(Sfx.Kind.Apply);      // tout de suite, avec le second clic (ou Entrée) : pas à la fin de l'application
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
@@ -1279,7 +1280,6 @@ class Overlay : Window
             Motion.Step("accent", sw);
             if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
             status.Text = "Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
-            Sfx.Play(Sfx.Kind.Apply);
             var swap = cfg.BlurLevel > 0 && peeked ? SwapBackdrop() : Task.CompletedTask;      // galerie restée visible : on garde la capture de l'ouverture
             if (peeked)      // le temps de voir le nouveau fond, puis la galerie revient (plus tôt au premier clic ou à la première touche)
             {
@@ -1310,6 +1310,7 @@ class Overlay : Window
         var ct = (applyCts = new CancellationTokenSource()).Token;
         int v = ++applyVer;
         applying = true; Busy();
+        Sfx.Play(Sfx.Kind.Apply);
         try
         {
             status.Text = it.Local != null ? "Application…" : "Téléchargement…";
@@ -1317,7 +1318,6 @@ class Overlay : Window
             if (v != applyVer) return;
             status.Text = "Application…";
             await choose!(file);
-            Sfx.Play(Sfx.Kind.Apply);
             Close();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

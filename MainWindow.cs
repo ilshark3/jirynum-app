@@ -619,7 +619,7 @@ class MainWindow : Window
         var dupRes = new StackPanel();
         dupRes.Children.Add(dupInfo); dupRes.Children.Add(dupDelete);
         var favManage = Btn("Gérer les favoris");
-        favManage.Click += (_, _) => { new FavWindow(cfg) { Owner = this }.ShowDialog(); FillFavStrip(); };
+        favManage.Click += (_, _) => { bool side = cfg.SideCollapsed; new FavWindow(cfg) { Owner = this }.ShowDialog(); FillFavStrip(); if (IsVisible && side != cfg.SideCollapsed) Render(); };
         FillFavStrip(); FillAlbums();
         var albumManage = Btn("Gérer les albums");
         albumManage.Click += (_, _) => OpenAlbums(null);
@@ -1069,10 +1069,10 @@ class MainWindow : Window
 
     async Task SetWallpaper(WallSwitch.Item it)
     {
+        Sfx.Play(Sfx.Kind.Apply);      // avec le clic, comme dans la galerie
         try
         {
             var p = await Walls.ApplyAsync(Entry.From(it, it.Local), cfg, CancellationToken.None);
-            Sfx.Play(Sfx.Kind.Apply);
             Core.SyncAccent(cfg, p);      // met aussi à jour cette fenêtre (WallpaperChanged)
         }
         catch (Exception ex) { Log.Ex("Fond d'écran (paramètres)", ex); msg.Text = "⚠ " + ex.Message; }
