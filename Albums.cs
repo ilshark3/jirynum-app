@@ -221,38 +221,36 @@ sealed class AlbumManager : Window
 
     readonly Border navHost = new() { ClipToBounds = true };
     Action create = () => { };
-    double navW;
 
     void BuildNav(bool animate = false)
     {
         var add = MainWindow.NavButton("\uE710", "Créer un nouvel album", cfg.SideCollapsed);
         add.Click += (_, _) => create();
         // Galerie : depuis les paramètres, ils se ferment comme leur propre bouton ; depuis la galerie, on y revient simplement
-        navW = SideBar(navHost, cfg, navW, tabs, add, animate, () => { cfg.SideCollapsed = !cfg.SideCollapsed; Save(); BuildNav(true); },
+        SideBar(navHost, cfg, tabs, add, animate, () => { cfg.SideCollapsed = !cfg.SideCollapsed; Save(); BuildNav(true); },
             () => { var o = Owner; Close(); if (o is MainWindow mw) { mw.Close(); MainWindow.OpenGallery?.Invoke(); } });
         BuildTabs();
     }
 
-    /// <summary>Barre latérale des albums et des favoris : bouton de pliage, lignes, action éventuelle juste dessous, puis Galerie et le fond actuel en bas. Renvoie sa largeur.</summary>
-    internal static double SideBar(Border host, Config cfg, double from, StackPanel rows, UIElement? action, bool animate, Action toggle, Action gallery)
+    /// <summary>Barre latérale des albums et des favoris : bouton de pliage, lignes, action éventuelle juste dessous, puis Galerie et le fond actuel en bas.</summary>
+    internal static void SideBar(Border host, Config cfg, StackPanel rows, UIElement? action, bool animate, Action toggle, Action gallery)
     {
         bool mini = cfg.SideCollapsed;
-        double w = mini ? MainWindow.MiniW : 240;
+        double from = host.ActualWidth, w = mini ? MainWindow.MiniW : 240;
         var col = new DockPanel();
         var fold = MainWindow.SideToggle(mini, toggle);
         DockPanel.SetDock(fold, Dock.Top); col.Children.Add(fold);
         var bottom = MainWindow.SideBottom(cfg.Compact, mini, gallery);
         bottom.Margin = new Thickness(12, 12, 12, 12);
         bottom.Width = w - 24; bottom.HorizontalAlignment = HorizontalAlignment.Left;      // largeur finale tout de suite : la barre la dévoile en glissant, rien ne s'écrase
-        if (animate && Motion.On) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Slow);
+        if (animate && Motion.On) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Standard);
         DockPanel.SetDock(bottom, Dock.Bottom); col.Children.Add(bottom);
         (rows.Parent as Panel)?.Children.Remove(rows);      // la liste passe dans la nouvelle barre
         var list = new StackPanel(); list.Children.Add(rows);
         if (action != null) list.Children.Add(action);
         col.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         host.Child = col; host.Width = w;
-        if (animate && Motion.On) Motion.Run(host, WidthProperty, from, w, Motion.Standard);
-        return w;
+        if (animate && Motion.On) Motion.Side(host, from, w);
     }
 
     /// <summary>La barre, séparée du contenu par un trait fin.</summary>
@@ -281,7 +279,7 @@ sealed class AlbumManager : Window
     internal static RadioButton SideRow(string group, string name, TextBlock g, int n, bool mini, bool on, Action check)
     {
         var label = new DockPanel();
-        g.Width = 20;
+        g.Width = 20; g.HorizontalAlignment = HorizontalAlignment.Left;      // barre pliée : seule dans la ligne, l'icône se centrait et glissait pendant le mouvement
         var count = new TextBlock { Text = n >= 0 ? n.ToString() : "", Opacity = .6, Margin = new Thickness(8, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(g, Dock.Left); DockPanel.SetDock(count, Dock.Right);
         label.Children.Add(g);

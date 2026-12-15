@@ -21,7 +21,7 @@ static class Motion
     public static bool On = true;
     // Personnalité : « calme et précis » (Premium, aucun dépassement). Trois constantes pour toute l'application :
     // 1. Courbe signature : Out (quint, décélère : vite puis lent) pour tout ce qui entre ou se pose ; In (accélère) pour ce qui part ;
-    //    Flow (sinus, doux aux deux bouts) seulement pour les fondus sur place. Seul le rond des interrupteurs garde un léger ressort.
+    //    Flow (sinus, doux aux deux bouts) pour les fondus sur place et la barre latérale qui se plie (Side). Seul le rond des interrupteurs garde un léger ressort.
     // 2. Trois durées : Quick (survol, appui, interrupteur), Standard (pages, cartes), Slow (galerie, liste déroulante, pastille).
     //    Une sortie dure les 2/3 de son entrée (l'entrée est 1,5 fois plus longue : on regarde ce qui arrive). Reveal : fondu du fond d'écran.
     // 3. Entrée : fondu + montée de Rise px ; plusieurs éléments arrivent en cascade, le principal d'abord, Stagger ms d'écart, 4 crans au plus.
@@ -75,6 +75,8 @@ static class Motion
         if (done != null) a.Completed += (_, _) => done();
         target.BeginAnimation(p, a);
     }
+    /// <summary>Barre latérale qui se plie ou se déplie : une seule largeur animée, tout ce qu'elle contient reste calé à gauche et se dévoile.</summary>
+    public static void Side(FrameworkElement e, double from, double to) => Run(e, FrameworkElement.WidthProperty, from, to, Standard, null, Flow);
     /// <summary>Flou pendant le mouvement seulement : il masque les saccades, puis disparaît (aucun coût au repos).</summary>
     static void Blur(UIElement e, double from, double to, int ms, IEasingFunction ease)
     {
@@ -214,7 +216,7 @@ class MainWindow : Window
     readonly StackPanel editorRow = new() { Orientation = Orientation.Horizontal };
     readonly Button editorBtn = Btn("Modifier le thème"), createBtn = Btn("Créer un thème");
     readonly List<(Border B, bool First, bool Last)> panelCards = new();
-    int shownPage = -1, pageDir = 1; UIElement? shownCol;
+    int shownPage = -1, pageDir = 1; UIElement? shownCol; ScrollViewer? scroller;
     // Pastille de la page active : elle glisse d'une ligne à l'autre en s'étirant (le bord avant part le premier, l'arrière rattrape).
     // Survit à la reconstruction de la barre : sa position se recalcule depuis l'heure du clic.
     Border? pill; double rowH = 44; int pillFrom, pillTo = -1; long pillStart; bool pillTicking;
@@ -1391,15 +1393,16 @@ class MainWindow : Window
         var pillLayer = new Canvas { Margin = nav.Margin, IsHitTestVisible = false };
         double navW = mini ? MiniW : compact ? 200 : 240;
         pill.Width = navW - 24; pillLayer.Children.Add(pill);
+        bool sliding = navFrom >= 0 && Motion.On;
+        if (sliding) Motion.Side(pill, Math.Max(0, navFrom - 24), navW - 24);
         PillAt(Environment.TickCount64);
         var navGrid = new Grid(); navGrid.Children.Add(pillLayer); navGrid.Children.Add(nav);
         var navCol = new DockPanel();
-        var fold = SideToggle(mini, () => { navFrom = navW; cfg.SideCollapsed = !cfg.SideCollapsed; SaveConfig(); Render(); });
+        var side = new Grid { Width = navW, ClipToBounds = true };
+        var fold = SideToggle(mini, () => { navFrom = side.ActualWidth; cfg.SideCollapsed = !cfg.SideCollapsed; SaveConfig(); Render(); });
         DockPanel.SetDock(fold, Dock.Top);
         navCol.Children.Add(fold); navCol.Children.Add(navGrid);
-        var navBox = new Border { Width = navW, Child = navCol, ClipToBounds = true };
-        bool sliding = navFrom >= 0 && Motion.On;
-        if (sliding) Motion.Run(navBox, WidthProperty, navFrom, navW, Motion.Standard);      // la barre glisse vers sa nouvelle largeur
+        if (sliding) Motion.Side(side, navFrom, navW);      // toute la barre glisse ensemble, depuis sa largeur réelle (même reprise en plein mouvement)
         navFrom = -1;
 
         var p = pages[current];
@@ -1429,15 +1432,17 @@ class MainWindow : Window
         if (Setup.Available != null) bottom.Children.Insert(0, UpdateButton(compact, mini));
         bottom.Margin = new Thickness(12, 12, 0, compact ? 8 : 12);
         bottom.Width = navW - 24; bottom.HorizontalAlignment = HorizontalAlignment.Left;
-        if (sliding) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Slow);
+        if (sliding) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Standard);
         // trait fin entre la barre et la page, comme dans les albums
         var line = new Border { Width = 1, Margin = new Thickness(0, 16, 0, 16), Opacity = .6, HorizontalAlignment = HorizontalAlignment.Right };
         line.SetResourceReference(Border.BackgroundProperty, "WsBorder");
-        var side = new Grid(); side.Children.Add(navBox); side.Children.Add(bottom); side.Children.Add(line);
+        side.Children.Add(navCol); side.Children.Add(bottom); side.Children.Add(line);
         side.SizeChanged += (_, e) => { foreach (UIElement x in bottom.Children) if (x is not Button) x.Visibility = e.NewSize.Height < 600 ? Visibility.Collapsed : Visibility.Visible; };      // fenêtre basse : l'aperçu laisse la place aux pages
+        double keep = current == shownPage ? scroller?.VerticalOffset ?? 0 : 0;      // page seulement redessinée : on garde l'endroit où on était
         if (current != shownPage) { shownPage = current; Motion.Cascade(col, pageDir); }      // la nouvelle page arrive bloc par bloc, dans le sens de la navigation
         shownCol = col;
-        Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
+        scroller = Scroll(col); scroller.ScrollToVerticalOffset(keep);
+        Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, scroller)), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
 
     // ---------- Barre latérale (paramètres et albums) : rétrécissable, bas commun ----------

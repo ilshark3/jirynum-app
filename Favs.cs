@@ -29,7 +29,6 @@ class FavWindow : Window
     string source = Core.Fav;
     List<Item> all = new();
     int page = 1;
-    double navW;
     bool toGallery;      // fermée par le bouton « Galerie » de la barre
     CancellationTokenSource? cts;
     public bool Changed { get; private set; }
@@ -158,7 +157,7 @@ class FavWindow : Window
 
     void BuildNav(bool animate = false)
     {
-        navW = AlbumManager.SideBar(navHost, cfg, navW, tabs, null, animate, () => { cfg.SideCollapsed = !cfg.SideCollapsed; SaveCfg(); BuildNav(true); }, () => { toGallery = true; Close(); });
+        AlbumManager.SideBar(navHost, cfg, tabs, null, animate, () => { cfg.SideCollapsed = !cfg.SideCollapsed; SaveCfg(); BuildNav(true); }, () => { toGallery = true; Close(); });
         BuildTabs();
     }
 
