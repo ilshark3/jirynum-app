@@ -319,7 +319,7 @@ class Setup : Window
                 using var doc = System.Text.Json.JsonDocument.Parse(await Core.Http.GetStringAsync("https://api.github.com/repos/ilshark3/jirynum-app/releases/latest"));
                 tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
                 foreach (var a in doc.RootElement.GetProperty("assets").EnumerateArray())
-                    if (a.GetProperty("name").GetString() == "Jirynum.exe") url = a.GetProperty("browser_download_url").GetString() ?? "";
+                    if (a.GetProperty("name").GetString() is { } n && (n.Equals("Jirynum.exe", StringComparison.OrdinalIgnoreCase) || n.Equals("jirynum-" + tag.TrimStart('v', 'V') + ".exe", StringComparison.OrdinalIgnoreCase))) url = a.GetProperty("browser_download_url").GetString() ?? "";
                 if (url == "") return;
             }
             if (!System.Version.TryParse(tag.TrimStart('v', 'V'), out var remote) || remote <= System.Version.Parse(Version)) return;
