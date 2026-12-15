@@ -21,7 +21,7 @@ Gestionnaire de fonds d'écran pour Windows 10 / 11 : une galerie plein écran, 
 
 ## Installation
 
-1. Télécharge **`Jirynum.exe`** depuis la [dernière version](https://github.com/ilshark3/jirynum-app/releases/latest).
+1. Télécharge **`jirynum-<version>.exe`** depuis la [dernière version](https://github.com/ilshark3/jirynum-app/releases/latest).
 2. Lance-le : un assistant l'installe et propose le démarrage avec Windows.
 3. Appuie sur **`Ctrl+W`** pour ouvrir la galerie.
 

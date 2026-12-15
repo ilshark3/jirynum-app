@@ -319,7 +319,7 @@ class Setup : Window
                 using var doc = System.Text.Json.JsonDocument.Parse(await Core.Http.GetStringAsync("https://api.github.com/repos/ilshark3/jirynum-app/releases/latest"));
                 tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
                 foreach (var a in doc.RootElement.GetProperty("assets").EnumerateArray())
-                    if (a.GetProperty("name").GetString() == "Jirynum.exe") url = a.GetProperty("browser_download_url").GetString() ?? "";
+                    if (a.GetProperty("name").GetString() is { } n && (n.Equals("Jirynum.exe", StringComparison.OrdinalIgnoreCase) || n.Equals("jirynum-" + tag.TrimStart('v', 'V') + ".exe", StringComparison.OrdinalIgnoreCase))) url = a.GetProperty("browser_download_url").GetString() ?? "";
                 if (url == "") return;
             }
             if (!System.Version.TryParse(tag.TrimStart('v', 'V'), out var remote) || remote <= System.Version.Parse(Version)) return;
@@ -344,6 +344,47 @@ class Setup : Window
         catch (Exception ex) { Log.Ex("Mise à jour", ex); MessageBox.Show(L.T("Mise à jour impossible : " + ex.Message), "Jirynum", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
+    // Résumé montré après la mise à jour : à réécrire à chaque version (numéro différent de celui de l'exe : liste cachée, jamais de vieilles nouveautés)
+    static readonly (string Version, string[] Lines) News = ("1.1.0", new[]
+    {
+        "Un gros bouton « Mettre à jour » dans les paramètres, au-dessus de « Galerie »",
+        "Une notification quand une nouvelle version sort : un clic l'installe",
+        "Menu de l'icône : la ligne de mise à jour a retrouvé son texte",
+    });
+
+    /// <summary>Après une mise à jour : petite fenêtre « Jirynum est à jour » au-dessus des paramètres, avec les nouveautés en bref.</summary>
+    public static void ShowUpdated(Window owner, Config cfg)
+    {
+        var w = new Window { Owner = owner, Title = "Jirynum", Width = 440, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        MainWindow.Paint(w, Theme.From(Theme.SettingsLook(cfg)));
+        var sp = new StackPanel { Margin = new Thickness(28, 20, 28, 24) };
+        var check = MainWindow.Glyph("\uE73E", 22); check.SetResourceReference(TextBlock.ForegroundProperty, "WsOnAccent");
+        var badge = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(24), Child = check, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 16) };
+        badge.SetResourceReference(Border.BackgroundProperty, "WsAccent");
+        sp.Children.Add(badge);
+        sp.Children.Add(new TextBlock { Text = L.T("Jirynum est à jour"), FontSize = 24, FontWeight = FontWeights.SemiBold });
+        sp.Children.Add(MainWindow.Small(new TextBlock { Text = "Version " + Version }));
+        if (News.Version == Version)
+        {
+            sp.Children.Add(new TextBlock { Text = L.T("Nouveautés"), FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 20, 0, 4) });
+            foreach (var n in News.Lines)
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+                var dot = new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 7, 12, 0), VerticalAlignment = VerticalAlignment.Top };
+                dot.SetResourceReference(Border.BackgroundProperty, "WsAccent");
+                row.Children.Add(dot); row.Children.Add(new TextBlock { Text = L.T(n), TextWrapping = TextWrapping.Wrap });
+                sp.Children.Add(row);
+            }
+        }
+        var ok = MainWindow.Btn("Fermer");
+        ok.IsDefault = ok.IsCancel = true; ok.HorizontalAlignment = HorizontalAlignment.Right; ok.Margin = new Thickness(0, 24, 0, 0);
+        ok.SetResourceReference(Control.BackgroundProperty, "WsAccent"); ok.SetResourceReference(Control.ForegroundProperty, "WsOnAccent");
+        ok.Click += (_, _) => w.Close();
+        sp.Children.Add(ok);
+        w.Content = sp;
+        w.ShowDialog();
+    }
+
     /// <summary>WallSwitch.exe --mettre-a-jour : remplace la copie installée par cet exe, puis la relance.</summary>
     public static void SelfUpdate(Config c)
     {
@@ -356,6 +397,6 @@ class Setup : Window
         if (Environment.GetEnvironmentVariable("WALLSWITCH_SANS_REGISTRE") != "1")
             using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey, true)) k?.SetValue("DisplayVersion", Version);
         Log.Write("Mis à jour en " + Version);
-        Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+        Process.Start(new ProcessStartInfo(target, "--mis-a-jour") { UseShellExecute = true })?.Dispose();      // rouvre les paramètres avec le résumé (ShowUpdated)
     }
 }

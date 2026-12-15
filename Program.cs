@@ -248,6 +248,16 @@ static class Program
         void Quit() { Live.Stop(); tray.Visible = false; hk.Dispose(); app.Shutdown(); }
         menu.Items.Add("Quitter", null, (_, _) => Quit());
         Setup.Quit = Quit;
+        // Mise à jour trouvée : une notification (un clic dessus lance la mise à jour) et les paramètres ouverts affichent tout de suite la section
+        bool updTip = false;
+        Setup.Found += () => app.Dispatcher.BeginInvoke(() =>
+        {
+            tray.ShowBalloonTip(8000, "Jirynum", string.Format(L.T("Version {0} disponible : clique ici pour mettre à jour."), Setup.Available), Forms.ToolTipIcon.Info);
+            updTip = true;
+            main?.Refresh();
+        });
+        tray.BalloonTipClicked += (_, _) => { if (updTip) { updTip = false; _ = Setup.Apply(); } };
+        tray.BalloonTipClosed += (_, _) => updTip = false;
         var update = new Forms.ToolStripMenuItem("") { Visible = false };
         update.Click += (_, _) => _ = Setup.Apply();
         menu.Items.Insert(0, update);
@@ -259,7 +269,8 @@ static class Program
             foreach (var it in menu.Items.OfType<Forms.ToolStripMenuItem>()) if (it.Tag is string fr) it.Text = L.T(fr);      // la langue a pu changer
             fav.Text = L.T(cur != null && Library.IsFavorite(cur.Key) ? "Retirer le fond actuel des favoris" : "Ajouter le fond actuel aux favoris");
             update.Visible = Setup.Available != null;
-            if (update.Visible) update.Text = L.T("Mettre à jour vers " + Setup.Available);
+            // pas « update.Visible » : WinForms répond false tant que le menu n'est pas affiché, et la ligne restait sans texte
+            if (Setup.Available != null) update.Text = L.T("Mettre à jour vers " + Setup.Available);
             rotItem.Checked = cfg.RotateOn;
             rotItem.Text = L.T(cfg.RotateOn ? (cfg.RotateMinutes <= 1 ? "Rotation automatique (chaque minute)" : $"Rotation automatique (toutes les {cfg.RotateMinutes} min)") : "Rotation automatique");
         };
@@ -282,7 +293,8 @@ static class Program
         // Premier lancement : propose d'abord les collections de fonds d'écran, puis ouvre la page de l'application
         if (!cfg.PacksAsked) _ = app.Dispatcher.InvokeAsync(() => new PackWindow(cfg).Show());
         if (cfg.WindowsColors) _ = app.Dispatcher.InvokeAsync(() => Core.WindowsColors(cfg));      // au lancement aussi : le fond a pu changer sans WallSwitch
-        if (!cfg.FirstRunDone) ShowMain("Fonds d'écran");
+        if (args.Contains("--mis-a-jour")) { ShowMain(); _ = app.Dispatcher.InvokeAsync(() => { if (main != null) Setup.ShowUpdated(main, cfg); }, System.Windows.Threading.DispatcherPriority.ApplicationIdle); }      // relancé par la mise à jour
+        else if (!cfg.FirstRunDone) ShowMain("Fonds d'écran");
         else if (!cfg.StartInBackground && Environment.GetCommandLineArgs().Contains("--demarrage")) ShowMain();
         else Trim();      // démarrage en arrière-plan : rend tout de suite la RAM du chargement
 
