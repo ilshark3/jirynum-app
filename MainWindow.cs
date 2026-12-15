@@ -552,10 +552,8 @@ class MainWindow : Window
         }
         var desk = ShortcutBtn(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Jirynum.lnk"));
         var startMenu = ShortcutBtn(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Jirynum.lnk"));
-        static Button UpdateBtn() { var b = Btn("Mettre à jour"); b.Click += async (_, _) => { b.IsEnabled = false; b.Content = L.T("Téléchargement…"); await Setup.Apply(); b.IsEnabled = true; b.Content = L.T("Mettre à jour"); }; return b; }
         var general = new PageDef("Général", "", new[]
         {
-            new Section("Mise à jour", "\uE895", Setup.Available == null ? Array.Empty<Item>() : new[] { new Item("Version " + Setup.Available + " disponible", null, UpdateBtn()) }),
             new Section("Système", "", new[]
             {
                 new Item("Langue", null, lang),
@@ -1428,6 +1426,7 @@ class MainWindow : Window
         // Bas de la barre : « Galerie », l'aperçu du fond actuel et ses couleurs (les paramètres se ferment et s'enregistrent : la galerie garde la main)
         var bottom = SideBottom(compact, mini, () => { Close(); OpenGallery?.Invoke(); });
         // largeur finale dès le départ : pendant le glissement l'aperçu est dévoilé ou caché, jamais écrasé ; il apparaît en fondu
+        if (Setup.Available != null) bottom.Children.Insert(0, UpdateButton(compact, mini));
         bottom.Margin = new Thickness(12, 12, 0, compact ? 8 : 12);
         bottom.Width = navW - 24; bottom.HorizontalAlignment = HorizontalAlignment.Left;
         if (sliding) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Slow);
@@ -1435,6 +1434,7 @@ class MainWindow : Window
         var line = new Border { Width = 1, Margin = new Thickness(0, 16, 0, 16), Opacity = .6, HorizontalAlignment = HorizontalAlignment.Right };
         line.SetResourceReference(Border.BackgroundProperty, "WsBorder");
         var side = new Grid(); side.Children.Add(navBox); side.Children.Add(bottom); side.Children.Add(line);
+        side.SizeChanged += (_, e) => { foreach (UIElement x in bottom.Children) if (x is not Button) x.Visibility = e.NewSize.Height < 600 ? Visibility.Collapsed : Visibility.Visible; };      // fenêtre basse : l'aperçu laisse la place aux pages
         if (current != shownPage) { shownPage = current; Motion.Cascade(col, pageDir); }      // la nouvelle page arrive bloc par bloc, dans le sens de la navigation
         shownCol = col;
         Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
@@ -1505,7 +1505,33 @@ class MainWindow : Window
         return sp;
     }
 
-    IEnumerable<Section> Visible(PageDef p) => p.Sections.Where(s => (editorOpen || !s.Editor) && s.Items.Length > 0);      // section vide (pas de mise à jour) : cachée
+    static bool updating;      // téléchargement en cours : gardé même si la page est redessinée, pour ne pas le lancer deux fois
+
+    /// <summary>Gros bouton « Mettre à jour », au-dessus de « Galerie », plein à la couleur d'accent ; barre pliée : l'icône seule.</summary>
+    static Button UpdateButton(bool compact, bool mini)
+    {
+        var text = new TextBlock { FontSize = 17, FontWeight = FontWeights.SemiBold };
+        var btn = new Button { Template = Tpl(GalleryBtnXaml.Replace("WsText", "WsOnAccent").Replace("Value='{DynamicResource WsAccent}'", "Value='{DynamicResource WsText}'").Replace("WsAccentSoft", "WsAccent")),
+            Cursor = Cursors.Hand, FocusVisualStyle = null, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, Padding = new Thickness(0), Height = compact ? 48 : 64, Margin = new Thickness(0, 0, 0, compact ? 6 : 10) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        static TextBlock On(TextBlock tb) { tb.SetResourceReference(TextBlock.ForegroundProperty, "WsOnAccent"); return tb; }      // le style des textes ignore la couleur du modèle
+        row.Children.Add(On(Glyph("\uE896", 20)));
+        if (!mini)
+        {
+            var col = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            col.Children.Add(On(text)); col.Children.Add(On(new TextBlock { Text = "Version " + Setup.Available, FontSize = 12 }));
+            row.Children.Add(col);
+        }
+        else btn.ToolTip = L.T("Mettre à jour vers " + Setup.Available);
+        btn.Content = row;
+        AutomationProperties.SetName(btn, L.T("Mettre à jour vers " + Setup.Available));
+        void State() { text.Text = L.T(updating ? "Téléchargement…" : "Mettre à jour"); btn.IsEnabled = !updating; btn.Opacity = updating ? .6 : 1; }
+        State();
+        btn.Click += async (_, _) => { if (updating) return; updating = true; State(); try { await Setup.Apply(); } finally { updating = false; State(); } };
+        return btn;
+    }
+
+    IEnumerable<Section> Visible(PageDef p) => p.Sections.Where(s => (editorOpen || !s.Editor) && s.Items.Length > 0);
 
     UIElement? ItemText(Item it)
     {
