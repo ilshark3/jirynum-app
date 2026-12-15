@@ -269,7 +269,8 @@ static class Program
             foreach (var it in menu.Items.OfType<Forms.ToolStripMenuItem>()) if (it.Tag is string fr) it.Text = L.T(fr);      // la langue a pu changer
             fav.Text = L.T(cur != null && Library.IsFavorite(cur.Key) ? "Retirer le fond actuel des favoris" : "Ajouter le fond actuel aux favoris");
             update.Visible = Setup.Available != null;
-            if (update.Visible) update.Text = L.T("Mettre à jour vers " + Setup.Available);
+            // pas « update.Visible » : WinForms répond false tant que le menu n'est pas affiché, et la ligne restait sans texte
+            if (Setup.Available != null) update.Text = L.T("Mettre à jour vers " + Setup.Available);
             rotItem.Checked = cfg.RotateOn;
             rotItem.Text = L.T(cfg.RotateOn ? (cfg.RotateMinutes <= 1 ? "Rotation automatique (chaque minute)" : $"Rotation automatique (toutes les {cfg.RotateMinutes} min)") : "Rotation automatique");
         };
