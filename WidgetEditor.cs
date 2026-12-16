@@ -21,7 +21,7 @@ sealed class WidgetEditor : Window
     readonly StackPanel tiles = new() { Orientation = Orientation.Horizontal }, options = new() { Orientation = Orientation.Horizontal };
     readonly TextBlock hint = MainWindow.Small(new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) });
     readonly StackPanel autoBox = new() { Orientation = Orientation.Horizontal };
-    readonly Button delete = MainWindow.IconButton("", "Supprimer le préréglage");
+    readonly Button delete = MainWindow.IconButton("\uE711", "Supprimer le préréglage");
     readonly List<(WidgetDef Def, WidgetView View, Grid Host, Border Frame)> items = new();
     WidgetDef? sel;
     CalmMap? map;
@@ -67,12 +67,12 @@ sealed class WidgetEditor : Window
         {
             var old = cfg.WidgetPreset;
             if (AlbumManager.Ask(this, cfg, "Renommer le préréglage", old) is not { } n || n == old) return;
-            if (cfg.WidgetPresets.ContainsKey(n)) { hint.Text = L.T("Un préréglage porte déjà ce nom."); return; }
+            if (cfg.WidgetPresets.ContainsKey(n)) { hint.Text = L.T("Un préréglage porte déjà ce nom."); options.Visibility = Visibility.Visible; return; }
             cfg.WidgetPresets[n] = cfg.WidgetPresets[old]; cfg.WidgetPresets.Remove(old); cfg.WidgetPreset = n; Widgets.Save(); Build();
         };
         delete.Click += (_, _) =>
         {
-            if (MessageBox.Show(this, string.Format(L.T("Supprimer le préréglage « {0} » ?"), cfg.WidgetPreset), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (!AlbumManager.Confirm(this, cfg, string.Format(L.T("Supprimer le préréglage « {0} » ?"), cfg.WidgetPreset))) return;
             cfg.WidgetPresets.Remove(cfg.WidgetPreset); sel = null; Build(); Widgets.Save();
         };
         grid.IsChecked = cfg.WidgetGrid; AutomationProperties.SetName(grid, L.T("Grille"));
@@ -87,7 +87,7 @@ sealed class WidgetEditor : Window
         foreach (var e in new UIElement[] { presets, add, rename, delete, Sep(), tiles, Sep(), Lbl("Grille"), grid, done }) row.Children.Add(e);
         foreach (var b in new[] { add, rename, delete }) b.VerticalAlignment = VerticalAlignment.Center;
 
-        // Au-dessus : les réglages du widget choisi (horloge), sinon comment s'en servir
+        // Au-dessus : les réglages du widget choisi (horloge), seulement quand il y en a
         style.ItemsSource = new[] { "Chiffres", "Fleur" }.Select(L.T).ToArray(); AutomationProperties.SetName(style, L.T("Style de l'horloge"));
         style.SelectionChanged += (_, _) =>
         {
@@ -102,13 +102,13 @@ sealed class WidgetEditor : Window
         autoBox.Children.Add(Lbl("Placement automatique")); autoBox.Children.Add(auto);
         autoBox.ToolTip = L.T("L'horloge va toute seule dans la zone la plus calme du fond d'écran");
         options.Children.Add(hint); options.Children.Add(style); options.Children.Add(autoBox);
-        options.Height = 36; options.HorizontalAlignment = HorizontalAlignment.Center;
+        options.Height = 36; options.Margin = new Thickness(0, 0, 0, 8); options.HorizontalAlignment = HorizontalAlignment.Center;
 
-        var col = new StackPanel(); col.Children.Add(options); row.Margin = new Thickness(0, 8, 0, 0); col.Children.Add(row);
-        var bar = new Border { Padding = new Thickness(16, 10, 16, 12), Child = col, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var col = new StackPanel(); col.Children.Add(options); col.Children.Add(row);
+        var bar = new Border { Padding = new Thickness(16, 12, 16, 12), Child = col };
         bar.SetResourceReference(Border.BackgroundProperty, "WsPanel"); bar.SetResourceReference(Border.CornerRadiusProperty, "WsPanelRadius");
         var root = new DockPanel();
-        var footBox = new Grid { Height = foot, Children = { new Viewbox { StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(16), Child = bar } } };      // petit écran : la barre rétrécit au lieu d'être coupée
+        var footBox = new Grid { Height = foot, Children = { new Viewbox { StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(16, 16, 16, 28), VerticalAlignment = VerticalAlignment.Bottom, Child = bar } } };      // petit écran : la barre rétrécit au lieu d'être coupée
         DockPanel.SetDock(footBox, Dock.Bottom); root.Children.Add(footBox);
         stage.VerticalAlignment = VerticalAlignment.Bottom; stage.HorizontalAlignment = HorizontalAlignment.Center;
         root.Children.Add(stage);
@@ -244,7 +244,8 @@ sealed class WidgetEditor : Window
             Panel.SetZIndex(host, d == sel ? 1 : 0);
         }
         bool clock = sel?.Type == "clock";
-        hint.Text = L.T(clock ? "Horloge" : items.Count == 0 ? "Choisis un widget ci-dessous pour l'ajouter" : "Glisse un widget pour le déplacer, tire son coin pour l'agrandir");
+        hint.Text = clock ? L.T("Horloge") : items.Count == 0 ? L.T("Choisis un widget ci-dessous pour l'ajouter") : "";
+        options.Visibility = hint.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         style.Visibility = autoBox.Visibility = clock ? Visibility.Visible : Visibility.Collapsed;
         filling = true; if (clock) { style.SelectedIndex = sel!.Style; auto.IsChecked = sel.Auto; } filling = false;
     }

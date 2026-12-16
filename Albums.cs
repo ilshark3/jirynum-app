@@ -149,7 +149,7 @@ sealed class AlbumManager : Window
         };
         delete.Click += (_, _) =>
         {
-            if (album == null || MessageBox.Show(this, string.Format(L.T("Supprimer l'album « {0} » ? Les images restent sur le disque."), album), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (album == null || !Confirm(this, cfg, string.Format(L.T("Supprimer l'album « {0} » ? Les images restent sur le disque."), album))) return;
             cfg.Albums.Remove(album);
             if (cfg.RotateSource == 2 && cfg.RotateAlbum == album) { cfg.RotateSource = 0; cfg.RotateAlbum = ""; }
             album = null; Save(); BuildTabs(); _ = Load(true);
@@ -194,8 +194,7 @@ sealed class AlbumManager : Window
         var icon = MainWindow.Glyph("\uE8F1", 44); icon.Opacity = .5; icon.Margin = new Thickness(0, 0, 0, 16);
         hello.Children.Add(icon);
         hello.Children.Add(new TextBlock { Text = L.T("Cet album est vide"), FontSize = 22, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-        hello.Children.Add(MainWindow.Small(new TextBlock { Text = L.T("Choisis des fonds dans ton dossier ou tes favoris : un clic sur une image la range ici."), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 8, 0, 20) }));
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        var btns = new StackPanel { Margin = new Thickness(0, 20, 0, 0), Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         var addImgs = MainWindow.Btn("Ajouter des images");
         addImgs.SetResourceReference(BackgroundProperty, "WsAccent"); addImgs.SetResourceReference(ForegroundProperty, "WsOnAccent");
         addImgs.Click += (_, _) => view.SelectedIndex = 1;
@@ -402,11 +401,33 @@ sealed class AlbumManager : Window
         return tile;
     }
 
+    static Window Popup(Window owner, Config cfg)
+    {
+        var w = new Window { Owner = owner, Title = "Jirynum", Width = 400, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        MainWindow.Paint(w, Theme.From(owner is AlbumManager or FavWindow ? Theme.GalleryLook(cfg) : Theme.SettingsLook(cfg)));
+        return w;
+    }
+
+    /// <summary>« Tu es sûr ? » avant une suppression ; fermer la fenêtre ou Échap = non.</summary>
+    internal static bool Confirm(Window owner, Config cfg, string question, string action = "Supprimer")
+    {
+        var w = Popup(owner, cfg);
+        var sp = new StackPanel { Margin = new Thickness(24) };
+        sp.Children.Add(new TextBlock { Text = question, FontSize = 16, TextWrapping = TextWrapping.Wrap });
+        var yes = MainWindow.Btn(action); var no = MainWindow.Btn("Annuler");
+        yes.Background = new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C)); yes.Foreground = Brushes.White; yes.Margin = new Thickness(0, 0, 8, 0);
+        bool res = false;
+        yes.Click += (_, _) => { res = true; w.Close(); }; no.IsCancel = true;
+        sp.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0), Children = { yes, no } });
+        w.Content = sp; w.Loaded += (_, _) => no.Focus();
+        w.ShowDialog();
+        return res;
+    }
+
     /// <summary>Petite fenêtre de saisie (nom d'album) ; null si annulée ou vide.</summary>
     internal static string? Ask(Window owner, Config cfg, string title, string initial)
     {
-        var w = new Window { Owner = owner, Title = "Jirynum", Width = 400, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
-        MainWindow.Paint(w, Theme.From(Theme.GalleryLook(cfg)));
+        var w = Popup(owner, cfg);
         var sp = new StackPanel { Margin = new Thickness(24) };
         sp.Children.Add(new TextBlock { Text = L.T(title), FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14) });
         var tb = new TextBox { Text = initial, MaxLength = 40 };

@@ -110,8 +110,7 @@ class FavWindow : Window
         var icon = MainWindow.Glyph("\uE734", 44); icon.Opacity = .5; icon.Margin = new Thickness(0, 0, 0, 16);
         hello.Children.Add(icon);
         hello.Children.Add(new TextBlock { Text = L.T("Aucun favori pour l'instant"), FontSize = 22, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-        hello.Children.Add(MainWindow.Small(new TextBlock { Text = L.T("Choisis des fonds dans ton dossier : un clic sur une image l'ajoute aux favoris."), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 8, 0, 20) }));
-        var add = MainWindow.Btn("Ajouter des images");
+        var add = MainWindow.Btn("Ajouter des images"); add.Margin = new Thickness(0, 20, 0, 0);
         add.HorizontalAlignment = HorizontalAlignment.Center;
         add.SetResourceReference(BackgroundProperty, "WsAccent"); add.SetResourceReference(ForegroundProperty, "WsOnAccent");
         add.Click += (_, _) => { Open("Local"); BuildTabs(); };
