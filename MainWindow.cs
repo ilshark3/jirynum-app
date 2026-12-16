@@ -1039,7 +1039,7 @@ class MainWindow : Window
         loading = true; FillRotSrc(); loading = false; FillAlbums();
     }
     /// <summary>Ligne d'une liste (préréglages, albums) : un trait fin au-dessus, sauf pour la première ; stylo et croix à droite.</summary>
-    static void AddRow(StackPanel list, string name, UIElement left, UIElement? below, Action edit, Action? delete)
+    static void AddRow(StackPanel list, string name, UIElement left, Action edit, Action? delete)
     {
         if (list.Children.Count > 0)
         {
@@ -1059,7 +1059,6 @@ class MainWindow : Window
         Add("\uE70F", "Modifier", edit);
         row.Children.Add(left);
         list.Children.Add(row);
-        if (below != null) list.Children.Add(below);
     }
     void FillAlbums()
     {
@@ -1070,7 +1069,7 @@ class MainWindow : Window
             var info = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             info.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
             info.Children.Add(Small(new TextBlock { Text = cfg.Albums[name].Count.ToString(), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }));
-            AddRow(albumList, name, info, null, () => OpenAlbums(name), () =>
+            AddRow(albumList, name, info, () => OpenAlbums(name), () =>
             {
                 if (!AlbumManager.Confirm(this, cfg, string.Format(L.T("Supprimer l'album « {0} » ? Les images restent sur le disque."), name))) return;
                 cfg.Albums.Remove(name);
@@ -1101,21 +1100,31 @@ class MainWindow : Window
         widgetList.IsVisibleChanged += (_, _) => live.IsEnabled = widgetList.IsVisible;
         return new PageDef("Widgets", "\uE80A", new[]
         {
+            new Section("Widgets présents", "\uE80A", new[] { new Item("", null, widgetList, true) }),
             new Section("Widgets du bureau", "\uE80A", new[] { new Item("Remplacer les icônes du bureau par des widgets", "Les icônes reviennent quand tu coupes les widgets ou que tu quittes Jirynum", widOn) }),
             new Section("Préréglages", "\uE8F1", new[] { new Item("Nouveau préréglage", null, create), new Item("", null, presetList, true, true) }),
-            new Section("Widgets présents", "\uE80A", new[] { new Item("", null, widgetList, true) }),
         });
     }
     void EditPreset(string name) { cfg.WidgetPreset = name; if (SaveConfig()) Widgets.Edit(); }
+    // Case carrée d'un choix unique : pleine et cochée pour l'actuel
+    static readonly string PickXaml =
+        $"<ControlTemplate {Ns} TargetType='RadioButton'><StackPanel Orientation='Horizontal' Background='Transparent'>" +
+        "<Border x:Name='box' Width='20' Height='20' CornerRadius='5' BorderThickness='1.5' BorderBrush='{DynamicResource WsText2}' Background='Transparent' VerticalAlignment='Center'>" +
+        $"<TextBlock x:Name='tick' Text='&#xE73E;' FontFamily='{Icons}' FontSize='12' Foreground='{{DynamicResource WsOnAccent}}' HorizontalAlignment='Center' VerticalAlignment='Center' Visibility='Hidden'/></Border>" +
+        "<ContentPresenter Margin='12,0,0,0' VerticalAlignment='Center'/></StackPanel><ControlTemplate.Triggers>" +
+        "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='box' Property='Background' Value='{DynamicResource WsField}'/></Trigger>" +
+        "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='{DynamicResource WsText}'/></Trigger>" +
+        "<Trigger Property='IsChecked' Value='True'><Setter TargetName='box' Property='Background' Value='{DynamicResource WsAccent}'/><Setter TargetName='box' Property='BorderBrush' Value='{DynamicResource WsAccent}'/><Setter TargetName='tick' Property='Visibility' Value='Visible'/></Trigger>" +
+        "</ControlTemplate.Triggers></ControlTemplate>";
     string presetSig = "";
     void FillWidgets()
     {
         Widgets.Current(cfg);
         widOn.IsChecked = cfg.WidgetsOn;
-        // Lignes refaites seulement si les préréglages ont changé : choisir l'actuel ne replie rien et garde le focus du clavier
-        var sig = string.Join("|", cfg.WidgetPresets.OrderBy(k => k.Key).Select(k => k.Key + ":" + string.Join(",", k.Value.Select(d => d.Type))));
+        // Lignes refaites seulement si les noms ont changé : choisir l'actuel garde le focus du clavier
+        var sig = string.Join("|", cfg.WidgetPresets.Keys.OrderBy(k => k));
         if (sig != presetSig) { presetSig = sig; BuildPresets(); }
-        foreach (var rb in presetList.Children.OfType<DockPanel>().SelectMany(r => r.Children.OfType<StackPanel>()).SelectMany(s => s.Children.OfType<RadioButton>())) rb.IsChecked = (string)rb.Tag == cfg.WidgetPreset;
+        foreach (var rb in presetList.Children.OfType<DockPanel>().SelectMany(r => r.Children.OfType<RadioButton>())) rb.IsChecked = (string)rb.Tag == cfg.WidgetPreset;
         FillPreviews();
     }
     void BuildPresets()
@@ -1123,32 +1132,10 @@ class MainWindow : Window
         presetList.Children.Clear();
         foreach (var name in cfg.WidgetPresets.Keys.OrderBy(k => k).ToList())
         {
-            // Rond plein = préréglage actuel ; un clic en change
-            var pick = new RadioButton { Content = name, Tag = name, GroupName = "presets", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
+            // Case cochée = préréglage actuel ; un clic en change
+            var pick = new RadioButton { Template = Tpl(PickXaml), FocusVisualStyle = null, HorizontalAlignment = HorizontalAlignment.Left, Content = name, Tag = name, GroupName = "presets", VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
             pick.Checked += (_, _) => { if (cfg.WidgetPreset == name) return; cfg.WidgetPreset = name; SaveConfig(); Widgets.Sync(); };
-            // Flèche : déroule la liste des widgets du préréglage
-            var what = new WrapPanel { Margin = new Thickness(28, 8, 0, 2), Visibility = Visibility.Collapsed };
-            foreach (var k in Widgets.Types.Where(k => cfg.WidgetPresets[name].Any(d => d.Type == k.Id)))
-            {
-                var one = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 20, 4) };
-                one.Children.Add(Small(Glyph(k.Glyph, 12))); one.Children.Add(Small(new TextBlock { Text = L.T(k.Name), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }));
-                what.Children.Add(one);
-            }
-            if (what.Children.Count == 0) what.Children.Add(Small(new TextBlock { Text = L.T("Aucun widget pour l'instant") }));
-            var turn = new RotateTransform();
-            var arrow = IconButton("\uE70D", "Voir les widgets"); arrow.Width = 32; arrow.Height = 32; arrow.Margin = new Thickness(6, 0, 0, 0);
-            var g = Glyph("\uE70D", 10); g.RenderTransformOrigin = new Point(.5, .5); g.RenderTransform = turn; arrow.Content = g;
-            AutomationProperties.SetName(arrow, L.T("Voir les widgets") + " " + name);
-            arrow.Click += (_, _) =>
-            {
-                bool open = what.Visibility != Visibility.Visible;
-                what.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-                Motion.Run(turn, RotateTransform.AngleProperty, turn.Angle, open ? 180 : 0, Motion.Quick);
-                if (open) Motion.Run(what, OpacityProperty, 0, 1, Motion.Standard);
-            };
-            var left = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
-            left.Children.Add(pick); left.Children.Add(arrow);
-            AddRow(presetList, name, left, what, () => EditPreset(name), cfg.WidgetPresets.Count < 2 ? null : (Action)(() =>
+            AddRow(presetList, name, pick, () => EditPreset(name), cfg.WidgetPresets.Count < 2 ? null : (Action)(() =>
             {
                 if (!AlbumManager.Confirm(this, cfg, string.Format(L.T("Supprimer le préréglage « {0} » ?"), name))) return;
                 cfg.WidgetPresets.Remove(name); Widgets.Current(cfg); SaveConfig(); Widgets.Sync();

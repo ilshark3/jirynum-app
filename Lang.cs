@@ -270,7 +270,7 @@ static class L
         ("Remplacer les icônes du bureau par des widgets", "Replace desktop icons with widgets"),
         ("Les icônes reviennent quand tu coupes les widgets ou que tu quittes Jirynum", "Icons come back when you turn widgets off or quit Jirynum"),
         ("Widgets présents", "Current widgets"),
-        ("Voir les widgets", "Show widgets"), ("Préréglages", "Presets"),
+        ("Préréglages", "Presets"),
         ("Préréglage", "Preset"),
         ("Nouveau préréglage", "New preset"),
         ("Renommer le préréglage", "Rename preset"),
