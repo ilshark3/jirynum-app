@@ -149,6 +149,12 @@ class Overlay : Window
             e.LayoutTransform = new ScaleTransform(s, s);
             root.Children.Add(e);
         }
+        if (choose == null)      // bouton « Widgets », en bas à droite
+        {
+            var wb = IconBtn("\uE80A", "Widgets", "Placer des widgets sur le bureau", () => { Close(); Widgets.Edit(); });
+            widgets = Skin(new Border { Child = wb, Padding = new Thickness(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 24, 24), LayoutTransform = new ScaleTransform(z, z) });
+            root.Children.Add(widgets);
+        }
         Content = root;
         PlaceBar();
 
@@ -1108,9 +1114,10 @@ class Overlay : Window
     // Zone de la galerie : un clic entre deux fonds d'écran ne fait rien ; un clic au-dessus/en dessous ferme.
     // Un clic ne ferme la galerie que loin (20 px) de tout ce qui est affiché : barre, message, pied, fonds
     FrameworkElement foot = null!;
+    Border? widgets;
     bool NearShown(Point p)
     {
-        foreach (var e in new[] { bar, (FrameworkElement)empty, foot }.Concat(cards.Select(c => (FrameworkElement)c.Box)))
+        foreach (var e in new[] { bar, (FrameworkElement)empty, foot }.Concat(widgets == null ? [] : new FrameworkElement[] { widgets }).Concat(cards.Select(c => (FrameworkElement)c.Box)))
         {
             if (!e.IsVisible || e.Opacity < .05 || e.ActualWidth == 0) continue;
             var r = e.TransformToAncestor(this).TransformBounds(new Rect(e.RenderSize));

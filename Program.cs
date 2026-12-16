@@ -222,6 +222,7 @@ static class Program
         });
         Live.Failed += msg => { Log.Write(msg); tray.ShowBalloonTip(4000, "Jirynum", L.T(msg), Forms.ToolTipIcon.Warning); };
         _ = app.Dispatcher.InvokeAsync(() => Live.RestoreAsync(cfg));       // relance le fond vidéo d'avant
+        _ = app.Dispatcher.InvokeAsync(() => Widgets.Init(cfg));
         // Au repos (ni galerie ni paramètres ouverts), on rend régulièrement la mémoire inutilisée à Windows.
         var idle = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
         idle.Tick += (_, _) => { if (ov == null && main == null) Trim(); };
@@ -245,7 +246,7 @@ static class Program
         menu.Items.Add(rotItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Paramètres", null, (_, _) => ShowMain());
-        void Quit() { Live.Stop(); tray.Visible = false; hk.Dispose(); app.Shutdown(); }
+        void Quit() { Widgets.Stop(); Live.Stop(); tray.Visible = false; hk.Dispose(); app.Shutdown(); }
         menu.Items.Add("Quitter", null, (_, _) => Quit());
         Setup.Quit = Quit;
         // Mise à jour trouvée : une notification (un clic dessus lance la mise à jour) et les paramètres ouverts affichent tout de suite la section

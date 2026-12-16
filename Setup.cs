@@ -281,6 +281,7 @@ class Setup : Window
         var self = Environment.ProcessPath!; var installed = c.InstallDir.TrimEnd('\\');
         if (MessageBox.Show(L.T("Désinstaller Jirynum ?"), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         StopOthers(self);
+        Widgets.RestoreIcons(Config.Load());      // l'appli vient d'être arrêtée net : les icônes du bureau qu'elle cachait reviennent
         foreach (var lnk in new[] { DesktopLnk, StartLnk })      // seulement nos raccourcis : ceux qui visent cet exe
             if (File.Exists(lnk) && string.Equals(Core.ShortcutTarget(lnk), self, StringComparison.OrdinalIgnoreCase)) File.Delete(lnk);
         using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))

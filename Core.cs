@@ -52,6 +52,12 @@ public class Config
     public Dictionary<string, List<string>> Albums { get; set; } = new();     // albums perso : nom -> images (chemins)
     public Dictionary<string, int> FitFor { get; set; } = new();              // ajustement propre à une image (index dans Walls.FitNames) ; absente = Fit
     public int FitOf(string? file) => file != null && FitFor.TryGetValue(file, out var f) ? f : Fit;
+    // Widgets du bureau (Widgets.cs)
+    public bool WidgetsOn { get; set; }                // widgets affichés, icônes du bureau cachées
+    public string WidgetPreset { get; set; } = "";     // préréglage en cours
+    public Dictionary<string, List<WidgetDef>> WidgetPresets { get; set; } = new();
+    public bool WidgetGrid { get; set; } = true;       // éditeur : aligner sur la grille
+    public bool WidgetIconsHidden { get; set; }        // c'est nous qui avons caché les icônes : à rendre
     // Jour / nuit : remplace la source de la rotation par un dossier selon l'heure (et change le fond au passage jour <-> nuit)
     public bool DayNightOn { get; set; }
     public string DayFolder { get; set; } = "";

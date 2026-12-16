@@ -410,7 +410,7 @@ sealed class AlbumManager : Window
         var sp = new StackPanel { Margin = new Thickness(24) };
         sp.Children.Add(new TextBlock { Text = L.T(title), FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14) });
         var tb = new TextBox { Text = initial, MaxLength = 40 };
-        System.Windows.Automation.AutomationProperties.SetName(tb, L.T("Nom de l'album"));
+        System.Windows.Automation.AutomationProperties.SetName(tb, L.T(title));
         sp.Children.Add(tb);
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         var ok = MainWindow.Btn("Valider"); var cancel = MainWindow.Btn("Annuler");

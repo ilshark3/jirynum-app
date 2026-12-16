@@ -470,7 +470,8 @@ class MainWindow : Window
         folder.TextChanged += (_, _) => { debounce.Stop(); debounce.Start(); };
         weFolder.TextChanged += (_, _) => { debounce.Stop(); debounce.Start(); };
         Core.WallpaperChanged += OnWallpaperChanged;
-        Closed += (_, _) => { hotkeys.Resume(); dupCts?.Cancel(); debounce.Stop(); Core.WallpaperChanged -= OnWallpaperChanged; };
+        Closed += (_, _) => { hotkeys.Resume(); dupCts?.Cancel(); debounce.Stop(); Core.WallpaperChanged -= OnWallpaperChanged; Widgets.Changed -= FillWidgets; };
+        Widgets.Changed += FillWidgets;
         SizeChanged += (_, _) => Zoom();
         // Enregistrement automatique : un réglage changé est gardé ½ s après ; un champ texte, quand on le quitte ou à la fermeture
         autoSave.Tick += (_, _) => Save();
@@ -525,12 +526,12 @@ class MainWindow : Window
         reset.Click += (_, _) =>
         {
             if (MessageBox.Show(this, L.T("Rétablir tous les paramètres par défaut ? Tes favoris, ton historique, tes images, tes clés API et ton dossier de fonds sont gardés."), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            var d = new Config { Folder = cfg.Folder, WeFolder = cfg.WeFolder, SecretKeys = cfg.SecretKeys, FirstRunDone = true, PacksAsked = true, MyThemes = cfg.MyThemes, Hidden = cfg.Hidden, LiveVideo = cfg.LiveVideo, Albums = cfg.Albums, FitFor = cfg.FitFor };
+            var d = new Config { Folder = cfg.Folder, WeFolder = cfg.WeFolder, SecretKeys = cfg.SecretKeys, FirstRunDone = true, PacksAsked = true, MyThemes = cfg.MyThemes, Hidden = cfg.Hidden, LiveVideo = cfg.LiveVideo, Albums = cfg.Albums, FitFor = cfg.FitFor, WidgetPreset = cfg.WidgetPreset, WidgetPresets = cfg.WidgetPresets, WidgetIconsHidden = cfg.WidgetIconsHidden };
             foreach (var p in typeof(Config).GetProperties().Where(p => p.CanRead && p.CanWrite)) p.SetValue(cfg, p.GetValue(d));
             if (!SaveConfig()) return;
             foreach (var (id, k) in new[] { (HotkeyHost.Gallery, cfg.Hotkey), (HotkeyHost.Next, cfg.HotkeyNext), (HotkeyHost.Prev, cfg.HotkeyPrev), (HotkeyHost.Settings, cfg.HotkeySettings) }) hotkeys.Register(id, k);
             try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
-            L.Set(cfg.Language); Motion.Apply(cfg); Sfx.On = cfg.Sounds; Sfx.Volume = cfg.SoundVolume / 100.0; rot.Restart();
+            L.Set(cfg.Language); Motion.Apply(cfg); Sfx.On = cfg.Sounds; Sfx.Volume = cfg.SoundVolume / 100.0; rot.Restart(); Widgets.Sync();
             resetDone = true; autoSave.Stop();
             Rebuild();      // fenêtre reconstruite avec les valeurs de base
         };
@@ -731,7 +732,7 @@ class MainWindow : Window
             new Section("Clés API", "", apiItems.ToArray()),
         });
 
-        return new[] { general, shortcuts, walls, rotation, sources, AppearancePage() };
+        return new[] { general, shortcuts, walls, rotation, sources, WidgetsPage(), AppearancePage() };
     }
 
     // =====================================================================================
@@ -1066,6 +1067,60 @@ class MainWindow : Window
             info.Children.Add(Small(new TextBlock { Text = string.Format(L.T("{0} image(s)"), cfg.Albums[name].Count) }));
             row.Children.Add(del); row.Children.Add(open); row.Children.Add(info);
             albumList.Children.Add(row);
+        }
+    }
+
+    // ---------- Page « Widgets » ----------
+    readonly CheckBox widOn = Switch();
+    readonly StackPanel presetList = new();
+    PageDef WidgetsPage()
+    {
+        void Turn(bool on) { if (cfg.WidgetsOn == on) return; cfg.WidgetsOn = on; SaveConfig(); Widgets.Sync(); }
+        widOn.Checked += (_, _) => Turn(true); widOn.Unchecked += (_, _) => Turn(false);
+        var create = Btn("Créer");
+        create.Click += (_, _) =>
+        {
+            if (AlbumManager.Ask(this, cfg, "Nouveau préréglage", "") is not { } n) return;
+            if (!cfg.WidgetPresets.ContainsKey(n)) cfg.WidgetPresets[n] = new();
+            EditPreset(n);
+        };
+        FillWidgets();
+        return new PageDef("Widgets", "\uE80A", new[]
+        {
+            new Section("Widgets du bureau", "\uE80A", new[] { new Item("Remplacer les icônes du bureau par des widgets", "Les icônes reviennent quand tu coupes les widgets ou que tu quittes Jirynum", widOn) },
+                "Horloge, barres musicales, date, processeur et mémoire, aux couleurs du thème. Ils restent sous les fenêtres et se reposent quand le bureau est caché"),
+            new Section("Préréglages", "\uE8F1", new[] { new Item("Nouveau préréglage", "Choisis les widgets et place-les où tu veux", create), new Item("", null, presetList, true) }),
+        });
+    }
+    void EditPreset(string name) { cfg.WidgetPreset = name; if (SaveConfig()) Widgets.Edit(); }
+    void FillWidgets()
+    {
+        Widgets.Current(cfg);
+        widOn.IsChecked = cfg.WidgetsOn;
+        presetList.Children.Clear();
+        foreach (var name in cfg.WidgetPresets.Keys.OrderBy(k => k).ToList())
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            bool used = name == cfg.WidgetPreset;
+            void Add(string label, Action act)
+            {
+                var b = Btn(label); b.Margin = new Thickness(8, 0, 0, 0);
+                AutomationProperties.SetName(b, L.T(label) + " " + name);
+                b.Click += (_, _) => act();
+                DockPanel.SetDock(b, Dock.Right); row.Children.Add(b);
+            }
+            if (cfg.WidgetPresets.Count > 1) Add("Supprimer", () =>
+            {
+                if (MessageBox.Show(this, string.Format(L.T("Supprimer le préréglage « {0} » ?"), name), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                cfg.WidgetPresets.Remove(name); Widgets.Current(cfg); SaveConfig(); Widgets.Sync();
+            });
+            Add("Modifier", () => EditPreset(name));
+            if (!used) Add("Utiliser", () => { cfg.WidgetPreset = name; SaveConfig(); Widgets.Sync(); });
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(new TextBlock { Text = name + (used ? " · " + L.T("en cours") : "") });
+            var names = Widgets.Types.Where(k => cfg.WidgetPresets[name].Any(d => d.Type == k.Id)).Select(k => L.T(k.Name));
+            info.Children.Add(Small(new TextBlock { Text = names.Any() ? string.Join(", ", names) : L.T("Aucun widget pour l'instant"), TextTrimming = TextTrimming.CharacterEllipsis }));
+            row.Children.Add(info); presetList.Children.Add(row);
         }
     }
 
@@ -1854,6 +1909,7 @@ class MainWindow : Window
         try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
         if (cfg.WindowsColors) Core.WindowsColors(cfg);
         rot.Restart();
+        if (Widgets.Active) Widgets.Sync();      // couleurs du thème
         msg.Text = "";      // rien à signaler : seules les erreurs s'affichent
         RefreshInfo();
     }
