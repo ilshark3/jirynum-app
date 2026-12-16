@@ -275,6 +275,7 @@ static class L
         ("Remplacer les icônes du bureau par des widgets", "Replace desktop icons with widgets"),
         ("Les icônes reviennent quand tu coupes les widgets ou que tu quittes Jirynum", "Icons come back when you turn widgets off or quit Jirynum"),
         ("Horloge, barres musicales, date, processeur et mémoire, aux couleurs du thème. Ils restent sous les fenêtres et se reposent quand le bureau est caché", "Clock, music bars, date, processor and memory, in the theme colors. They stay below windows and rest when the desktop is hidden"),
+        ("Widgets présents", "Current widgets"), ("Ceux du préréglage en cours. Modifier permet d'en ajouter, d'en retirer et de les déplacer", "Those of the preset in use. Edit lets you add, remove and move them"),
         ("Préréglages", "Presets"),
         ("Préréglage", "Preset"),
         ("Nouveau préréglage", "New preset"),

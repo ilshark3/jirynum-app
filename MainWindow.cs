@@ -1073,6 +1073,7 @@ class MainWindow : Window
     // ---------- Page « Widgets » ----------
     readonly CheckBox widOn = Switch();
     readonly StackPanel presetList = new();
+    readonly System.Windows.Controls.Primitives.UniformGrid widgetList = new() { Columns = 2, Margin = new Thickness(-6, 0, -6, 0) };
     PageDef WidgetsPage()
     {
         void Turn(bool on) { if (cfg.WidgetsOn == on) return; cfg.WidgetsOn = on; SaveConfig(); Widgets.Sync(); }
@@ -1085,11 +1086,15 @@ class MainWindow : Window
             EditPreset(n);
         };
         FillWidgets();
+        var live = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };      // aperçus vivants, seulement quand la page est affichée
+        live.Tick += (_, _) => { foreach (var v in widgetList.Children.OfType<FrameworkElement>().Select(t => t.Tag).OfType<WidgetView>()) { v.Second(); v.Frame(); } };
+        widgetList.IsVisibleChanged += (_, _) => live.IsEnabled = widgetList.IsVisible;
         return new PageDef("Widgets", "\uE80A", new[]
         {
             new Section("Widgets du bureau", "\uE80A", new[] { new Item("Remplacer les icônes du bureau par des widgets", "Les icônes reviennent quand tu coupes les widgets ou que tu quittes Jirynum", widOn) },
                 "Horloge, barres musicales, date, processeur et mémoire, aux couleurs du thème. Ils restent sous les fenêtres et se reposent quand le bureau est caché"),
             new Section("Préréglages", "\uE8F1", new[] { new Item("Nouveau préréglage", "Choisis les widgets et place-les où tu veux", create), new Item("", null, presetList, true) }),
+            new Section("Widgets présents", "\uE80A", new[] { new Item("", null, widgetList, true) }, "Ceux du préréglage en cours. Modifier permet d'en ajouter, d'en retirer et de les déplacer"),
         });
     }
     void EditPreset(string name) { cfg.WidgetPreset = name; if (SaveConfig()) Widgets.Edit(); }
@@ -1121,6 +1126,20 @@ class MainWindow : Window
             var names = Widgets.Types.Where(k => cfg.WidgetPresets[name].Any(d => d.Type == k.Id)).Select(k => L.T(k.Name));
             info.Children.Add(Small(new TextBlock { Text = names.Any() ? string.Join(", ", names) : L.T("Aucun widget pour l'instant"), TextTrimming = TextTrimming.CharacterEllipsis }));
             row.Children.Add(info); presetList.Children.Add(row);
+        }
+        widgetList.Children.Clear();
+        var theme = Theme.From(Theme.SettingsLook(cfg)); var defs = Widgets.Current(cfg);
+        if (defs.Count == 0) widgetList.Children.Add(Small(new TextBlock { Text = L.T("Aucun widget pour l'instant"), Margin = new Thickness(6, 0, 6, 0) }));
+        foreach (var d in defs)
+        {
+            var view = new WidgetView(d) { Width = d.W, Height = d.H };
+            view.Paint(theme, theme.Dark ? 0 : 1, new Rect(0, 0, SystemParameters.PrimaryScreenWidth, 1));      // encre lisible sur la tuile, texte centré
+            var box = new Border { Height = 136, Padding = new Thickness(16), Child = new Viewbox { Child = view } };
+            box.SetResourceReference(Border.BackgroundProperty, "WsField"); box.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
+            var tile = new StackPanel { Margin = new Thickness(6, 0, 6, 12), Tag = view };
+            tile.Children.Add(box);
+            tile.Children.Add(new TextBlock { Text = L.T(Widgets.Types.FirstOrDefault(k => k.Id == d.Type)?.Name ?? d.Type), Margin = new Thickness(2, 8, 0, 0) });
+            widgetList.Children.Add(tile);
         }
     }
 
@@ -1909,7 +1928,7 @@ class MainWindow : Window
         try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
         if (cfg.WindowsColors) Core.WindowsColors(cfg);
         rot.Restart();
-        if (Widgets.Active) Widgets.Sync();      // couleurs du thème
+        Widgets.Sync();      // couleurs du thème
         msg.Text = "";      // rien à signaler : seules les erreurs s'affichent
         RefreshInfo();
     }
