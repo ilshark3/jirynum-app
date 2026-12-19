@@ -106,7 +106,7 @@ class Setup : Window
     UIElement Welcome()
     {
         var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        sp.Children.Add(new Image { Source = MainWindow.LogoImage(accent), Width = 96, Height = 96 });
+        sp.Children.Add(new Image { Source = MainWindow.LogoImage(), Width = 96, Height = 96 });
         sp.Children.Add(new TextBlock { Text = "Jirynum", FontSize = 30, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) });
         return sp;
     }
@@ -216,7 +216,7 @@ class Setup : Window
             cfg.InstallDir = target;
             cfg.Save();
 
-            var ico = MainWindow.LogoIco(accent);
+            var ico = MainWindow.LogoIco();
             if (desk.IsChecked == true) Core.MakeShortcut(DesktopLnk, ico, exe);
             if (start.IsChecked == true) Core.MakeShortcut(StartLnk, ico, exe);
             if (run.IsChecked == true) Core.SetStartup(true, exe);

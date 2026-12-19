@@ -270,25 +270,23 @@ class MainWindow : Window
         tb.SetResourceReference(TextBlock.ForegroundProperty, "WsText2"); tb.SetResourceReference(TextBlock.FontSizeProperty, "WsSmall");
         return tb;
     }
-    /// <summary>Logo de l'appli (icône près de l'horloge, barre des tâches, paramètres) : carré arrondi très sombre teinté de l'accent,
-    /// une montagne et un soleil pleins à la couleur d'accent, fin contour. Formes simples : lisible même en 16 px.</summary>
-    internal static DrawingImage LogoImage(Color a)
+    /// <summary>Logo de l'appli (C:\Projets\Jirynum\logo\jirynum-couleur.svg, mêmes tracés) : deux montagnes et un soleil, sans fond. Cadre de 256 px.</summary>
+    internal static DrawingImage LogoImage()
     {
-        var box = new RectangleGeometry(new Rect(0.75, 0.75, 30.5, 30.5), 8, 8);
-        var acc = new SolidColorBrush(a);
+        static Brush Down(string a, string b) { var g = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(a), (Color)ColorConverter.ConvertFromString(b), 90); g.Freeze(); return g; }
         var g = new DrawingGroup();
-        g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb((byte)(16 + a.R * .12), (byte)(16 + a.G * .12), (byte)(18 + a.B * .12))),
-            new Pen(new SolidColorBrush(Color.FromArgb(110, a.R, a.G, a.B)), 1.5), box));
-        g.Children.Add(new GeometryDrawing(acc, null, Geometry.Parse("M5,25 L12.2,14.2 Q13.5,12.4 14.8,14.2 L18.6,19.6 L20.4,17.3 Q21.6,15.8 22.8,17.3 L27,25 Z")));
-        g.Children.Add(new GeometryDrawing(acc, null, new EllipseGeometry(new Point(22, 9.5), 3, 3)));
+        g.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 256, 256))));      // garde le cadre : le dessin ne se recentre pas
+        g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(0xAE, 0xB9, 0xF4)), null, Geometry.Parse("M134 221 L184 134 Q190 124 196 134 L234.5 184 A37 37 0 0 1 197.5 221 Z")));
+        g.Children.Add(new GeometryDrawing(Down("#6F82E6", "#4B4FA8"), null, Geometry.Parse("M35 184 L92 110 Q100 100 108 110 L190 221 H72 A37 37 0 0 1 35 184 Z")));
+        g.Children.Add(new GeometryDrawing(new LinearGradientBrush((Color)ColorConverter.ConvertFromString("#FFD98A"), (Color)ColorConverter.ConvertFromString("#FFA978"), 45), null, new EllipseGeometry(new Point(70, 74), 16, 16)));
         var d = new DrawingImage(g); d.Freeze();
         return d;
     }
 
     /// <summary>Logo en fichier .ico (PNG 256 px dans un en-tête ICO) pour les raccourcis du Bureau et du menu Démarrer : l'exe n'a pas d'icône à lui.</summary>
-    internal static string LogoIco(Color a)
+    internal static string LogoIco()
     {
-        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(LogoBitmap(a, 256)));
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(LogoBitmap(256)));
         using var ms = new MemoryStream(); enc.Save(ms); var png = ms.ToArray();
         var path = System.IO.Path.Combine(Core.AppDir, "WallSwitch.ico");
         using var w = new BinaryWriter(File.Create(path));
@@ -299,10 +297,10 @@ class MainWindow : Window
     }
 
     /// <summary>Logo en image 32 px (icône des fenêtres dans la barre des tâches, et de la zone de notification).</summary>
-    internal static System.Windows.Media.Imaging.BitmapSource LogoBitmap(Color a, int px = 32)
+    internal static System.Windows.Media.Imaging.BitmapSource LogoBitmap(int px = 32)
     {
         var dv = new DrawingVisual();
-        using (var dc = dv.RenderOpen()) dc.DrawImage(LogoImage(a), new Rect(0, 0, px, px));
+        using (var dc = dv.RenderOpen()) dc.DrawImage(LogoImage(), new Rect(0, 0, px, px));
         var rt = new System.Windows.Media.Imaging.RenderTargetBitmap(px, px, 96, 96, PixelFormats.Pbgra32);
         rt.Render(dv); rt.Freeze();
         return rt;
@@ -546,7 +544,7 @@ class MainWindow : Window
                 try
                 {
                     if (File.Exists(lnk)) { File.Delete(lnk); msg.Text = ""; }      // le bouton dit déjà Ajouter / Retirer : pas de message
-                    else { Core.MakeShortcut(lnk, LogoIco(Theme.From(look).Accent)); msg.Text = ""; }
+                    else { Core.MakeShortcut(lnk, LogoIco()); msg.Text = ""; }
                 }
                 catch (Exception ex) { Log.Ex("Raccourci " + lnk, ex); msg.Text = "⚠ " + ex.Message; }
                 Upd();
@@ -1393,7 +1391,7 @@ class MainWindow : Window
         var on = Theme.Contrast(Colors.White, t.Accent) >= Theme.Contrast(Colors.Black, t.Accent) ? Colors.White : Colors.Black;
 
         w.Background = B(bg); w.Foreground = B(t.Text);
-        w.Icon = LogoBitmap(t.Accent, 64);      // logo dans la barre des tâches
+        w.Icon = LogoBitmap(64);      // logo dans la barre des tâches
         w.FontFamily = t.Font; w.FontSize = t.FontSize;
         // Barre de titre Windows aux couleurs du thème (Windows 11 ; ignoré ailleurs)
         void Caption()
