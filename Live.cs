@@ -184,6 +184,19 @@ static class Live
         });
     }
 
+    /// <summary>Liste des icônes du bureau (fille de Progman, ou d'un WorkerW selon la version de Windows).</summary>
+    internal static IntPtr IconList()
+    {
+        IntPtr res = IntPtr.Zero;
+        EnumWindows((top, _) =>
+        {
+            var view = FindWindowEx(top, IntPtr.Zero, "SHELLDLL_DefView", null);
+            if (view != IntPtr.Zero) res = FindWindowEx(view, IntPtr.Zero, "SysListView32", null);
+            return res == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return res;
+    }
+
     // Fenêtre « derrière les icônes » : WorkerW (méthode classique), ou son équivalent enfant de Progman (Windows 11 24H2).
     static IntPtr FindDesktopParent()
     {
@@ -202,7 +215,7 @@ static class Live
     }
 
     // Une fenêtre au premier plan couvre tout l'écran (plein écran ou maximisée) : inutile d'animer le bureau.
-    static bool DesktopHidden()
+    internal static bool DesktopHidden()
     {
         var fg = GetForegroundWindow();
         if (fg == IntPtr.Zero) return false;

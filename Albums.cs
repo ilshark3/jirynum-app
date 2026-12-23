@@ -89,7 +89,7 @@ sealed class AlbumManager : Window
     readonly TextBox search = new() { MinWidth = 140, VerticalAlignment = VerticalAlignment.Center };
     readonly Grid emptyBox = new() { Visibility = Visibility.Collapsed };
     int folderCount = -1;      // nombre de fonds du dossier (album « Tous »), connu après la première lecture
-    static ComboBox Pick(double w) => new() { Width = w, Margin = new Thickness(0, 0, 8, 8), VerticalAlignment = VerticalAlignment.Center };
+    internal static ComboBox Pick(double w) => new() { Width = w, Margin = new Thickness(0, 0, 8, 8), VerticalAlignment = VerticalAlignment.Center };
     readonly Button prev = MainWindow.Btn("Page précédente"), next = MainWindow.Btn("Page suivante"), rename = MainWindow.Btn("Renommer"), delete = MainWindow.Btn("Supprimer"), files = MainWindow.Btn("Ajouter des fichiers…");
     readonly DispatcherTimer typing = new() { Interval = TimeSpan.FromMilliseconds(350) };
     string? album;      // null = « Tous » : tous les fonds du dossier, toujours là, ni renommable ni supprimable
@@ -149,7 +149,7 @@ sealed class AlbumManager : Window
         };
         delete.Click += (_, _) =>
         {
-            if (album == null || MessageBox.Show(this, string.Format(L.T("Supprimer l'album « {0} » ? Les images restent sur le disque."), album), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (album == null || !Confirm(this, cfg, string.Format(L.T("Supprimer l'album « {0} » ? Les images restent sur le disque."), album))) return;
             cfg.Albums.Remove(album);
             if (cfg.RotateSource == 2 && cfg.RotateAlbum == album) { cfg.RotateSource = 0; cfg.RotateAlbum = ""; }
             album = null; Save(); BuildTabs(); _ = Load(true);
@@ -188,20 +188,13 @@ sealed class AlbumManager : Window
             _ = Load(true);
         }
         create = Create;
-        // Barre latérale : pliable (icônes seules), séparée du contenu par un trait fin
-        var line = new Border { Width = 1, Margin = new Thickness(0, 16, 0, 16), Opacity = .6 };
-        line.SetResourceReference(Border.BackgroundProperty, "WsBorder");
-        DockPanel.SetDock(navHost, Dock.Left); DockPanel.SetDock(line, Dock.Left);
-        var navPanel = new DockPanel(); navPanel.Children.Add(navHost); navPanel.Children.Add(line);
-        DockPanel.SetDock(navPanel, Dock.Left);
 
         // Album vide : un message au centre de la zone des images, et de quoi le remplir tout de suite
         var hello = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 420 };
         var icon = MainWindow.Glyph("\uE8F1", 44); icon.Opacity = .5; icon.Margin = new Thickness(0, 0, 0, 16);
         hello.Children.Add(icon);
         hello.Children.Add(new TextBlock { Text = L.T("Cet album est vide"), FontSize = 22, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-        hello.Children.Add(MainWindow.Small(new TextBlock { Text = L.T("Choisis des fonds dans ton dossier ou tes favoris : un clic sur une image la range ici."), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 8, 0, 20) }));
-        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        var btns = new StackPanel { Margin = new Thickness(0, 20, 0, 0), Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         var addImgs = MainWindow.Btn("Ajouter des images");
         addImgs.SetResourceReference(BackgroundProperty, "WsAccent"); addImgs.SetResourceReference(ForegroundProperty, "WsOnAccent");
         addImgs.Click += (_, _) => view.SelectedIndex = 1;
@@ -212,7 +205,7 @@ sealed class AlbumManager : Window
         hello.Children.Add(btns);
         emptyBox.Children.Add(hello);
 
-        var body = new DockPanel(); body.Children.Add(navPanel); body.Children.Add(root);
+        var body = new DockPanel(); body.Children.Add(SidePanel(navHost)); body.Children.Add(root);
         Content = body;
 
         BuildNav();
@@ -227,30 +220,47 @@ sealed class AlbumManager : Window
 
     readonly Border navHost = new() { ClipToBounds = true };
     Action create = () => { };
-    double navW;
 
-    /// <summary>La barre : bouton de pliage, albums, « Créer un nouvel album » juste dessous, puis Galerie et le fond actuel en bas.</summary>
     void BuildNav(bool animate = false)
     {
-        bool mini = cfg.SideCollapsed;
-        double from = navW; navW = mini ? MainWindow.MiniW : 240;
-        var col = new DockPanel();
-        var fold = MainWindow.SideToggle(mini, () => { cfg.SideCollapsed = !cfg.SideCollapsed; Save(); BuildNav(true); });
-        DockPanel.SetDock(fold, Dock.Top); col.Children.Add(fold);
-        // Galerie : depuis les paramètres, ils se ferment comme leur propre bouton ; depuis la galerie, on y revient simplement
-        var bottom = MainWindow.SideBottom(cfg.Compact, mini, () => { var o = Owner; Close(); if (o is MainWindow mw) { mw.Close(); MainWindow.OpenGallery?.Invoke(); } });
-        bottom.Margin = new Thickness(12, 12, 12, 12);
-        bottom.Width = navW - 24; bottom.HorizontalAlignment = HorizontalAlignment.Left;      // largeur finale tout de suite : la barre la dévoile en glissant, rien ne s'écrase
-        if (animate && Motion.On) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Slow);
-        DockPanel.SetDock(bottom, Dock.Bottom); col.Children.Add(bottom);
-        var add = MainWindow.NavButton("\uE710", "Créer un nouvel album", mini);
+        var add = MainWindow.NavButton("\uE710", "Créer un nouvel album", cfg.SideCollapsed);
         add.Click += (_, _) => create();
-        (tabs.Parent as Panel)?.Children.Remove(tabs);      // la liste passe dans la nouvelle barre
-        var list = new StackPanel(); list.Children.Add(tabs); list.Children.Add(add);
-        col.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        navHost.Child = col; navHost.Width = navW;
-        if (animate && Motion.On) Motion.Run(navHost, WidthProperty, from, navW, Motion.Standard);
+        // Galerie : depuis les paramètres, ils se ferment comme leur propre bouton ; depuis la galerie, on y revient simplement
+        SideBar(navHost, cfg, tabs, add, animate, () => { cfg.SideCollapsed = !cfg.SideCollapsed; Save(); BuildNav(true); },
+            () => { var o = Owner; Close(); if (o is MainWindow mw) { mw.Close(); MainWindow.OpenGallery?.Invoke(); } });
         BuildTabs();
+    }
+
+    /// <summary>Barre latérale des albums et des favoris : bouton de pliage, lignes, action éventuelle juste dessous, puis Galerie et le fond actuel en bas.</summary>
+    internal static void SideBar(Border host, Config cfg, StackPanel rows, UIElement? action, bool animate, Action toggle, Action gallery)
+    {
+        bool mini = cfg.SideCollapsed;
+        double from = host.ActualWidth, w = mini ? MainWindow.MiniW : 240;
+        var col = new DockPanel();
+        var fold = MainWindow.SideToggle(mini, toggle);
+        DockPanel.SetDock(fold, Dock.Top); col.Children.Add(fold);
+        var bottom = MainWindow.SideBottom(cfg.Compact, mini, gallery);
+        bottom.Margin = new Thickness(12, 12, 12, 12);
+        bottom.Width = w - 24; bottom.HorizontalAlignment = HorizontalAlignment.Left;      // largeur finale tout de suite : la barre la dévoile en glissant, rien ne s'écrase
+        if (animate && Motion.On) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Standard);
+        DockPanel.SetDock(bottom, Dock.Bottom); col.Children.Add(bottom);
+        (rows.Parent as Panel)?.Children.Remove(rows);      // la liste passe dans la nouvelle barre
+        var list = new StackPanel(); list.Children.Add(rows);
+        if (action != null) list.Children.Add(action);
+        col.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        host.Child = col; host.Width = w;
+        if (animate && Motion.On) Motion.Side(host, from, w);
+    }
+
+    /// <summary>La barre, séparée du contenu par un trait fin.</summary>
+    internal static DockPanel SidePanel(Border host)
+    {
+        var line = new Border { Width = 1, Margin = new Thickness(0, 16, 0, 16), Opacity = .6 };
+        line.SetResourceReference(Border.BackgroundProperty, "WsBorder");
+        DockPanel.SetDock(host, Dock.Left); DockPanel.SetDock(line, Dock.Left);
+        var p = new DockPanel(); p.Children.Add(host); p.Children.Add(line);
+        DockPanel.SetDock(p, Dock.Left);
+        return p;
     }
 
     /// <summary>Une ligne par album, avec son nombre d'images ; barre pliée : l'initiale de l'album, son nom en info-bulle.</summary>
@@ -258,33 +268,31 @@ sealed class AlbumManager : Window
     {
         tabs.Children.Clear();
         bool mini = cfg.SideCollapsed;
-        tabs.Children.Add(TabRow(null, "Tous", MainWindow.Glyph("\uE8B9", 16), folderCount, mini));
+        void Row(string? key, string name, TextBlock g, int n) => tabs.Children.Add(SideRow("albums", name, g, n, mini, key == album, () => { if (album == key) return; album = key; view.SelectedIndex = 0; _ = Load(true); }));
+        Row(null, L.T("Tous"), MainWindow.Glyph("\uE8B9", 16), folderCount);
         foreach (var name in cfg.Albums.Keys.OrderBy(a => a))
-            tabs.Children.Add(TabRow(name, name, mini ? new TextBlock { Text = name.Length > 0 ? char.ToUpper(name[0]).ToString() : "?", FontSize = 15, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : MainWindow.Glyph("\uE8F1", 16), cfg.Albums[name].Count, mini));
+            Row(name, name, mini ? new TextBlock { Text = name.Length > 0 ? char.ToUpper(name[0]).ToString() : "?", FontSize = 15, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : MainWindow.Glyph("\uE8F1", 16), cfg.Albums[name].Count);
     }
 
-    /// <summary>Une ligne de la barre (key null = « Tous »).</summary>
-    RadioButton TabRow(string? key, string name, TextBlock g, int n, bool mini)
+    /// <summary>Une ligne de la barre : icône, nom, nombre (n &lt; 0 : pas de nombre).</summary>
+    internal static RadioButton SideRow(string group, string name, TextBlock g, int n, bool mini, bool on, Action check)
     {
+        var label = new DockPanel();
+        g.Width = 20; g.HorizontalAlignment = HorizontalAlignment.Left;      // barre pliée : seule dans la ligne, l'icône se centrait et glissait pendant le mouvement
+        var count = new TextBlock { Text = n >= 0 ? n.ToString() : "", Opacity = .6, Margin = new Thickness(8, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(g, Dock.Left); DockPanel.SetDock(count, Dock.Right);
+        label.Children.Add(g);
+        if (!mini)
         {
-            var label = new DockPanel();
-            name = L.T(name);
-            g.Width = 20;
-            var count = new TextBlock { Text = n >= 0 ? n.ToString() : "", Opacity = .6, Margin = new Thickness(8, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(g, Dock.Left); DockPanel.SetDock(count, Dock.Right);
-            label.Children.Add(g);
-            if (!mini)
-            {
-                label.Children.Add(count);
-                label.Children.Add(new TextBlock { Text = name, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-            }
-            var rb = new RadioButton { Template = MainWindow.Tpl(MainWindow.NavXaml), Content = label, GroupName = "albums", IsChecked = key == album, Cursor = Cursors.Hand, FocusVisualStyle = null,
-                MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            System.Windows.Automation.AutomationProperties.SetName(rb, name);
-            if (mini) rb.ToolTip = key == null ? name : name + " · " + Count(n);
-            rb.Checked += (_, _) => { if (album == key) return; album = key; view.SelectedIndex = 0; _ = Load(true); };
-            return rb;
+            label.Children.Add(count);
+            label.Children.Add(new TextBlock { Text = name, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         }
+        var rb = new RadioButton { Template = MainWindow.Tpl(MainWindow.NavXaml), Content = label, GroupName = group, IsChecked = on, Cursor = Cursors.Hand, FocusVisualStyle = null,
+            MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        System.Windows.Automation.AutomationProperties.SetName(rb, name);
+        if (mini) rb.ToolTip = n < 0 ? name : name + " · " + Count(n);
+        rb.Checked += (_, _) => check();
+        return rb;
     }
 
     /// <summary>Relit la liste (album, dossier ou favoris), filtrée par la recherche.</summary>
@@ -393,15 +401,37 @@ sealed class AlbumManager : Window
         return tile;
     }
 
+    static Window Popup(Window owner, Config cfg)
+    {
+        var w = new Window { Owner = owner, Title = "Jirynum", Width = 400, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        MainWindow.Paint(w, Theme.From(owner is AlbumManager or FavWindow ? Theme.GalleryLook(cfg) : Theme.SettingsLook(cfg)));
+        return w;
+    }
+
+    /// <summary>« Tu es sûr ? » avant une suppression ; fermer la fenêtre ou Échap = non.</summary>
+    internal static bool Confirm(Window owner, Config cfg, string question, string action = "Supprimer")
+    {
+        var w = Popup(owner, cfg);
+        var sp = new StackPanel { Margin = new Thickness(24) };
+        sp.Children.Add(new TextBlock { Text = question, FontSize = 16, TextWrapping = TextWrapping.Wrap });
+        var yes = MainWindow.Btn(action); var no = MainWindow.Btn("Annuler");
+        yes.Background = new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C)); yes.Foreground = Brushes.White; yes.Margin = new Thickness(0, 0, 8, 0);
+        bool res = false;
+        yes.Click += (_, _) => { res = true; w.Close(); }; no.IsCancel = true;
+        sp.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0), Children = { yes, no } });
+        w.Content = sp; w.Loaded += (_, _) => no.Focus();
+        w.ShowDialog();
+        return res;
+    }
+
     /// <summary>Petite fenêtre de saisie (nom d'album) ; null si annulée ou vide.</summary>
     internal static string? Ask(Window owner, Config cfg, string title, string initial)
     {
-        var w = new Window { Owner = owner, Title = "Jirynum", Width = 400, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
-        MainWindow.Paint(w, Theme.From(Theme.GalleryLook(cfg)));
+        var w = Popup(owner, cfg);
         var sp = new StackPanel { Margin = new Thickness(24) };
         sp.Children.Add(new TextBlock { Text = L.T(title), FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14) });
         var tb = new TextBox { Text = initial, MaxLength = 40 };
-        System.Windows.Automation.AutomationProperties.SetName(tb, L.T("Nom de l'album"));
+        System.Windows.Automation.AutomationProperties.SetName(tb, L.T(title));
         sp.Children.Add(tb);
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         var ok = MainWindow.Btn("Valider"); var cancel = MainWindow.Btn("Annuler");

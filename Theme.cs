@@ -223,6 +223,8 @@ sealed class Theme
         var (r, g, b) = h < 60 ? (c, x, 0d) : h < 120 ? (x, c, 0d) : h < 180 ? (0d, c, x) : h < 240 ? (0d, x, c) : h < 300 ? (x, 0d, c) : (c, 0d, x);
         return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
     }
+    /// <summary>Encre de la teinte « c » lisible à même le fond d'écran : claire sur une zone sombre, foncée sur une zone claire.</summary>
+    public static Color Ink(Color c, bool light) { var (h, s, _) = Hsl(c); return FromHsl(h, s, light ? .86 : .18); }
     static string Hex6(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     /// <summary>Lit #RRGGBB / #AARRGGBB ; null si la valeur n'est pas une couleur.</summary>

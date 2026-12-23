@@ -29,12 +29,7 @@ class PackWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen; Topmost = true;
 
         var sp = new StackPanel { Margin = new Thickness(24) };
-        sp.Children.Add(new TextBlock { Text = L.T("Ajouter des fonds d'écran locaux ?"), FontSize = 20, FontWeight = FontWeights.SemiBold });
-        sp.Children.Add(new TextBlock
-        {
-            Text = L.T("Télécharge des collections dans ton dossier de fonds. Seules les images sont gardées."),
-            TextWrapping = TextWrapping.Wrap, Opacity = .8, Margin = new Thickness(0, 8, 0, 8)
-        });
+        sp.Children.Add(new TextBlock { Text = L.T("Ajouter des fonds d'écran locaux ?"), FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 12) });
         boxes = Core.Packs.Select((p, i) =>
         {
             var cb = new CheckBox { Content = p, VerticalAlignment = VerticalAlignment.Center };
@@ -59,7 +54,7 @@ class PackWindow : Window
             {
                 if (working) return;
                 var dir = Dir(p);
-                if (MessageBox.Show(this, L.T("Mettre le dossier « " + dir + " » à la corbeille ?"), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if (!AlbumManager.Confirm(this, cfg, L.T("Mettre le dossier « " + dir + " » à la corbeille ?"))) return;
                 del.IsEnabled = false;
                 bool ok = await Task.Run(() => Walls.Recycle(new[] { dir }));
                 info.Text = ok ? L.T("" + p + " désinstallé.") : L.T("Suppression impossible (fichier utilisé ?)");

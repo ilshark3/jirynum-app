@@ -1,0 +1,264 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace WallSwitch;
+
+/// <summary>Éditeur des widgets, plein écran : le bureau en réduction (le fond et les widgets, à glisser et à agrandir), et dessous une barre
+/// avec les préréglages, les widgets à activer, la grille et « Terminé ». Tout est enregistré au fur et à mesure.</summary>
+sealed class WidgetEditor : Window
+{
+    const double Step = 40;      // pas de la grille
+    const double MinW = 120, MinH = 60;
+    readonly Config cfg;
+    readonly Canvas cv = new();
+    readonly Image back = new();
+    readonly Border lines = new() { IsHitTestVisible = false };
+    readonly ComboBox presets = AlbumManager.Pick(190), style = AlbumManager.Pick(150);
+    readonly CheckBox auto = MainWindow.Switch(), grid = MainWindow.Switch();
+    readonly StackPanel tiles = new() { Orientation = Orientation.Horizontal }, options = new() { Orientation = Orientation.Horizontal };
+    readonly TextBlock hint = MainWindow.Small(new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) });
+    readonly StackPanel autoBox = new() { Orientation = Orientation.Horizontal };
+    readonly Button delete = MainWindow.IconButton("\uE711", "Supprimer le préréglage");
+    readonly List<(WidgetDef Def, WidgetView View, Grid Host, Border Frame)> items = new();
+    WidgetDef? sel;
+    CalmMap? map;
+    bool filling;
+    public IEnumerable<WidgetView> Views => items.Select(i => i.View);
+    List<WidgetDef> Defs => Widgets.Current(cfg);
+
+    public WidgetEditor(Config c)
+    {
+        cfg = c;
+        // pas de barre de titre (Paint en pose une aux fenêtres qui n'ont pas déjà ce réglage)
+        System.Windows.Shell.WindowChrome.SetWindowChrome(this, new System.Windows.Shell.WindowChrome { CaptionHeight = 0, ResizeBorderThickness = new Thickness(0), GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false });
+        WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; Topmost = true;
+        Title = L.T("Jirynum – Widgets");
+        WindowStartupLocation = WindowStartupLocation.Manual; Left = Top = 0;
+        double sw = Width = SystemParameters.PrimaryScreenWidth, sh = Height = SystemParameters.PrimaryScreenHeight;
+
+        // Le bureau en réduction ; les positions restent celles du vrai écran
+        const double foot = 176;
+        double k = (sh - foot - 24) / sh;
+        var a = Widgets.Area;
+        double ox = (a.X + a.Width / 2) % Step, oy = (a.Y + a.Height / 2) % Step;      // la grille passe par le centre de l'écran
+        lines.Background = new DrawingBrush(new GeometryDrawing(null, new Pen(new SolidColorBrush(Color.FromArgb(56, 255, 255, 255)), 1), Geometry.Parse("M0,0 L40,0 M0,0 L0,40")))
+            { TileMode = TileMode.Tile, Viewport = new Rect(ox, oy, Step, Step), ViewportUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, Step, Step), ViewboxUnits = BrushMappingMode.Absolute };
+        var stage = new Grid { Width = sw, Height = sh, ClipToBounds = true, Background = Brushes.Black, LayoutTransform = new ScaleTransform(k, k) };
+        stage.Children.Add(back); stage.Children.Add(lines); stage.Children.Add(cv);
+        stage.Clip = new RectangleGeometry(new Rect(0, 0, sw, sh), 20, 20);
+        cv.Background = Brushes.Transparent;      // un clic à côté désélectionne
+        cv.MouseLeftButtonDown += (_, _) => Select(null);
+
+        // Barre du bas : préréglages | widgets | grille, terminé
+        var add = MainWindow.IconButton("", "Nouveau préréglage"); var rename = MainWindow.IconButton("", "Renommer le préréglage");
+        presets.Margin = style.Margin = new Thickness(0, 0, 8, 0);
+        AutomationProperties.SetName(presets, L.T("Préréglage")); presets.ToolTip = L.T("Préréglage");
+        presets.SelectionChanged += (_, _) => { if (filling || presets.SelectedItem is not string n) return; cfg.WidgetPreset = n; Widgets.Save(); sel = null; Build(); };
+        add.Click += (_, _) =>
+        {
+            if (AlbumManager.Ask(this, cfg, "Nouveau préréglage", "") is not { } n) return;
+            if (!cfg.WidgetPresets.ContainsKey(n)) cfg.WidgetPresets[n] = new();      // vide : on active les widgets voulus dans la barre
+            cfg.WidgetPreset = n; Widgets.Save(); sel = null; Build();
+        };
+        rename.Click += (_, _) =>
+        {
+            var old = cfg.WidgetPreset;
+            if (AlbumManager.Ask(this, cfg, "Renommer le préréglage", old) is not { } n || n == old) return;
+            if (cfg.WidgetPresets.ContainsKey(n)) { hint.Text = L.T("Un préréglage porte déjà ce nom."); options.Visibility = Visibility.Visible; return; }
+            cfg.WidgetPresets[n] = cfg.WidgetPresets[old]; cfg.WidgetPresets.Remove(old); cfg.WidgetPreset = n; Widgets.Save(); Build();
+        };
+        delete.Click += (_, _) =>
+        {
+            if (!AlbumManager.Confirm(this, cfg, string.Format(L.T("Supprimer le préréglage « {0} » ?"), cfg.WidgetPreset))) return;
+            cfg.WidgetPresets.Remove(cfg.WidgetPreset); sel = null; Build(); Widgets.Save();
+        };
+        grid.IsChecked = cfg.WidgetGrid; AutomationProperties.SetName(grid, L.T("Grille"));
+        void Grille(bool on) { cfg.WidgetGrid = on; Widgets.Save(); Lines(); }
+        grid.Checked += (_, _) => Grille(true); grid.Unchecked += (_, _) => Grille(false);
+        var done = MainWindow.Btn("Terminé"); done.Padding = new Thickness(20, 8, 20, 8); done.Margin = new Thickness(16, 0, 0, 0); done.VerticalAlignment = VerticalAlignment.Center;
+        done.SetResourceReference(BackgroundProperty, "WsAccent"); done.SetResourceReference(ForegroundProperty, "WsOnAccent");
+        done.Click += (_, _) => Close();
+        static FrameworkElement Sep() { var b = new Border { Width = 1, Margin = new Thickness(12, 8, 12, 8) }; b.SetResourceReference(Border.BackgroundProperty, "WsBorder"); return b; }
+        static TextBlock Lbl(string s) => new() { Text = L.T(s), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var e in new UIElement[] { presets, add, rename, delete, Sep(), tiles, Sep(), Lbl("Grille"), grid, done }) row.Children.Add(e);
+        foreach (var b in new[] { add, rename, delete }) b.VerticalAlignment = VerticalAlignment.Center;
+
+        // Au-dessus : les réglages du widget choisi (horloge), seulement quand il y en a
+        style.ItemsSource = new[] { "Chiffres", "Fleur" }.Select(L.T).ToArray(); AutomationProperties.SetName(style, L.T("Style de l'horloge"));
+        style.SelectionChanged += (_, _) =>
+        {
+            if (filling || sel == null || style.SelectedIndex < 0) return;
+            sel.Style = style.SelectedIndex;
+            if (sel.Style == 1) { var s = Math.Max(sel.H, 240); sel.X += (sel.W - s) / 2; sel.W = sel.H = s; } else { sel.X -= (520 - sel.W) / 2; sel.W = 520; sel.H = 200; }      // la fleur est ronde, les chiffres sont larges
+            Widgets.Save(); Layout();
+        };
+        AutomationProperties.SetName(auto, L.T("Placement automatique"));
+        void Auto(bool on) { if (filling || sel == null) return; if (!on) Fix(sel); sel.Auto = on; Widgets.Save(); Layout(); }
+        auto.Checked += (_, _) => Auto(true); auto.Unchecked += (_, _) => Auto(false);
+        autoBox.Children.Add(Lbl("Placement automatique")); autoBox.Children.Add(auto);
+        autoBox.ToolTip = L.T("L'horloge va toute seule dans la zone la plus calme du fond d'écran");
+        options.Children.Add(hint); options.Children.Add(style); options.Children.Add(autoBox);
+        options.Height = 36; options.Margin = new Thickness(0, 0, 0, 8); options.HorizontalAlignment = HorizontalAlignment.Center;
+
+        var col = new StackPanel(); col.Children.Add(options); col.Children.Add(row);
+        var bar = new Border { Padding = new Thickness(16, 12, 16, 12), Child = col };
+        bar.SetResourceReference(Border.BackgroundProperty, "WsPanel"); bar.SetResourceReference(Border.CornerRadiusProperty, "WsPanelRadius");
+        var root = new DockPanel();
+        var footBox = new Grid { Height = foot, Children = { new Viewbox { StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(16, 16, 16, 28), VerticalAlignment = VerticalAlignment.Bottom, Child = bar } } };      // petit écran : la barre rétrécit au lieu d'être coupée
+        DockPanel.SetDock(footBox, Dock.Bottom); root.Children.Add(footBox);
+        stage.VerticalAlignment = VerticalAlignment.Bottom; stage.HorizontalAlignment = HorizontalAlignment.Center;
+        root.Children.Add(stage);
+        Content = root;
+
+        PreviewKeyDown += OnKey;
+        Build(); Repaint();
+        Loaded += (_, _) => { Motion.Run(stage, OpacityProperty, 0, 1, Motion.Standard); Sfx.Play(Sfx.Kind.Open, Motion.Land(Motion.Standard)); };
+        Closed += (_, _) => Sfx.Play(Sfx.Kind.Close);
+    }
+
+    /// <summary>Thème et fond d'écran relus (ouverture, ou changés pendant l'édition).</summary>
+    public async void Repaint()
+    {
+        MainWindow.Paint(this, Theme.From(Theme.SettingsLook(cfg)));
+        Layout();
+        var path = Theme.WallpaperPath(); int pos = Widgets.FitPos(cfg, path), px = (int)(Width * VisualTreeHelper.GetDpi(this).DpiScaleX);
+        map = await Task.Run(() => CalmMap.Load(path, pos));
+        Layout();
+        try { if (path != null) back.Source = await Task.Run(() => Core.Load(path, px)); } catch (Exception ex) { Log.Ex("Widgets : fond", ex); }
+        back.Stretch = pos switch { 3 => Stretch.Uniform, 2 => Stretch.Fill, _ => Stretch.UniformToFill };
+    }
+
+    void Lines() => lines.Visibility = cfg.WidgetGrid ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Reconstruit tout pour le préréglage en cours.</summary>
+    void Build()
+    {
+        var defs = Defs;
+        filling = true;
+        presets.ItemsSource = cfg.WidgetPresets.Keys.OrderBy(x => x).ToList(); presets.SelectedItem = cfg.WidgetPreset;
+        filling = false;
+        delete.IsEnabled = cfg.WidgetPresets.Count > 1; delete.Opacity = delete.IsEnabled ? 1 : .4;
+        cv.Children.Clear(); items.Clear();
+        foreach (var d in defs) Add(d);
+        tiles.Children.Clear();
+        foreach (var kind in Widgets.Types)
+        {
+            bool on = defs.Any(d => d.Type == kind.Id);
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            var g = MainWindow.Glyph(kind.Glyph, 16); var tx = new TextBlock { Text = L.T(kind.Name), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(g); sp.Children.Add(tx);
+            var b = new Button { Content = sp, Padding = new Thickness(14, 9, 16, 9), Margin = new Thickness(0, 0, 8, 0) };
+            if (on) { b.SetResourceReference(BackgroundProperty, "WsAccentSoft"); b.SetResourceReference(BorderBrushProperty, "WsAccent"); } else b.Opacity = .75;
+            AutomationProperties.SetName(b, L.T(kind.Name)); AutomationProperties.SetHelpText(b, L.T(on ? "Activé" : "Désactivé"));
+            b.ToolTip = L.T(on ? "Retirer ce widget" : "Ajouter ce widget");
+            b.Click += (_, _) => Toggle(kind);
+            tiles.Children.Add(b);
+        }
+        Lines(); Layout();
+    }
+
+    void Toggle(Widgets.Kind kind)
+    {
+        var defs = Defs;
+        if (defs.RemoveAll(d => d.Type == kind.Id) > 0) sel = null;
+        else
+        {
+            var a = Widgets.Area;
+            defs.Add(sel = new WidgetDef { Type = kind.Id, W = kind.W, H = kind.H, X = Math.Round(a.X + (a.Width - kind.W) / 2), Y = Math.Round(a.Y + (a.Height - kind.H) / 2) });      // au centre, prêt à être glissé
+        }
+        Widgets.Save(); Build();
+    }
+
+    void Add(WidgetDef d)
+    {
+        var view = new WidgetView(d);
+        var frame = new Border { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), Margin = new Thickness(-8), IsHitTestVisible = false };
+        frame.SetResourceReference(Border.BorderBrushProperty, "WsAccent");
+        var grip = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, -18, -18), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Cursor = Cursors.SizeNWSE, BorderBrush = Brushes.White, BorderThickness = new Thickness(2), ToolTip = L.T("Changer la taille") };
+        grip.SetResourceReference(Border.BackgroundProperty, "WsAccent");
+        var host = new Grid { Background = Brushes.Transparent, Cursor = Cursors.SizeAll, Children = { view, frame, grip } };
+        cv.Children.Add(host); items.Add((d, view, host, frame));
+        Drag(host, d, false); Drag(grip, d, true);
+    }
+
+    /// <summary>Glisser (déplacer) ou tirer la poignée (agrandir), aligné sur la grille si elle est active.</summary>
+    void Drag(FrameworkElement e, WidgetDef d, bool size)
+    {
+        Point from = default; Rect r0 = default; bool moved = false;
+        e.MouseLeftButtonDown += (_, x) => { Select(d); from = x.GetPosition(cv); r0 = Widgets.Place(d, Defs, map); moved = false; e.CaptureMouse(); x.Handled = true; };
+        e.MouseMove += (_, x) =>
+        {
+            if (!e.IsMouseCaptured) return;
+            var v = x.GetPosition(cv) - from;
+            if (!moved && v.Length < 4) return;
+            if (!moved) { moved = true; if (!size) d.Auto = false; }      // déplacée à la main : elle n'est plus placée toute seule
+            if (size) Resize(d, r0, r0.Width + v.X, r0.Height + v.Y); else Move(d, r0.X + v.X, r0.Y + v.Y);
+            Layout();
+        };
+        e.MouseLeftButtonUp += (_, _) => { if (!e.IsMouseCaptured) return; e.ReleaseMouseCapture(); if (moved) Widgets.Save(); };
+    }
+
+    static double Round(double v, double origin) => Math.Round((v - origin) / Step) * Step + origin;
+    /// <summary>Bord gauche, centre ou bord droit : le plus proche d'une ligne s'y cale.</summary>
+    internal static double Snap(double v, double len, double origin)
+    {
+        double best = double.MaxValue;
+        foreach (var off in new[] { 0, len / 2, len }) { double m = Round(v + off, origin) - off - v; if (Math.Abs(m) < Math.Abs(best)) best = m; }
+        return v + best;
+    }
+    void Move(WidgetDef d, double x, double y)
+    {
+        var a = Widgets.Area;
+        if (cfg.WidgetGrid) { x = Snap(x, d.W, a.X + a.Width / 2); y = Snap(y, d.H, a.Y + a.Height / 2); }
+        var r = Widgets.Clamp(new Rect(x, y, d.W, d.H));
+        d.X = r.X; d.Y = r.Y;
+    }
+    void Resize(WidgetDef d, Rect r0, double w, double h)
+    {
+        var a = Widgets.Area;
+        if (cfg.WidgetGrid) { w = Round(r0.X + w, a.X + a.Width / 2) - r0.X; h = Round(r0.Y + h, a.Y + a.Height / 2) - r0.Y; }
+        w = Math.Clamp(w, MinW, a.Right - r0.X); h = Math.Clamp(h, MinH, a.Bottom - r0.Y);
+        if (d is { Type: "clock", Style: 1 }) w = h = Math.Min(w, h);
+        d.X = r0.X; d.Y = r0.Y; d.W = w; d.H = h;
+    }
+    /// <summary>L'horloge automatique reste où elle est quand on reprend la main.</summary>
+    void Fix(WidgetDef d) { var r = Widgets.Place(d, Defs, map); d.X = r.X; d.Y = r.Y; }
+
+    void Select(WidgetDef? d) { if (sel == d) return; sel = d; Layout(); }
+
+    /// <summary>Place et repeint chaque widget, et la ligne de réglages du widget choisi.</summary>
+    void Layout()
+    {
+        var theme = Theme.From(Theme.SettingsLook(cfg)); var defs = Defs;
+        foreach (var (d, view, host, frame) in items)
+        {
+            var r = Widgets.Place(d, defs, map);
+            Canvas.SetLeft(host, r.X); Canvas.SetTop(host, r.Y); host.Width = r.Width; host.Height = r.Height;
+            view.Paint(theme, map?.Mean(r) ?? 0, r);
+            var vis = d == sel ? Visibility.Visible : Visibility.Hidden;
+            frame.Visibility = host.Children[2].Visibility = vis;
+            Panel.SetZIndex(host, d == sel ? 1 : 0);
+        }
+        bool clock = sel?.Type == "clock";
+        hint.Text = clock ? L.T("Horloge") : items.Count == 0 ? L.T("Choisis un widget ci-dessous pour l'ajouter") : "";
+        options.Visibility = hint.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        style.Visibility = autoBox.Visibility = clock ? Visibility.Visible : Visibility.Collapsed;
+        filling = true; if (clock) { style.SelectedIndex = sel!.Style; auto.IsChecked = sel.Auto; } filling = false;
+    }
+
+    void OnKey(object s, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && !presets.IsDropDownOpen && !style.IsDropDownOpen) { Close(); e.Handled = true; return; }
+        if (sel == null || Keyboard.FocusedElement is ComboBox or ComboBoxItem) return;
+        if (e.Key == Key.Delete) { Toggle(Widgets.Types.First(k => k.Id == sel.Type)); e.Handled = true; return; }
+        var (dx, dy) = e.Key switch { Key.Left => (-1, 0), Key.Right => (1, 0), Key.Up => (0, -1), Key.Down => (0, 1), _ => (0, 0) };
+        if (dx == 0 && dy == 0) return;
+        if (sel.Auto) { Fix(sel); sel.Auto = false; }
+        double n = cfg.WidgetGrid ? Step : 4;
+        Move(sel, sel.X + dx * n, sel.Y + dy * n); Widgets.Save(); Layout(); e.Handled = true;
+    }
+}

@@ -1,0 +1,429 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace WallSwitch;
+
+/// <summary>Un widget d'un préréglage : place et taille en unités WPF, depuis le coin haut gauche de l'écran principal.</summary>
+public class WidgetDef
+{
+    public string Type { get; set; } = "";      // Widgets.Types
+    public int Style { get; set; }              // horloge : 0 chiffres, 1 fleur
+    public bool Auto { get; set; }              // horloge : placée toute seule dans la zone la plus calme du fond
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double W { get; set; }
+    public double H { get; set; }
+    internal Rect Rect => new(X, Y, W, H);
+}
+
+/// <summary>Widgets du bureau : une petite fenêtre transparente par widget, posée juste au-dessus du bureau et sous toutes les applications.
+/// Les clics passent au travers. Écran principal seulement.</summary>
+static class Widgets
+{
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string? title);
+    [DllImport("user32")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetLong(IntPtr h, int i);
+    [DllImport("user32", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetLong(IntPtr h, int i, IntPtr v);
+
+    internal record Kind(string Id, string Name, string Glyph, double W, double H);
+    internal static readonly Kind[] Types =
+    {
+        new("clock", "Horloge", "", 520, 200), new("bars", "Barres musicales", "", 640, 120),
+        new("date", "Date", "", 320, 120), new("system", "Processeur et mémoire", "", 320, 160),
+    };
+
+    static Config cfg = null!;
+    static readonly List<(Window Win, WidgetView View)> shown = new();
+    static IntPtr desk;
+    static WidgetEditor? editor;
+    static DispatcherTimer? clock, frames;
+    static int ver;
+    static long retried;
+    /// <summary>Widgets activés, préréglage ou liste changés : la page des paramètres se met à jour.</summary>
+    public static event Action? Changed;
+    public static bool Active => shown.Count > 0 || editor != null;
+
+    public static void Init(Config c)
+    {
+        cfg = c;
+        Core.WallpaperChanged += () => Application.Current.Dispatcher.BeginInvoke(Sync);
+        Sync();
+    }
+
+    /// <summary>Préréglage en cours ; le premier est créé s'il n'y en a aucun.</summary>
+    public static List<WidgetDef> Current(Config c)
+    {
+        if (c.WidgetPresets.Count == 0)
+        {
+            var a = Area;
+            c.WidgetPresets[L.T("Essentiel")] = new()
+            {
+                new() { Type = "clock", Auto = true, W = 520, H = 200, X = a.X + (a.Width - 520) / 2, Y = a.Y + a.Height * .2 },
+                new() { Type = "bars", W = 640, H = 120, X = a.X + (a.Width - 640) / 2, Y = a.Bottom - 160 },
+                new() { Type = "date", W = 320, H = 120, X = a.Right - 360, Y = a.Y + 40 },
+                new() { Type = "system", W = 320, H = 160, X = a.Right - 360, Y = a.Y + 176 },
+            };
+        }
+        if (!c.WidgetPresets.ContainsKey(c.WidgetPreset)) c.WidgetPreset = c.WidgetPresets.Keys.OrderBy(k => k).First();
+        return c.WidgetPresets[c.WidgetPreset];
+    }
+    internal static Rect Area => SystemParameters.WorkArea;      // l'écran principal sans la barre des tâches
+    internal static Rect Clamp(Rect r)
+    {
+        var a = Area; double w = Math.Min(r.Width, a.Width), h = Math.Min(r.Height, a.Height);
+        return new(Math.Clamp(r.X, a.X, a.Right - w), Math.Clamp(r.Y, a.Y, a.Bottom - h), w, h);
+    }
+
+    internal static void Save() { try { cfg.Save(); } catch (Exception ex) { Log.Ex("Widgets", ex); } }
+
+    /// <summary>Ouvre l'éditeur ; à sa fermeture les widgets s'affichent, puisqu'on vient de les placer.</summary>
+    public static void Edit()
+    {
+        if (editor != null) { editor.Activate(); return; }
+        Current(cfg);
+        CloseAll();
+        editor = new WidgetEditor(cfg);
+        editor.Closed += (_, _) => { editor = null; cfg.WidgetsOn = true; Save(); Sync(); };
+        Timers();
+        editor.Show(); editor.Activate();
+    }
+
+    internal static int FitPos(Config c, string? path) => Walls.Fits[Math.Clamp(c.FitOf(path), 0, Walls.Fits.Length - 1)].Pos;
+
+    /// <summary>Met le bureau en accord avec les réglages : fenêtres créées, déplacées, repeintes ou fermées, icônes cachées ou rendues.</summary>
+    public static async void Sync()
+    {
+        int v = ++ver;
+        try
+        {
+            Changed?.Invoke();
+            if (editor != null) { editor.Repaint(); return; }
+            if (!cfg.WidgetsOn) { CloseAll(); Icons(false); Timers(); return; }
+            var defs = Current(cfg).ToList();
+            var path = Theme.WallpaperPath(); int pos = FitPos(cfg, path);
+            var map = await Task.Run(() => CalmMap.Load(path, pos));
+            if (v != ver || editor != null) return;
+            var d = FindWindow("Progman", null);
+            if (d == IntPtr.Zero) { Timers(); return; }      // Explorateur pas encore prêt : la minuterie réessaie
+            if (d != desk || shown.Count != defs.Count || shown.Where((s, i) => s.View.Def != defs[i]).Any()) CloseAll();      // mêmes widgets : les fenêtres restent
+            desk = d;
+            var theme = Theme.From(Theme.SettingsLook(cfg));
+            bool create = shown.Count == 0;
+            for (int i = 0; i < defs.Count; i++)
+            {
+                var r = Place(defs[i], defs, map);
+                if (create) shown.Add(Open(defs[i]));
+                var (win, view) = shown[i];
+                view.Paint(theme, map?.Mean(r) ?? 0, r);
+                win.Width = r.Width; win.Height = r.Height;
+                if (create) { win.Left = r.X; win.Top = r.Y; if (Motion.On) Motion.Run(view, UIElement.OpacityProperty, 0, 1, Motion.Slow); continue; }
+                if (win.Left != r.X) Motion.Run(win, Window.LeftProperty, win.Left, r.X, Motion.Slow, null, Motion.Flow);      // nouveau fond : l'horloge glisse vers sa nouvelle place
+                if (win.Top != r.Y) Motion.Run(win, Window.TopProperty, win.Top, r.Y, Motion.Slow, null, Motion.Flow);
+            }
+            Icons(true);
+            Timers();
+        }
+        catch (Exception ex) { Log.Ex("Widgets du bureau", ex); }
+    }
+
+    /// <summary>Place réelle d'un widget : la sienne, ou la zone la plus calme du fond pour l'horloge automatique.</summary>
+    internal static Rect Place(WidgetDef d, List<WidgetDef> all, CalmMap? map) =>
+        d.Auto && map?.Calmest(d.W, d.H, all.Where(o => o != d).Select(o => Clamp(o.Rect)).ToList()) is { } r ? r : Clamp(d.Rect);
+
+    static (Window, WidgetView) Open(WidgetDef d)
+    {
+        var view = new WidgetView(d);
+        // Montée hors de l'écran : Show() la met d'abord au-dessus des applis, elle ne doit jamais y être vue
+        var w = new Window { Title = "Jirynum – Widget", WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false, ShowActivated = false, Focusable = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, Width = d.W, Height = d.H, Content = view };
+        var h = new WindowInteropHelper(w).EnsureHandle();
+        SetLong(h, -20, (IntPtr)(GetLong(h, -20).ToInt64() | 0x80 | 0x20 | 0x8000000));      // outil (pas dans Alt+Tab), clics vers le bureau, jamais active
+        SetLong(h, -8, desk);      // propriétaire = bureau : toujours juste au-dessus de lui, même quand on clique dessus
+        w.Show();
+        SetWindowPos(h, new IntPtr(1), 0, 0, 0, 0, 0x13);      // sous toutes les applications
+        return (w, view);
+    }
+
+    static void CloseAll() { foreach (var (w, _) in shown) try { w.Close(); } catch { } shown.Clear(); }
+
+    /// <summary>Fermeture de l'application : les icônes du bureau reviennent.</summary>
+    public static void Stop() { ver++; clock?.Stop(); frames?.Stop(); Audio.Stop(); CloseAll(); Icons(false); }
+
+    // ---------- Icônes du bureau ----------
+    static void Icons(bool hide)
+    {
+        if (!hide) { if (RestoreIcons(cfg)) Save(); return; }
+        var list = Live.IconList();
+        if (list == IntPtr.Zero || !IsWindowVisible(list)) return;      // déjà cachées (par nous, ou par l'utilisateur dans Windows)
+        if (!cfg.WidgetIconsHidden) { cfg.WidgetIconsHidden = true; Save(); }      // retenu sur le disque avant : même après un arrêt brutal, on sait qu'il faut les rendre
+        ShowWindow(list, 0);
+    }
+    /// <summary>Rend les icônes si c'est nous qui les avons cachées (sauf si Windows est réglé pour ne pas les montrer).</summary>
+    public static bool RestoreIcons(Config c)
+    {
+        if (!c.WidgetIconsHidden) return false;
+        var list = Live.IconList();
+        if (list != IntPtr.Zero && Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideIcons", 0) is not 1) ShowWindow(list, 5);
+        c.WidgetIconsHidden = false;
+        return true;
+    }
+
+    // ---------- Minuteries : une par seconde (heure, processeur, surveillance), une par image pour les barres ----------
+    static IEnumerable<WidgetView> Views => editor != null ? editor.Views : shown.Select(s => s.View);
+    static void Timers()
+    {
+        if (!cfg.WidgetsOn && editor == null) { clock?.Stop(); frames?.Stop(); Audio.Stop(); return; }
+        if (clock == null)
+        {
+            clock = new DispatcherTimer(); clock.Tick += (_, _) => Second();
+            frames = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
+            frames.Tick += (_, _) => { foreach (var x in Views) x.Frame(); };
+        }
+        Second();
+    }
+    static void Second()
+    {
+        clock!.Interval = TimeSpan.FromMilliseconds(1005 - DateTime.Now.Millisecond); clock.Start();      // calé sur le changement de seconde
+        if (editor == null && !IsWindow(desk))      // Explorateur redémarré : ses fenêtres ont emporté les nôtres
+        {
+            CloseAll();
+            if (Environment.TickCount64 - retried > 3000) { retried = Environment.TickCount64; Sync(); }
+            return;
+        }
+        bool hidden = editor == null && (Live.DesktopHidden() || Rotation.Fullscreen());      // bureau caché ou jeu en plein écran : tout se repose
+        if (!hidden && Views.Any(x => x.Def.Type == "bars")) { Audio.Start(); frames!.Start(); } else { Audio.Stop(); frames!.Stop(); }
+        if (!hidden) foreach (var x in Views) x.Second();
+    }
+}
+
+/// <summary>Luminosité du fond d'écran en petit, tel qu'il est affiché : sert à trouver la zone la plus calme et à choisir une encre claire ou foncée.</summary>
+sealed class CalmMap
+{
+    readonly int w, h; readonly double[] s, s2;      // sommes cumulées (valeurs et carrés) : moyenne et variance d'une zone en quatre lectures
+    readonly double sw = SystemParameters.PrimaryScreenWidth, sh = SystemParameters.PrimaryScreenHeight;
+
+    internal CalmMap(byte[] gray, int w, int h)
+    {
+        this.w = w; this.h = h; s = new double[(w + 1) * (h + 1)]; s2 = new double[s.Length];
+        for (int y = 0; y < h; y++)
+        {
+            double a = 0, b = 0;
+            for (int x = 0; x < w; x++)
+            {
+                double v = gray[y * w + x] / 255.0; a += v; b += v * v;
+                int i = (y + 1) * (w + 1) + x + 1;
+                s[i] = s[i - w - 1] + a; s2[i] = s2[i - w - 1] + b;
+            }
+        }
+    }
+
+    public static CalmMap? Load(string? path, int pos)
+    {
+        if (path == null) return null;
+        try
+        {
+            var img = Core.Load(path, 400);
+            int w = 320, h = (int)Math.Round(w * SystemParameters.PrimaryScreenHeight / SystemParameters.PrimaryScreenWidth);
+            double kx = w / (double)img.PixelWidth, ky = h / (double)img.PixelHeight;
+            if (pos != 2) kx = ky = pos == 3 ? Math.Min(kx, ky) : Math.Max(kx, ky);      // ajusté : bandes noires ; étiré : déformé ; sinon remplit l'écran
+            double iw = img.PixelWidth * kx, ih = img.PixelHeight * ky;
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen()) { dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, w, h)); dc.DrawImage(img, new Rect((w - iw) / 2, (h - ih) / 2, iw, ih)); }
+            var rt = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32); rt.Render(dv);
+            var g = new byte[w * h]; new FormatConvertedBitmap(rt, PixelFormats.Gray8, null, 0).CopyPixels(g, w, 0);
+            return new CalmMap(g, w, h);
+        }
+        catch (Exception ex) { Log.Ex("Widgets : lecture du fond", ex); return null; }
+    }
+
+    double Sum(double[] a, int x0, int y0, int x1, int y1) => a[y1 * (w + 1) + x1] - a[y0 * (w + 1) + x1] - a[y1 * (w + 1) + x0] + a[y0 * (w + 1) + x0];
+    /// <summary>Luminosité moyenne de la zone (0 noir, 1 blanc).</summary>
+    public double Mean(Rect r)
+    {
+        int x0 = Math.Clamp((int)(r.X / sw * w), 0, w - 1), y0 = Math.Clamp((int)(r.Y / sh * h), 0, h - 1), x1 = Math.Clamp((int)(r.Right / sw * w), x0 + 1, w), y1 = Math.Clamp((int)(r.Bottom / sh * h), y0 + 1, h);
+        return Sum(s, x0, y0, x1, y1) / ((x1 - x0) * (y1 - y0));
+    }
+    /// <summary>Zone de cette taille la plus unie du fond, à distance des bords et des autres widgets ; null s'il n'y a pas la place.</summary>
+    public Rect? Calmest(double rw, double rh, List<Rect> busy)
+    {
+        var a = Widgets.Area; const double pad = 40;
+        double kx = sw / w, ky = sh / h, best = double.MaxValue; Rect? res = null;
+        int cw = Math.Max(1, (int)(rw / kx)), ch = Math.Max(1, (int)(rh / ky));
+        for (int y = (int)Math.Ceiling((a.Y + pad) / ky); y * ky + rh <= a.Bottom - pad && y + ch <= h; y += 2)
+            for (int x = (int)Math.Ceiling((a.X + pad) / kx); x * kx + rw <= a.Right - pad && x + cw <= w; x += 2)
+            {
+                double n = cw * ch, m = Sum(s, x, y, x + cw, y + ch) / n, v = Sum(s2, x, y, x + cw, y + ch) / n - m * m;
+                if (v >= best - 1e-6) continue;
+                var r = new Rect(Math.Round(x * kx), Math.Round(y * ky), rw, rh);
+                if (busy.Any(b => b.IntersectsWith(r))) continue;
+                best = v; res = r;
+            }
+        return res;
+    }
+}
+
+/// <summary>Dessin d'un widget, le même sur le bureau et dans l'éditeur. Les widgets posés à même le fond (chiffres, barres) prennent une encre
+/// claire ou foncée selon ce fond ; les autres ont une carte aux couleurs du thème.</summary>
+sealed class WidgetView : FrameworkElement
+{
+    public readonly WidgetDef Def;
+    Theme? t;
+    Brush panel = Brushes.Black, text = Brushes.White, text2 = Brushes.Gray, accent = Brushes.White, ink = Brushes.White, track = Brushes.Gray;
+    TextAlignment align = TextAlignment.Center;
+    string seen = "";
+    bool flat;      // barres déjà dessinées à plat : rien à refaire tant que rien ne joue
+
+    public WidgetView(WidgetDef d) { Def = d; AutomationProperties.SetName(this, L.T(Widgets.Types.FirstOrDefault(k => k.Id == d.Type)?.Name ?? d.Type)); }
+
+    public void Paint(Theme theme, double mean, Rect r)
+    {
+        t = theme;
+        static Brush B(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+        panel = B(t.Panel); text = B(t.Text); text2 = B(t.Text2); accent = B(t.Accent); track = B(t.FieldPress);
+        ink = B(Theme.Ink(t.Accent, mean < .5));
+        double c = r.X + r.Width / 2, w = SystemParameters.PrimaryScreenWidth;
+        align = c < w / 3 ? TextAlignment.Left : c > w * 2 / 3 ? TextAlignment.Right : TextAlignment.Center;      // près d'un bord, l'heure s'y aligne
+        flat = false; InvalidateVisual();
+    }
+
+    public void Frame()
+    {
+        if (Def.Type != "bars") return;
+        bool still = Audio.Levels.All(v => v < .01f);
+        if (still && flat) return;
+        flat = still; InvalidateVisual();
+    }
+    public void Second()
+    {
+        var n = DateTime.Now;
+        if (Def.Type == "system") Usage.Read();
+        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => Usage.Cpu + "/" + Usage.Ram, _ => "" };
+        if (now == seen) return;
+        seen = now; InvalidateVisual();
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        double w = ActualWidth, h = ActualHeight;
+        if (t == null || w < 8 || h < 8) return;
+        switch (Def.Type)
+        {
+            case "clock" when Def.Style == 1: Flower(dc, w, h); break;
+            case "clock": Digits(dc, w, h); break;
+            case "bars": Bars(dc, w, h); break;
+            case "date": Day(dc, w, h); break;
+            case "system": Card(dc, w, h); Ring(dc, new Rect(0, 0, w / 2, h), Usage.Cpu, L.T("Processeur")); Ring(dc, new Rect(w / 2, 0, w / 2, h), Usage.Ram, L.T("Mémoire")); break;
+        }
+    }
+
+    static CultureInfo Lang => CultureInfo.GetCultureInfo(L.En ? "en-US" : "fr-FR");
+    /// <summary>Texte aussi grand que possible dans « box », centré en hauteur sur ses capitales.</summary>
+    void Write(DrawingContext dc, string s, Rect box, Brush b, FontWeight weight, TextAlignment al = TextAlignment.Center)
+    {
+        var face = new Typeface(new FontFamily(t!.Font.Source.Replace("Variable Text", "Variable Display")), FontStyles.Normal, weight, FontStretches.Normal);
+        FormattedText F(string x) => new(x, Lang, FlowDirection.LeftToRight, face, 100, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var f = F(s); var real = f.BuildGeometry(new Point()).Bounds;      // place réelle des lettres, sans les marges de la police
+        if (real.IsEmpty) return;
+        double cap = f.Baseline - F("0").BuildGeometry(new Point()).Bounds.Top, k = Math.Min(box.Width / real.Width, box.Height / cap);
+        double x = al == TextAlignment.Left ? box.X : al == TextAlignment.Right ? box.Right - real.Width * k : box.X + (box.Width - real.Width * k) / 2;
+        f.SetFontSize(100 * k);
+        dc.DrawText(f, new Point(x - real.X * k, box.Y + (box.Height + cap * k) / 2 - f.Baseline));
+    }
+    void Card(DrawingContext dc, double w, double h) => dc.DrawRoundedRectangle(panel, null, new Rect(0, 0, w, h), t!.Radius + 4, t.Radius + 4);
+
+    void Digits(DrawingContext dc, double w, double h)
+    {
+        var n = DateTime.Now;
+        Write(dc, n.ToString("HH:mm"), new Rect(0, h * .04, w, h * .66), ink, FontWeights.SemiBold, align);
+        Write(dc, n.ToString(L.En ? "dddd, MMMM d" : "dddd d MMMM", Lang), new Rect(0, h * .83, w, h * .1), ink, FontWeights.SemiBold, align);
+    }
+
+    void Flower(DrawingContext dc, double w, double h)
+    {
+        double r = Math.Min(w, h) / 2; var c = new Point(w / 2, h / 2);
+        var g = new StreamGeometry();
+        using (var x = g.Open())
+            for (int i = 0; i < 240; i++)
+            {
+                double a = i * Math.PI / 120, d = r * (.955 + .04 * Math.Cos(12 * a)); var p = new Point(c.X + d * Math.Sin(a), c.Y - d * Math.Cos(a));
+                if (i == 0) x.BeginFigure(p, true, true); else x.LineTo(p, true, true);
+            }
+        g.Freeze(); dc.DrawGeometry(panel, null, g);
+        var n = DateTime.Now;
+        Point At(double turn, double d) => new(c.X + d * r * Math.Sin(turn * 2 * Math.PI), c.Y - d * r * Math.Cos(turn * 2 * Math.PI));
+        void Hand(double turn, double len, Brush b) => dc.DrawLine(new Pen(b, r * .13) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, c, At(turn, len));
+        Hand((n.Hour % 12 + n.Minute / 60.0) / 12, .4, text);
+        Hand((n.Minute + n.Second / 60.0) / 60, .62, accent);
+        dc.DrawEllipse(text2, null, At(n.Second / 60.0, .8), r * .045, r * .045);
+    }
+
+    void Bars(DrawingContext dc, double w, double h)
+    {
+        var l = Audio.Levels;
+        int n = Math.Max(8, (int)(w / 12)); double step = w / n, bw = step * .6;
+        for (int i = 0; i < n; i++)
+        {
+            double x = i * (l.Length - 1.0) / (n - 1); int k = Math.Min((int)x, l.Length - 2);
+            double v = Math.Clamp(l[k] * (1 - (x - k)) + l[k + 1] * (x - k), 0, 1), bh = Math.Max(bw, v * h);      // silence : une rangée de points
+            dc.DrawRoundedRectangle(ink, null, new Rect(i * step + (step - bw) / 2, h - bh, bw, bh), bw / 2, bw / 2);
+        }
+    }
+
+    void Day(DrawingContext dc, double w, double h)
+    {
+        Card(dc, w, h);
+        var n = DateTime.Now; double p = Math.Min(w, h) * .24, left = w * .34;
+        Write(dc, n.Day.ToString(), new Rect(p, p, left - p, h - 2 * p), accent, FontWeights.SemiBold);
+        var r = new Rect(left + p * .7, p, Math.Max(1, w - left - p * 1.7), h - 2 * p);
+        Write(dc, n.ToString("dddd", Lang), new Rect(r.X, r.Y + r.Height * .1, r.Width, r.Height * .34), text, FontWeights.SemiBold, TextAlignment.Left);
+        Write(dc, n.ToString("MMMM yyyy", Lang), new Rect(r.X, r.Y + r.Height * .68, r.Width, r.Height * .2), text2, FontWeights.Normal, TextAlignment.Left);
+    }
+
+    void Ring(DrawingContext dc, Rect b, int pct, string name)
+    {
+        double r = Math.Min(b.Width * .34, b.Height * .3), e = r * .2; var c = new Point(b.X + b.Width / 2, b.Y + b.Height * .42);
+        dc.DrawEllipse(null, new Pen(track, e), c, r, r);
+        if (pct > 0)
+        {
+            double a = Math.Min(pct, 99.9) / 100 * 2 * Math.PI;
+            var g = new StreamGeometry();
+            using (var x = g.Open()) { x.BeginFigure(new Point(c.X, c.Y - r), false, false); x.ArcTo(new Point(c.X + r * Math.Sin(a), c.Y - r * Math.Cos(a)), new Size(r, r), 0, a > Math.PI, SweepDirection.Clockwise, true, false); }
+            g.Freeze(); dc.DrawGeometry(null, new Pen(accent, e) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, g);
+        }
+        Write(dc, pct + " %", new Rect(c.X - r * .62, c.Y - r * .17, r * 1.24, r * .34), text, FontWeights.SemiBold);
+        Write(dc, name, new Rect(b.X + 8, b.Y + b.Height * .83, b.Width - 16, b.Height * .065), text2, FontWeights.Normal);
+    }
+}
+
+/// <summary>Occupation du processeur et de la mémoire, en %.</summary>
+static class Usage
+{
+    [DllImport("kernel32")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+    [StructLayout(LayoutKind.Sequential)] struct Mem { public uint Size, Load; public ulong A, B, C, D, E, F, G; }
+    [DllImport("kernel32")] static extern bool GlobalMemoryStatusEx(ref Mem m);
+    static long i0, t0, at;
+    public static int Cpu, Ram;
+    public static void Read()
+    {
+        if (Environment.TickCount64 - at < 1500) return;      // une seconde sur deux : le chiffre reste lisible
+        at = Environment.TickCount64;
+        if (GetSystemTimes(out var i, out var k, out var u))
+        {
+            long tot = k + u;      // le temps « noyau » comprend déjà le repos
+            if (t0 != 0 && tot > t0) Cpu = Math.Clamp((int)Math.Round(100 - 100.0 * (i - i0) / (tot - t0)), 0, 100);
+            i0 = i; t0 = tot;
+        }
+        var m = new Mem { Size = (uint)Marshal.SizeOf<Mem>() };
+        if (GlobalMemoryStatusEx(ref m)) Ram = (int)m.Load;
+    }
+}

@@ -6,34 +6,36 @@ using System.Windows.Threading;
 
 namespace WallSwitch;
 
-/// <summary>Choix des favoris : une grille (lignes et colonnes) par source, une case par fond. Les favoris forment la source « Favoris » de la galerie.</summary>
+/// <summary>Gestion des favoris, même page que les albums : « Mes favoris » puis les sources à gauche, images à droite (une coche par fond).
+/// Les favoris forment la source « Favoris » de la galerie.</summary>
 class FavWindow : Window
 {
     const int PerPage = 40;
     static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     readonly Config cfg;
-    readonly WrapPanel grid = new() { Margin = new Thickness(18, 0, 18, 0), HorizontalAlignment = HorizontalAlignment.Center };
     readonly StackPanel tabs = new();
-    readonly TextBox search = new() { Width = 260, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock heading = new() { FontSize = 34, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-    readonly ComboBox sort = new() { Width = 170, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = L.T("Trier par") };
-    readonly TextBlock pageInfo = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0), Opacity = .75 };
-    readonly TextBlock info = new() { VerticalAlignment = VerticalAlignment.Center, Opacity = .75, Margin = new Thickness(18, 0, 0, 0) };
-    readonly Button prev = Arrow("", "Page précédente", true), next = Arrow("", "Page suivante", false);
-    readonly Button save = new() { Content = L.T("Enregistrer"), Margin = new Thickness(0, 0, 8, 0), Visibility = Visibility.Collapsed };
+    readonly Border navHost = new() { ClipToBounds = true };
+    readonly WrapPanel grid = new() { Margin = new Thickness(18, 0, 18, 0), HorizontalAlignment = HorizontalAlignment.Center };
+    readonly ScrollViewer scroll;
+    readonly TextBlock heading = new() { FontSize = 28, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly TextBlock sub = MainWindow.Small(new TextBlock { Margin = new Thickness(0, 2, 0, 0) });
+    readonly TextBlock info = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Opacity = .75, Margin = new Thickness(12, 0, 12, 0) };
+    readonly ComboBox sort = AlbumManager.Pick(160), color = AlbumManager.Pick(175);
+    readonly TextBox search = new() { MinWidth = 140, VerticalAlignment = VerticalAlignment.Center };
+    readonly Grid emptyBox = new() { Visibility = Visibility.Collapsed };
+    readonly Button prev = MainWindow.Btn("Page précédente"), next = MainWindow.Btn("Page suivante"), save = MainWindow.Btn("Enregistrer");
     readonly Dictionary<string, Item> removed = new();      // favoris décochés, retirés seulement à l'enregistrement
-
-    /// <summary>Bouton de page : flèche + texte, la flèche du côté où l'on va.</summary>
-    static Button Arrow(string glyph, string text, bool left)
-    {
-        var sp = new StackPanel { Orientation = Orientation.Horizontal };
-        var g = MainWindow.Glyph(glyph, 12); g.Margin = left ? new Thickness(0, 0, 8, 0) : new Thickness(8, 0, 0, 0);
-        var t = new TextBlock { Text = L.T(text), VerticalAlignment = VerticalAlignment.Center };
-        if (left) { sp.Children.Add(g); sp.Children.Add(t); } else { sp.Children.Add(t); sp.Children.Add(g); }
-        var b = new Button { Content = sp };
-        System.Windows.Automation.AutomationProperties.SetName(b, L.T(text));
-        return b;
-    }
+    readonly DispatcherTimer typing = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    string source = Core.Fav;
+    List<Item> all = new();
+    int page = 1;
+    bool toGallery;      // fermée par le bouton « Galerie » de la barre
+    CancellationTokenSource? cts;
+    public bool Changed { get; private set; }
+    readonly Border preview = new() { Background = new SolidColorBrush(Color.FromArgb(230, 0, 0, 0)), Visibility = Visibility.Collapsed, Cursor = Cursors.Hand };
+    readonly Image previewImg = new() { Stretch = Stretch.Uniform };
+    readonly TextBlock previewName = new() { Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0), Opacity = .85 };
+    CancellationTokenSource? previewCts;
 
     async Task SaveRemovals()
     {
@@ -41,20 +43,8 @@ class FavWindow : Window
             try { if (Library.IsFavorite(it.Key)) await Library.ToggleFavorite(it, cfg); Changed = true; }
             catch (Exception ex) { Log.Ex("Favori", ex); info.Text = "⚠ " + ex.Message; }
         removed.Clear(); save.Visibility = Visibility.Collapsed;
-        page = 1; await Load();
+        BuildTabs(); page = 1; await Load();
     }
-    readonly ScrollViewer scroll;
-    readonly DispatcherTimer typing = new() { Interval = TimeSpan.FromMilliseconds(350) };
-    string source = "Local";
-    List<Item> all = new();
-    int page = 1;
-    bool hasNext;
-    CancellationTokenSource? cts;
-    public bool Changed { get; private set; }
-    readonly Border preview = new() { Background = new SolidColorBrush(Color.FromArgb(230, 0, 0, 0)), Visibility = Visibility.Collapsed, Cursor = Cursors.Hand };
-    readonly Image previewImg = new() { Stretch = Stretch.Uniform };
-    readonly TextBlock previewName = new() { Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0), Opacity = .85 };
-    CancellationTokenSource? previewCts;
 
     /// <summary>Montre le fond en grand : d'abord sa miniature, puis l'image nette si elle est sur le disque.</summary>
     void ShowPreview(Item it, ImageSource? thumb, string name)
@@ -78,47 +68,60 @@ class FavWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         L.Hook(info);
 
-        // Même mise en page que les paramètres : sources à gauche, grand titre, tri et recherche en haut à droite
-        var head = new DockPanel { Margin = new Thickness(32, 24, 32, 20) };
         var hint = new TextBlock { Text = L.T("Rechercher"), IsHitTestVisible = false, Opacity = .55, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        tools.Children.Add(sort); tools.Children.Add(new Grid { Children = { search, hint } });
-        DockPanel.SetDock(tools, Dock.Right);
-        head.Children.Add(tools); head.Children.Add(heading);
+        search.TextChanged += (_, _) => { hint.Visibility = search.Text == "" ? Visibility.Visible : Visibility.Collapsed; typing.Stop(); typing.Start(); };
+        typing.Tick += (_, _) => { typing.Stop(); page = 1; _ = Load(); };
+        color.ItemsSource = Core.Colors.Select((x, i) => L.T(i == 0 ? "Toutes les couleurs" : x.Name)).ToArray();
+        color.SelectedIndex = 0;
+        color.ToolTip = L.T("Couleur"); sort.ToolTip = L.T("Trier par");
         System.Windows.Automation.AutomationProperties.SetName(search, L.T("Rechercher"));
+        System.Windows.Automation.AutomationProperties.SetName(color, L.T("Couleur"));
         System.Windows.Automation.AutomationProperties.SetName(sort, L.T("Trier par"));
+        color.SelectionChanged += (_, _) => { if (IsLoaded) { page = 1; _ = Load(); } };
         sort.SelectionChanged += (_, _) =>
         {
             if (sort.SelectedIndex < 0 || sort.SelectedIndex == Overlay.SortOf(cfg, source)) return;
-            cfg.Sort[source] = sort.SelectedIndex;
-            try { cfg.Save(); } catch (Exception ex) { Log.Ex("Tri", ex); }
+            cfg.Sort[source] = sort.SelectedIndex; SaveCfg();
             page = 1; _ = Load();
         };
-        search.TextChanged += (_, _) => { hint.Visibility = search.Text == "" ? Visibility.Visible : Visibility.Collapsed; typing.Stop(); typing.Start(); };
-        typing.Tick += (_, _) => { typing.Stop(); page = 1; _ = Load(); };
 
-        tools.Children.Insert(0, save);
+        // En-tête : source et nombre de fonds, « Enregistrer » à droite quand des favoris sont décochés ; dessous, la rangée de filtres
+        save.Visibility = Visibility.Collapsed; save.VerticalAlignment = VerticalAlignment.Top;
+        save.SetResourceReference(BackgroundProperty, "WsAccent"); save.SetResourceReference(ForegroundProperty, "WsOnAccent");
         save.Click += async (_, _) => await SaveRemovals();
-        // Pied : précédente à gauche, numéro de page au milieu, suivante à droite
+        var titles = new StackPanel(); titles.Children.Add(heading); titles.Children.Add(sub);
+        var head = new DockPanel { Margin = new Thickness(32, 24, 32, 16) };
+        DockPanel.SetDock(save, Dock.Right);
+        head.Children.Add(save); head.Children.Add(titles);
+        var filters = new DockPanel { Margin = new Thickness(32, 0, 32, 8) };
+        foreach (var cb in new[] { color, sort }) { DockPanel.SetDock(cb, Dock.Left); filters.Children.Add(cb); }
+        filters.Children.Add(new Grid { Children = { search, hint }, Margin = new Thickness(0, 0, 0, 8), VerticalAlignment = VerticalAlignment.Center });
+        var top = new StackPanel(); top.Children.Add(head); top.Children.Add(filters);
+
         var foot = new Grid { Margin = new Thickness(32, 10, 32, 16) };
         foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto }) foot.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
-        var mid = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        mid.Children.Add(pageInfo); mid.Children.Add(info);
-        Grid.SetColumn(mid, 1); Grid.SetColumn(next, 2);
-        foot.Children.Add(prev); foot.Children.Add(mid); foot.Children.Add(next);
-        prev.Click += (_, _) => { if (page > 1) { page--; _ = Load(); } };
+        Grid.SetColumn(info, 1); Grid.SetColumn(next, 2);
+        foot.Children.Add(prev); foot.Children.Add(info); foot.Children.Add(next);
+        prev.Click += (_, _) => { page--; _ = Load(); };
         next.Click += (_, _) => { page++; _ = Load(); };
+
+        // Aucun favori : un message au centre, et de quoi en ajouter tout de suite
+        var hello = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 420 };
+        var icon = MainWindow.Glyph("\uE734", 44); icon.Opacity = .5; icon.Margin = new Thickness(0, 0, 0, 16);
+        hello.Children.Add(icon);
+        hello.Children.Add(new TextBlock { Text = L.T("Aucun favori pour l'instant"), FontSize = 22, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+        var add = MainWindow.Btn("Ajouter des images"); add.Margin = new Thickness(0, 20, 0, 0);
+        add.HorizontalAlignment = HorizontalAlignment.Center;
+        add.SetResourceReference(BackgroundProperty, "WsAccent"); add.SetResourceReference(ForegroundProperty, "WsOnAccent");
+        add.Click += (_, _) => { Open("Local"); BuildTabs(); };
+        hello.Children.Add(add);
+        emptyBox.Children.Add(hello);
 
         scroll = new ScrollViewer { Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var root = new DockPanel();
-        DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom);
-        root.Children.Add(head); root.Children.Add(foot); root.Children.Add(scroll);
-        var nav = new StackPanel();
-        nav.Margin = new Thickness(0, 16, 0, 0);      // logo et nom : dans la barre de titre
-        nav.Children.Add(tabs);
-        var navBox = new Border { Width = 240, Child = nav };
-        DockPanel.SetDock(navBox, Dock.Left);
-        var body = new DockPanel(); body.Children.Add(navBox); body.Children.Add(root);
+        DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom);
+        root.Children.Add(top); root.Children.Add(foot); root.Children.Add(new Grid { Children = { scroll, emptyBox } });
+        var body = new DockPanel(); body.Children.Add(AlbumManager.SidePanel(navHost)); body.Children.Add(root);
         // Aperçu en grand, par-dessus la grille : un clic ou Échap le ferme
         var pv = new Grid { Margin = new Thickness(40, 30, 40, 30) };
         pv.RowDefinitions.Add(new RowDefinition()); pv.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -130,42 +133,59 @@ class FavWindow : Window
         layers.Children.Add(body); layers.Children.Add(preview);
         Content = layers;
 
-        BuildTabs();
+        BuildNav();
         Loaded += async (_, _) => await Load();
-        Closed += (_, _) => cts?.Cancel();
         Closing += async (_, e) =>
         {
             if (removed.Count == 0) return;
             var r = MessageBox.Show(this, L.T("Enregistrer les favoris retirés ?"), "Jirynum", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             if (r == MessageBoxResult.No) { removed.Clear(); return; }
             e.Cancel = true;
-            if (r == MessageBoxResult.Yes) { await SaveRemovals(); Close(); }
+            if (r == MessageBoxResult.Yes) { await SaveRemovals(); Close(); } else toGallery = false;
+        };
+        Closed += (_, _) =>
+        {
+            cts?.Cancel();
+            // Galerie : depuis les paramètres, ils se ferment comme leur propre bouton ; depuis la galerie, on y revient simplement
+            if (toGallery && Application.Current.Windows.OfType<MainWindow>().FirstOrDefault() is { } mw) Dispatcher.BeginInvoke(() => { mw.Close(); MainWindow.OpenGallery?.Invoke(); });
         };
         KeyDown += (_, e) => { if (e.Key == Key.Escape) { if (preview.Visibility == Visibility.Visible) HidePreview(); else Close(); } };
     }
 
-    /// <summary>Une ligne par source, comme les pages des paramètres, puis Favoris (pour en retirer) ; une source en ligne sans clé n'est pas proposée.</summary>
+    void SaveCfg() { try { cfg.Save(); } catch (Exception ex) { Log.Ex("Favoris", ex); } }
+
+    void BuildNav(bool animate = false)
+    {
+        AlbumManager.SideBar(navHost, cfg, tabs, null, animate, () => { cfg.SideCollapsed = !cfg.SideCollapsed; SaveCfg(); BuildNav(true); }, () => { toGallery = true; Close(); });
+        BuildTabs();
+    }
+
+    void Open(string s) { if (source == s) return; source = s; page = 1; _ = Load(); }
+
+    /// <summary>« Mes favoris » (pour en retirer), puis une ligne par source ; une source en ligne sans clé n'est pas proposée.</summary>
     void BuildTabs()
     {
-        foreach (var s in Core.ActiveSources(cfg).Where(s => s != Core.Fav && (Core.IsOffline(s) || s == "Wallhaven" || cfg.GetKey(s) != "")).Append(Core.Fav))
+        tabs.Children.Clear();
+        foreach (var s in Core.ActiveSources(cfg).Where(s => s != Core.Fav && (Core.IsOffline(s) || s == "Wallhaven" || cfg.GetKey(s) != "")).Prepend(Core.Fav))
         {
-            var label = new StackPanel { Orientation = Orientation.Horizontal };
-            var g = MainWindow.Glyph(s switch { "Local" => "", Core.WE => "", "Wallhaven" or "Pexels" => "", Core.Fav => "\uE734", _ => "" }, 16); g.Width = 20;
-            label.Children.Add(g);
-            label.Children.Add(new TextBlock { Text = L.T(s), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-            var rb = new RadioButton { Template = MainWindow.Tpl(MainWindow.NavXaml), Content = label, GroupName = "favsrc", IsChecked = s == source, Cursor = Cursors.Hand, FocusVisualStyle = null,
-                MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch };
-            System.Windows.Automation.AutomationProperties.SetName(rb, L.T(s));
-            var src = s;
-            rb.Checked += (_, _) => { if (source == src) return; source = src; page = 1; _ = Load(); };
-            tabs.Children.Add(rb);
+            bool alb = s.StartsWith(Core.AlbumPrefix);
+            var g = MainWindow.Glyph(alb ? "\uE8F1" : s switch { "Local" => "\uE8B7", Core.WE => "\uE7F4", "Wallhaven" or "Pexels" => "\uE774", Core.Fav => "\uE734", _ => "\uE81C" }, 16);
+            int n = s == Core.Fav ? Library.Favorites.Count(f => f.Exists) : alb ? cfg.Albums[s[Core.AlbumPrefix.Length..]].Count : -1;
+            tabs.Children.Add(AlbumManager.SideRow("favsrc", Label(s), g, n, cfg.SideCollapsed, s == source, () => Open(s)));
         }
     }
 
-    /// <summary>Titre = source affichée ; le tri n'apparaît que pour les sources qui en ont un.</summary>
+    static string Label(string s) => s == Core.Fav ? L.T("Mes favoris") : s.StartsWith(Core.AlbumPrefix) ? s[Core.AlbumPrefix.Length..] : L.T(s);
+
+    /// <summary>Titre = source affichée ; tri et couleur n'apparaissent que pour les sources qui les permettent.</summary>
     void UpdateHead()
     {
-        heading.Text = L.T(source);
+        heading.Text = Label(source); sub.Text = " ";
+        color.Visibility = Core.IsOffline(source) && source != Core.WE ? Visibility.Visible : Visibility.Collapsed;
+        bool none = source == Core.Fav && !Library.Favorites.Any(f => f.Exists);
+        emptyBox.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
+        scroll.Visibility = none ? Visibility.Collapsed : Visibility.Visible;
+        ((UIElement)prev.Parent).Visibility = none ? Visibility.Hidden : Visibility.Visible;
         bool has = Overlay.Sorts.TryGetValue(source, out var o);
         sort.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
         if (!has) return;
@@ -179,41 +199,51 @@ class FavWindow : Window
         var ct = (cts = new CancellationTokenSource()).Token;
         grid.Children.Clear(); scroll.ScrollToTop(); UpdateHead();
         info.Text = "Chargement…";
-        var q = search.Text.Trim();
-        bool offline = Core.IsOffline(source);
+        var q = search.Text.Trim(); var src = source;
         try
         {
-            List<Item> items;
-            if (offline)
+            List<Item> items; bool hasNext; string pages;
+            if (Core.IsOffline(src))
             {
-                if (page == 1 || all.Count == 0)      // nouvelle source ou recherche : relue ; sinon on pagine la liste déjà lue
+                if (page == 1 || all.Count == 0)      // nouvelle source, recherche ou couleur : relue ; sinon on pagine la liste déjà lue
                 {
-                    var src = source; int so = Overlay.SortOf(cfg, "Local"), fs = Overlay.SortOf(cfg, Core.Fav);
+                    int so = Overlay.SortOf(cfg, "Local"), fs = Overlay.SortOf(cfg, Core.Fav), col = src == Core.WE ? 0 : color.SelectedIndex;
                     var hist = (src == Core.Fav ? (fs == 1 ? Library.Favorites.OrderByDescending(f => f.When) : fs == 2 ? Library.Favorites.OrderBy(f => f.When) : Library.Favorites.OrderBy(_ => Random.Shared.Next()))
                         : Library.History.AsEnumerable().Reverse().DistinctBy(h => h.Key)).Where(e => e.Exists).ToList();
-                    all = await Task.Run(() => (src == "Local" ? Overlay.SortLocal(Core.ListImages(cfg.Folder), so) : src == Core.WE ? Core.ListWE(cfg, q) : hist.Select(e => e.ToItem()).ToList())
+                    var inAlbum = src.StartsWith(Core.AlbumPrefix) ? cfg.Albums[src[Core.AlbumPrefix.Length..]].ToList() : null;
+                    var list = await Task.Run(() => (inAlbum != null ? inAlbum.Where(System.IO.File.Exists).Select(p => new Item { Local = p }).ToList()
+                        : src == "Local" ? Overlay.SortLocal(Core.ListImages(cfg.Folder), so) : src == Core.WE ? Core.ListWE(cfg, q) : hist.Select(e => e.ToItem()).ToList())
                         .Where(i => q == "" || src == Core.WE || (i.Title ?? System.IO.Path.GetFileName(i.Local ?? "")).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList(), ct);
+                    if (col > 0 && list.Count > 0)
+                    {
+                        int n = list.Count;
+                        var prog = new Progress<int>(d => { if (!ct.IsCancellationRequested) info.Text = L.T("Analyse des couleurs… " + d + " / " + n); });
+                        list = await Task.Run(() => Core.FilterByColor(list, col, ((IProgress<int>)prog).Report, ct), ct);
+                    }
+                    if (ct.IsCancellationRequested) return;
+                    all = list;
                 }
-                int pages = Math.Max(1, (all.Count + PerPage - 1) / PerPage);
-                page = Math.Clamp(page, 1, pages);
+                int total = Math.Max(1, (all.Count + PerPage - 1) / PerPage);
+                page = Math.Clamp(page, 1, total);
                 items = all.Skip((page - 1) * PerPage).Take(PerPage).ToList();
-                hasNext = page < pages;
-                pageInfo.Text = L.T("Page " + page + " / " + pages);
+                hasNext = page < total;
+                pages = L.T("Page " + page + " / " + total);
+                if (!emptyBox.IsVisible) sub.Text = string.Format(L.T(src == Core.Fav ? "{0} favori(s)" : "{0} fond(s) d'écran"), all.Count);
             }
             else
             {
-                (items, hasNext) = await Core.Online(source, q, page, 0, cfg, ct);
+                (items, hasNext) = await Core.Online(src, q, page, 0, cfg, ct);
                 items = items.Where(i => i.Nav == 0).ToList();
-                pageInfo.Text = L.T("Page " + page);
+                pages = L.T("Page " + page);
             }
             if (ct.IsCancellationRequested) return;
             prev.IsEnabled = page > 1; next.IsEnabled = hasNext;
-            info.Text = items.Count == 0 ? "Aucun fond ici." : "";
+            info.Text = items.Count == 0 ? "Aucun fond ici." : pages;
             var gate = new SemaphoreSlim(4);      // miniatures : 4 à la fois
             foreach (var it in items) grid.Children.Add(Tile(it, gate, ct));
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { Log.Ex("Favoris : " + source, ex); info.Text = "⚠ " + ex.Message; }
+        catch (Exception ex) { Log.Ex("Favoris : " + src, ex); if (!ct.IsCancellationRequested) info.Text = "⚠ " + ex.Message; }
     }
 
     Border Tile(Item it, SemaphoreSlim gate, CancellationToken ct)
@@ -256,7 +286,7 @@ class FavWindow : Window
                 return;
             }
             busy = true; tile.Opacity = .6;
-            try { Show(await Library.ToggleFavorite(it, cfg)); Changed = true; }
+            try { Show(await Library.ToggleFavorite(it, cfg)); Changed = true; BuildTabs(); }
             catch (Exception ex) { Log.Ex("Favori", ex); info.Text = "⚠ " + ex.Message; }
             finally { busy = false; tile.Opacity = 1; }
         };

@@ -71,8 +71,9 @@ sealed class Rotation
     bool Held()
     {
         if (cfg.PauseOnBattery && System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Offline) return true;
-        return cfg.PauseFullscreen && SHQueryUserNotificationState(out var s) == 0 && s is 2 or 3 or 4;      // QUNS_BUSY, RUNNING_D3D_FULL_SCREEN, PRESENTATION_MODE
+        return cfg.PauseFullscreen && Fullscreen();
     }
+    internal static bool Fullscreen() => SHQueryUserNotificationState(out var s) == 0 && s is 2 or 3 or 4;      // QUNS_BUSY, RUNNING_D3D_FULL_SCREEN, PRESENTATION_MODE
 
     async Task Tick()
     {

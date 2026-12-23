@@ -149,6 +149,12 @@ class Overlay : Window
             e.LayoutTransform = new ScaleTransform(s, s);
             root.Children.Add(e);
         }
+        if (choose == null)      // bouton « Widgets », en bas à droite
+        {
+            var wb = IconBtn("\uE80A", "Widgets", "Placer des widgets sur le bureau", () => { Close(); Widgets.Edit(); });
+            widgets = Skin(new Border { Child = wb, Padding = new Thickness(6), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 24, 24), LayoutTransform = new ScaleTransform(z, z) });
+            root.Children.Add(widgets);
+        }
         Content = root;
         PlaceBar();
 
@@ -1108,9 +1114,10 @@ class Overlay : Window
     // Zone de la galerie : un clic entre deux fonds d'écran ne fait rien ; un clic au-dessus/en dessous ferme.
     // Un clic ne ferme la galerie que loin (20 px) de tout ce qui est affiché : barre, message, pied, fonds
     FrameworkElement foot = null!;
+    Border? widgets;
     bool NearShown(Point p)
     {
-        foreach (var e in new[] { bar, (FrameworkElement)empty, foot }.Concat(cards.Select(c => (FrameworkElement)c.Box)))
+        foreach (var e in new[] { bar, (FrameworkElement)empty, foot }.Concat(widgets == null ? [] : new FrameworkElement[] { widgets }).Concat(cards.Select(c => (FrameworkElement)c.Box)))
         {
             if (!e.IsVisible || e.Opacity < .05 || e.ActualWidth == 0) continue;
             var r = e.TransformToAncestor(this).TransformBounds(new Rect(e.RenderSize));
@@ -1259,6 +1266,7 @@ class Overlay : Window
         var ct = (applyCts = new CancellationTokenSource()).Token;
         int v = ++applyVer;
         applying = true; Busy();
+        Sfx.Play(Sfx.Kind.Apply);      // tout de suite, avec le second clic (ou Entrée) : pas à la fin de l'application
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
@@ -1279,7 +1287,6 @@ class Overlay : Window
             Motion.Step("accent", sw);
             if (we && !IsActive) { ForceForeground(new WindowInteropHelper(this).Handle); Activate(); }   // Wallpaper Engine qui démarre prend le premier plan : le clavier revient à la galerie
             status.Text = "Fond d'écran appliqué" + (e.Monitor != null ? " (écran " + (screen + 1) + ")" : "");
-            Sfx.Play(Sfx.Kind.Apply);
             var swap = cfg.BlurLevel > 0 && peeked ? SwapBackdrop() : Task.CompletedTask;      // galerie restée visible : on garde la capture de l'ouverture
             if (peeked)      // le temps de voir le nouveau fond, puis la galerie revient (plus tôt au premier clic ou à la première touche)
             {
@@ -1310,6 +1317,7 @@ class Overlay : Window
         var ct = (applyCts = new CancellationTokenSource()).Token;
         int v = ++applyVer;
         applying = true; Busy();
+        Sfx.Play(Sfx.Kind.Apply);
         try
         {
             status.Text = it.Local != null ? "Application…" : "Téléchargement…";
@@ -1317,7 +1325,6 @@ class Overlay : Window
             if (v != applyVer) return;
             status.Text = "Application…";
             await choose!(file);
-            Sfx.Play(Sfx.Kind.Apply);
             Close();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

@@ -21,7 +21,7 @@ static class Motion
     public static bool On = true;
     // Personnalité : « calme et précis » (Premium, aucun dépassement). Trois constantes pour toute l'application :
     // 1. Courbe signature : Out (quint, décélère : vite puis lent) pour tout ce qui entre ou se pose ; In (accélère) pour ce qui part ;
-    //    Flow (sinus, doux aux deux bouts) seulement pour les fondus sur place. Seul le rond des interrupteurs garde un léger ressort.
+    //    Flow (sinus, doux aux deux bouts) pour les fondus sur place et la barre latérale qui se plie (Side). Seul le rond des interrupteurs garde un léger ressort.
     // 2. Trois durées : Quick (survol, appui, interrupteur), Standard (pages, cartes), Slow (galerie, liste déroulante, pastille).
     //    Une sortie dure les 2/3 de son entrée (l'entrée est 1,5 fois plus longue : on regarde ce qui arrive). Reveal : fondu du fond d'écran.
     // 3. Entrée : fondu + montée de Rise px ; plusieurs éléments arrivent en cascade, le principal d'abord, Stagger ms d'écart, 4 crans au plus.
@@ -75,6 +75,8 @@ static class Motion
         if (done != null) a.Completed += (_, _) => done();
         target.BeginAnimation(p, a);
     }
+    /// <summary>Barre latérale qui se plie ou se déplie : une seule largeur animée, tout ce qu'elle contient reste calé à gauche et se dévoile.</summary>
+    public static void Side(FrameworkElement e, double from, double to) => Run(e, FrameworkElement.WidthProperty, from, to, Standard, null, Flow);
     /// <summary>Flou pendant le mouvement seulement : il masque les saccades, puis disparaît (aucun coût au repos).</summary>
     static void Blur(UIElement e, double from, double to, int ms, IEasingFunction ease)
     {
@@ -155,9 +157,9 @@ static class Motion
 /// chaque style visuel (Theme.Styles) a sa mise en page (RenderCyber, RenderVerre…). L'apparence s'applique en direct (Preview).</summary>
 class MainWindow : Window
 {
-    // Description des pages : un réglage = titre, description (texte ou TextBlock mis à jour), contrôle, large ou non
-    record Item(string Title, object? Desc, UIElement? Ctrl, bool Wide = false);
-    record Section(string Title, string Glyph, Item[] Items, string? Note = null, bool Editor = false);      // Editor : visible seulement quand l'éditeur de thème est ouvert
+    // Description des pages : un réglage = titre, description (texte en bulle, ou TextBlock mis à jour affiché sous le titre), contrôle, large ou non
+    record Item(string Title, object? Desc, UIElement? Ctrl, bool Wide = false, bool Card = false);      // Desc texte : bulle au survol ; Card : dans sa propre carte, même sans titre
+    record Section(string Title, string Glyph, Item[] Items, bool Editor = false);      // Editor : visible seulement quand l'éditeur de thème est ouvert
     record PageDef(string Name, string Glyph, Section[] Sections);
 
     static readonly int[] Intervals = { 5, 10, 15, 30, 60, 120, 240, 720, 1440 };
@@ -214,7 +216,7 @@ class MainWindow : Window
     readonly StackPanel editorRow = new() { Orientation = Orientation.Horizontal };
     readonly Button editorBtn = Btn("Modifier le thème"), createBtn = Btn("Créer un thème");
     readonly List<(Border B, bool First, bool Last)> panelCards = new();
-    int shownPage = -1, pageDir = 1; UIElement? shownCol;
+    int shownPage = -1, pageDir = 1; UIElement? shownCol; ScrollViewer? scroller;
     // Pastille de la page active : elle glisse d'une ligne à l'autre en s'étirant (le bord avant part le premier, l'arrière rattrape).
     // Survit à la reconstruction de la barre : sa position se recalcule depuis l'heure du clic.
     Border? pill; double rowH = 44; int pillFrom, pillTo = -1; long pillStart; bool pillTicking;
@@ -268,25 +270,23 @@ class MainWindow : Window
         tb.SetResourceReference(TextBlock.ForegroundProperty, "WsText2"); tb.SetResourceReference(TextBlock.FontSizeProperty, "WsSmall");
         return tb;
     }
-    /// <summary>Logo de l'appli (icône près de l'horloge, barre des tâches, paramètres) : carré arrondi très sombre teinté de l'accent,
-    /// une montagne et un soleil pleins à la couleur d'accent, fin contour. Formes simples : lisible même en 16 px.</summary>
-    internal static DrawingImage LogoImage(Color a)
+    /// <summary>Logo de l'appli (C:\Projets\Jirynum\logo\jirynum-couleur.svg, mêmes tracés) : deux montagnes et un soleil, sans fond. Cadre de 256 px.</summary>
+    internal static DrawingImage LogoImage()
     {
-        var box = new RectangleGeometry(new Rect(0.75, 0.75, 30.5, 30.5), 8, 8);
-        var acc = new SolidColorBrush(a);
+        static Brush Down(string a, string b) { var g = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(a), (Color)ColorConverter.ConvertFromString(b), 90); g.Freeze(); return g; }
         var g = new DrawingGroup();
-        g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb((byte)(16 + a.R * .12), (byte)(16 + a.G * .12), (byte)(18 + a.B * .12))),
-            new Pen(new SolidColorBrush(Color.FromArgb(110, a.R, a.G, a.B)), 1.5), box));
-        g.Children.Add(new GeometryDrawing(acc, null, Geometry.Parse("M5,25 L12.2,14.2 Q13.5,12.4 14.8,14.2 L18.6,19.6 L20.4,17.3 Q21.6,15.8 22.8,17.3 L27,25 Z")));
-        g.Children.Add(new GeometryDrawing(acc, null, new EllipseGeometry(new Point(22, 9.5), 3, 3)));
+        g.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 256, 256))));      // garde le cadre : le dessin ne se recentre pas
+        g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(0xAE, 0xB9, 0xF4)), null, Geometry.Parse("M134 221 L184 134 Q190 124 196 134 L234.5 184 A37 37 0 0 1 197.5 221 Z")));
+        g.Children.Add(new GeometryDrawing(Down("#6F82E6", "#4B4FA8"), null, Geometry.Parse("M35 184 L92 110 Q100 100 108 110 L190 221 H72 A37 37 0 0 1 35 184 Z")));
+        g.Children.Add(new GeometryDrawing(new LinearGradientBrush((Color)ColorConverter.ConvertFromString("#FFD98A"), (Color)ColorConverter.ConvertFromString("#FFA978"), 45), null, new EllipseGeometry(new Point(70, 74), 16, 16)));
         var d = new DrawingImage(g); d.Freeze();
         return d;
     }
 
     /// <summary>Logo en fichier .ico (PNG 256 px dans un en-tête ICO) pour les raccourcis du Bureau et du menu Démarrer : l'exe n'a pas d'icône à lui.</summary>
-    internal static string LogoIco(Color a)
+    internal static string LogoIco()
     {
-        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(LogoBitmap(a, 256)));
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder(); enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(LogoBitmap(256)));
         using var ms = new MemoryStream(); enc.Save(ms); var png = ms.ToArray();
         var path = System.IO.Path.Combine(Core.AppDir, "WallSwitch.ico");
         using var w = new BinaryWriter(File.Create(path));
@@ -297,10 +297,10 @@ class MainWindow : Window
     }
 
     /// <summary>Logo en image 32 px (icône des fenêtres dans la barre des tâches, et de la zone de notification).</summary>
-    internal static System.Windows.Media.Imaging.BitmapSource LogoBitmap(Color a, int px = 32)
+    internal static System.Windows.Media.Imaging.BitmapSource LogoBitmap(int px = 32)
     {
         var dv = new DrawingVisual();
-        using (var dc = dv.RenderOpen()) dc.DrawImage(LogoImage(a), new Rect(0, 0, px, px));
+        using (var dc = dv.RenderOpen()) dc.DrawImage(LogoImage(), new Rect(0, 0, px, px));
         var rt = new System.Windows.Media.Imaging.RenderTargetBitmap(px, px, 96, 96, PixelFormats.Pbgra32);
         rt.Render(dv); rt.Freeze();
         return rt;
@@ -468,7 +468,8 @@ class MainWindow : Window
         folder.TextChanged += (_, _) => { debounce.Stop(); debounce.Start(); };
         weFolder.TextChanged += (_, _) => { debounce.Stop(); debounce.Start(); };
         Core.WallpaperChanged += OnWallpaperChanged;
-        Closed += (_, _) => { hotkeys.Resume(); dupCts?.Cancel(); debounce.Stop(); Core.WallpaperChanged -= OnWallpaperChanged; };
+        Closed += (_, _) => { hotkeys.Resume(); dupCts?.Cancel(); debounce.Stop(); Core.WallpaperChanged -= OnWallpaperChanged; Widgets.Changed -= FillWidgets; };
+        Widgets.Changed += FillWidgets;
         SizeChanged += (_, _) => Zoom();
         // Enregistrement automatique : un réglage changé est gardé ½ s après ; un champ texte, quand on le quitte ou à la fermeture
         autoSave.Tick += (_, _) => Save();
@@ -522,13 +523,13 @@ class MainWindow : Window
         reset.Background = new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C)); reset.Foreground = Brushes.White;
         reset.Click += (_, _) =>
         {
-            if (MessageBox.Show(this, L.T("Rétablir tous les paramètres par défaut ? Tes favoris, ton historique, tes images, tes clés API et ton dossier de fonds sont gardés."), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            var d = new Config { Folder = cfg.Folder, WeFolder = cfg.WeFolder, SecretKeys = cfg.SecretKeys, FirstRunDone = true, PacksAsked = true, MyThemes = cfg.MyThemes, Hidden = cfg.Hidden, LiveVideo = cfg.LiveVideo, Albums = cfg.Albums, FitFor = cfg.FitFor };
+            if (!AlbumManager.Confirm(this, cfg, L.T("Rétablir tous les paramètres par défaut ? Tes favoris, ton historique, tes images, tes clés API et ton dossier de fonds sont gardés."), "Rétablir")) return;
+            var d = new Config { Folder = cfg.Folder, WeFolder = cfg.WeFolder, SecretKeys = cfg.SecretKeys, FirstRunDone = true, PacksAsked = true, MyThemes = cfg.MyThemes, Hidden = cfg.Hidden, LiveVideo = cfg.LiveVideo, Albums = cfg.Albums, FitFor = cfg.FitFor, WidgetPreset = cfg.WidgetPreset, WidgetPresets = cfg.WidgetPresets, WidgetIconsHidden = cfg.WidgetIconsHidden };
             foreach (var p in typeof(Config).GetProperties().Where(p => p.CanRead && p.CanWrite)) p.SetValue(cfg, p.GetValue(d));
             if (!SaveConfig()) return;
             foreach (var (id, k) in new[] { (HotkeyHost.Gallery, cfg.Hotkey), (HotkeyHost.Next, cfg.HotkeyNext), (HotkeyHost.Prev, cfg.HotkeyPrev), (HotkeyHost.Settings, cfg.HotkeySettings) }) hotkeys.Register(id, k);
             try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
-            L.Set(cfg.Language); Motion.Apply(cfg); Sfx.On = cfg.Sounds; Sfx.Volume = cfg.SoundVolume / 100.0; rot.Restart();
+            L.Set(cfg.Language); Motion.Apply(cfg); Sfx.On = cfg.Sounds; Sfx.Volume = cfg.SoundVolume / 100.0; rot.Restart(); Widgets.Sync();
             resetDone = true; autoSave.Stop();
             Rebuild();      // fenêtre reconstruite avec les valeurs de base
         };
@@ -543,7 +544,7 @@ class MainWindow : Window
                 try
                 {
                     if (File.Exists(lnk)) { File.Delete(lnk); msg.Text = ""; }      // le bouton dit déjà Ajouter / Retirer : pas de message
-                    else { Core.MakeShortcut(lnk, LogoIco(Theme.From(look).Accent)); msg.Text = ""; }
+                    else { Core.MakeShortcut(lnk, LogoIco()); msg.Text = ""; }
                 }
                 catch (Exception ex) { Log.Ex("Raccourci " + lnk, ex); msg.Text = "⚠ " + ex.Message; }
                 Upd();
@@ -564,20 +565,20 @@ class MainWindow : Window
             }),
             new Section("Animations et sons", "\uE767", new[]
             {
-                new Item("Animations", "Fondus et transitions", animations),
+                new Item("Animations", null, animations),
                 new Item("Vitesse des animations", null, animSpeed),
                 new Item("Cascade", "Les blocs et les cartes arrivent l'un après l'autre", animCascade),
-                new Item("Boutons qui s'enfoncent", "Quand on appuie sur un bouton", animPress),
+                new Item("Boutons qui s'enfoncent", null, animPress),
                 new Item("Recul de la galerie", "Quand un fond est appliqué, la galerie s'efface pour montrer le bureau", animRecede),
-                new Item("Fondu du fond d'écran", "L'ancien fond s'efface doucement sous le nouveau", animWallFade),
+                new Item("Fondu du fond d'écran", null, animWallFade),
                 new Item("Sons de l'interface", null, sounds),
                 new Item("Volume des sons", null, soundVolBox),
             }),
             new Section("Stockage", "", new[]
             {
-                new Item("Taille maximale du cache", "Miniatures, images téléchargées, conversions", cacheMax),
+                new Item("Taille maximale du cache", null, cacheMax),
                 new Item("Vider le cache", cacheInfo, clear),
-                new Item("Journal de diagnostic", "Erreurs et événements notés par Jirynum", log),
+                new Item("Journal de diagnostic", null, log),
                 new Item("Textes de l'interface", "Change un texte dans textes.json, puis relance Jirynum", texts),
             }),
             new Section("Accès rapide", "", new[]
@@ -595,14 +596,14 @@ class MainWindow : Window
         var resetKeys = Btn("Rétablir");
         var galleryRows = Overlay.GalleryKeys.Select(g => new Item(g.Name, null, GalleryKeyField(g))).ToList();
         resetKeys.Click += (_, _) => { cfg.GalleryKeys.Clear(); if (SaveConfig()) { foreach (var tb in galleryKeyBoxes) tb.Text = Overlay.Pretty(Overlay.KeyOf(cfg, (string)tb.Tag)); msg.Text = ""; } };
-        galleryRows.Add(new Item("Touches par défaut", "Remet toutes les touches de la galerie comme au départ", resetKeys));
+        galleryRows.Add(new Item("Touches par défaut", null, resetKeys));
         var shortcuts = new PageDef("Raccourcis", "\uE765", new[]
         {
             new Section("Partout dans Windows", "", new[]
             {
                 new Item("Ouvrir la galerie", null, HotkeyField(HotkeyHost.Gallery, () => cfg.Hotkey, v => cfg.Hotkey = v, false)),
-                new Item("Fond suivant", "Sans ouvrir la galerie", HotkeyField(HotkeyHost.Next, () => cfg.HotkeyNext, v => cfg.HotkeyNext = v, true)),
-                new Item("Fond précédent", "Remonte l'historique", HotkeyField(HotkeyHost.Prev, () => cfg.HotkeyPrev, v => cfg.HotkeyPrev = v, true)),
+                new Item("Fond suivant", null, HotkeyField(HotkeyHost.Next, () => cfg.HotkeyNext, v => cfg.HotkeyNext = v, true)),
+                new Item("Fond précédent", null, HotkeyField(HotkeyHost.Prev, () => cfg.HotkeyPrev, v => cfg.HotkeyPrev = v, true)),
                 new Item("Ouvrir les paramètres", null, HotkeyField(HotkeyHost.Settings, () => cfg.HotkeySettings, v => cfg.HotkeySettings = v, true)),
             }),
             new Section("Dans la galerie", "", galleryRows.ToArray()),
@@ -619,7 +620,7 @@ class MainWindow : Window
         var dupRes = new StackPanel();
         dupRes.Children.Add(dupInfo); dupRes.Children.Add(dupDelete);
         var favManage = Btn("Gérer les favoris");
-        favManage.Click += (_, _) => { new FavWindow(cfg) { Owner = this }.ShowDialog(); FillFavStrip(); };
+        favManage.Click += (_, _) => { bool side = cfg.SideCollapsed; new FavWindow(cfg) { Owner = this }.ShowDialog(); FillFavStrip(); if (IsVisible && side != cfg.SideCollapsed) Render(); };
         FillFavStrip(); FillAlbums();
         var albumManage = Btn("Gérer les albums");
         albumManage.Click += (_, _) => OpenAlbums(null);
@@ -628,19 +629,18 @@ class MainWindow : Window
             new Section("Dossier local", "", new[]
             {
                 new Item("Dossier de fonds d'écran", info, FolderRow(folder, "Dossier de fonds d'écran", openF), true),
-                new Item("Collections GitHub", "Télécharge des packs de fonds d'écran dans ce dossier", packs),
-            }, "Dossier par défaut : " + Core.DefaultFolder + ". Images jpg, png, bmp ou webp"),
+                new Item("Collections GitHub", null, packs),
+            }),
             new Section("Favoris", "\uE734", new[]
             {
                 new Item("Fonds favoris", favCount, favManage),
                 new Item("", null, favStrip, true),
             }),
-            new Section("Albums", "\uE8F1", new[] { new Item("Mes albums", "Créer, renommer, ajouter ou retirer des images", albumManage), new Item("", null, albumList, true) }, "Dans la galerie, Ctrl+K range l'image sélectionnée dans un album. Un album peut servir à la rotation"),
+            new Section("Albums", "\uE8F1", new[] { new Item("Mes albums", null, albumManage), new Item("", null, albumList, true, true) }),
             new Section("Écran de verrouillage", "\uE72E", new[] { new Item("", null, LockScreenRow(), true) }),
             new Section("Affichage", "", new[]
             {
                 new Item("Ajustement de l'image à l'écran", "Remplir recadre, Ajuster montre tout, Étendre couvre tous les écrans", fit),
-                new Item("Ajustement d'une seule image", "Dans la galerie, Ctrl+J change l'ajustement de l'image sélectionnée, sans toucher aux autres", null),
             }),
             new Section("Nettoyage", "", new[]
             {
@@ -665,16 +665,16 @@ class MainWindow : Window
             {
                 new Item("Changer de fond d'écran automatiquement", null, rotOn),
                 new Item("Fréquence", null, rotEvery),
-                new Item("Images utilisées", "Favoris : Ctrl+D dans la galerie", rotSrc),
-                new Item("Ordre aléatoire", "Chaque image passe une fois avant de revenir", rotShuffle),
+                new Item("Images utilisées", null, rotSrc),
+                new Item("Ordre aléatoire", null, rotShuffle),
                 new Item("Une image différente sur chaque écran", screens < 2 ? "Un seul écran détecté" : null, rotPerScreen),
-                new Item("Pause pendant le plein écran", "Jeu, vidéo ou présentation en plein écran : le fond attend la fin", pauseFull),
-                new Item("Pause sur batterie", "Ordinateur portable débranché : pas de changement automatique", pauseBattery),
-                new Item("Changer de fond maintenant", "Aussi depuis le menu de l'icône de notification", now),
+                new Item("Pause pendant le plein écran", null, pauseFull),
+                new Item("Pause sur batterie", null, pauseBattery),
+                new Item("Changer de fond maintenant", null, now),
             }),
             new Section("Jour et nuit", "", new[]
             {
-                new Item("Fonds différents le jour et la nuit", "Un dossier pour le jour, un pour la nuit ; le fond change tout seul", dayNight),
+                new Item("Fonds différents le jour et la nuit", null, dayNight),
                 new Item("Dossier du jour", "Vide = dossier de fonds principal", FolderRow(dayFolder, "Fonds d'écran du jour"), true),
                 new Item("Dossier de la nuit", "Vide = dossier de fonds principal", FolderRow(nightFolder, "Fonds d'écran de la nuit"), true),
                 new Item("Horaires", "Format HH:MM, par exemple 07:00 et 20:30", times),
@@ -723,13 +723,13 @@ class MainWindow : Window
             new Section("Filtres", "", new[] { new Item("Résolution minimale", null, minRes), new Item("Orientation", null, orient) }),
             new Section("Wallpaper Engine", "", new[]
             {
-                new Item("Fonds installés", "Ils apparaissent dans la galerie", weStore),
+                new Item("Fonds installés", null, weStore),
                 new Item("Dossier de Wallpaper Engine", weInfo, FolderRow(weFolder, "Dossier de Wallpaper Engine (contient wallpaper64.exe)"), true),
             }),
             new Section("Clés API", "", apiItems.ToArray()),
         });
 
-        return new[] { general, shortcuts, walls, rotation, sources, AppearancePage() };
+        return new[] { general, shortcuts, walls, rotation, sources, WidgetsPage(), AppearancePage() };
     }
 
     // =====================================================================================
@@ -753,7 +753,7 @@ class MainWindow : Window
             int i = Mine(look);
             if (i < 0) { msg.Text = Theme.IsBuiltin(look) ? "⚠ Les thèmes prédéfinis ne peuvent pas être supprimés." : "⚠ Ce thème n'est pas enregistré : rien à supprimer."; return; }
             var name = cfg.MyThemes[i].Name;
-            if (MessageBox.Show(this, L.T("Supprimer le thème « " + name + " » ?"), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (!AlbumManager.Confirm(this, cfg, L.T("Supprimer le thème « " + name + " » ?"))) return;
             cfg.MyThemes.RemoveAt(i);
             if (SaveConfig()) { look = Theme.StyleOf(look.Style).Themes[0].Clone(); LoadLook(); msg.Text = ""; }
         };
@@ -814,47 +814,46 @@ class MainWindow : Window
             {
                 new Item("Même thème pour la galerie et les paramètres", null, sameBox),
                 new Item("Couleurs de Windows", "Mode sombre ou clair et accent suivent le thème des paramètres", winColors),
-                new Item("", null, pickers, true),
+                new Item("", null, pickers, true, true),
                 new Item("", null, editorRow, true),
             }),
             new Section("Galerie", "\uE8A9", new[]
             {
-                new Item("Disposition des cartes", "Tab dans la galerie change aussi la disposition", style),
-                new Item("Flou de l'arrière-plan", "Derrière la galerie, à son ouverture", new StackPanel { Orientation = Orientation.Horizontal, Children = { blurLbl, blur } }),
+                new Item("Disposition des cartes", null, style),
+                new Item("Flou de l'arrière-plan", null, new StackPanel { Orientation = Orientation.Horizontal, Children = { blurLbl, blur } }),
             }),
             new Section("Arrondis", "\uE8D2", new[]
             {
                 new Item("Arrondi des panneaux", null, Slide("Arrondi des panneaux", 0, 32, 1, l => l.PanelRadius, (l, v) => l.PanelRadius = v, Px)),
                 new Item("Arrondi des boutons", null, Slide("Arrondi des boutons", 0, 24, 1, l => l.ButtonRadius, (l, v) => l.ButtonRadius = v, Px)),
-                new Item("Arrondi des cartes", "Galerie", Slide("Arrondi des cartes", -1, 40, 1, l => l.CardRadius, (l, v) => l.CardRadius = v, v => v < 0 ? L.T("selon la disposition") : Px(v))),
+                new Item("Arrondi des cartes", null, Slide("Arrondi des cartes", -1, 40, 1, l => l.CardRadius, (l, v) => l.CardRadius = v, v => v < 0 ? L.T("selon la disposition") : Px(v))),
             }),
-            new Section("Fenêtre des paramètres", "\uE737", new[] { new Item("Affichage compact", "Réduit les espaces entre les réglages", compactBox) }),
-            new Section("Thème perso", "\uE70F", new[] { new Item("", null, actions, true) },
-                "Gardé automatiquement. Le stylo de la pastille le renomme.", true),
+            new Section("Fenêtre des paramètres", "\uE737", new[] { new Item("Affichage compact", null, compactBox) }),
+            new Section("Thème perso", "\uE70F", new[] { new Item("", null, actions, true) }, true),
             new Section("Couleurs", "\uE790", new[]
             {
-                new Item("Fond", "Fond de cette fenêtre", ColorField("Fond", l => l.Background, (l, v) => l.Background = v, false)),
+                new Item("Fond", null, ColorField("Fond", l => l.Background, (l, v) => l.Background = v, false)),
                 new Item("Panneaux", "Barre et pied de page de la galerie, panneaux des paramètres", ColorField("Panneaux", l => l.Panel, (l, v) => l.Panel = v, false)),
                 new Item("Boutons et champs", "Accepte la transparence : #AARRGGBB", ColorField("Boutons et champs", l => l.Field, (l, v) => l.Field = v, false)),
                 new Item("Texte", null, ColorField("Texte", l => l.Text, (l, v) => l.Text = v, false)),
-                new Item("Texte secondaire", "Descriptions et aides", ColorField("Texte secondaire", l => l.Text2, (l, v) => l.Text2 = v, false)),
+                new Item("Texte secondaire", null, ColorField("Texte secondaire", l => l.Text2, (l, v) => l.Text2 = v, false)),
                 new Item("Bordures", null, ColorField("Bordures", l => l.Border, (l, v) => l.Border = v, false)),
                 new Item("Accent", "Vide = couleur d'accent de Windows", ColorField("Accent", l => l.Accent, (l, v) => l.Accent = v, true)),
                 new Item("Contour de la carte sélectionnée", "Galerie. Vide = couleur d'accent", ColorField("Contour de la carte sélectionnée", l => l.Edge, (l, v) => l.Edge = v, true)),
                 new Item("", null, contrast, true),
-            }, null, true),
+            }, true),
             new Section("Formes et texte", "\uE8D2", new[]
             {
                 new Item("Police", null, Pick("Police", fonts, l => l.Font, (l, v) => l.Font = v)),
                 new Item("Taille du texte", null, Slide("Taille du texte", 11, 18, 1, l => l.FontSize, (l, v) => l.FontSize = v, Px)),
-            }, null, true),
+            }, true),
             new Section("Galerie : panneaux et cartes", "\uE8A9", new[]
             {
                 new Item("Opacité des panneaux", null, Slide("Opacité des panneaux", 40, 100, 5, l => l.PanelOpacity, (l, v) => l.PanelOpacity = (int)v, Pct)),
-                new Item("Épaisseur du contour", "Autour de la carte sélectionnée", Slide("Épaisseur du contour", 0, 6, 1, l => l.EdgeWidth, (l, v) => l.EdgeWidth = v, Px)),
+                new Item("Épaisseur du contour", null, Slide("Épaisseur du contour", 0, 6, 1, l => l.EdgeWidth, (l, v) => l.EdgeWidth = v, Px)),
                 new Item("Taille de la barre", null, Slide("Taille de la barre", 80, 150, 5, l => l.BarScale, (l, v) => l.BarScale = (int)v, Pct)),
                 new Item("Nom du fond en bas de la galerie", null, Toggle("Nom du fond en bas de la galerie", l => l.ShowFooter, (l, v) => l.ShowFooter = v)),
-            }, null, true),
+            }, true),
         });
     }
 
@@ -1037,42 +1036,134 @@ class MainWindow : Window
         new AlbumManager(cfg, name) { Owner = this }.ShowDialog();
         loading = true; FillRotSrc(); loading = false; FillAlbums();
     }
+    /// <summary>Ligne d'une liste (préréglages, albums) : un trait fin au-dessus, sauf pour la première ; stylo et croix à droite.</summary>
+    static void AddRow(StackPanel list, string name, UIElement left, Action edit, Action? delete)
+    {
+        if (list.Children.Count > 0)
+        {
+            var line = new Border { Height = 1, Opacity = .6, Margin = new Thickness(0, 10, 0, 10) };
+            line.SetResourceReference(Border.BackgroundProperty, "WsBorder");
+            list.Children.Add(line);
+        }
+        var row = new DockPanel { Margin = new Thickness(0, 0, -10, 0) };      // la croix (36 px de large) finit au bord du texte
+        void Add(string glyph, string label, Action act)
+        {
+            var b = IconButton(glyph, label); b.Width = 36; b.Height = 32; b.Margin = new Thickness(4, 0, 0, 0);
+            AutomationProperties.SetName(b, L.T(label) + " " + name);
+            b.Click += (_, _) => act();
+            DockPanel.SetDock(b, Dock.Right); row.Children.Add(b);
+        }
+        if (delete != null) Add("\uE711", "Supprimer", delete);
+        Add("\uE70F", "Modifier", edit);
+        row.Children.Add(left);
+        list.Children.Add(row);
+    }
     void FillAlbums()
     {
         albumList.Children.Clear();
         if (cfg.Albums.Count == 0) { albumList.Children.Add(Small(new TextBlock { Text = L.T("Aucun album pour l'instant") })); return; }
         foreach (var name in AlbumNames())
         {
-            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            var del = Btn("Supprimer");
-            DockPanel.SetDock(del, Dock.Right);
-            var open = Btn("Ouvrir");
-            open.Margin = new Thickness(0, 0, 8, 0);
-            DockPanel.SetDock(open, Dock.Right);
-            AutomationProperties.SetName(open, L.T("Ouvrir") + " " + name);
-            open.Click += (_, _) => OpenAlbums(name);
-            AutomationProperties.SetName(del, L.T("Supprimer") + " " + name);
-            del.Click += (_, _) =>
+            var info = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
+            info.Children.Add(Small(new TextBlock { Text = cfg.Albums[name].Count.ToString(), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }));
+            AddRow(albumList, name, info, () => OpenAlbums(name), () =>
             {
-                if (MessageBox.Show(this, string.Format(L.T("Supprimer l'album « {0} » ? Les images restent sur le disque."), name), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if (!AlbumManager.Confirm(this, cfg, string.Format(L.T("Supprimer l'album « {0} » ? Les images restent sur le disque."), name))) return;
                 cfg.Albums.Remove(name);
                 if (cfg.RotateSource == 2 && cfg.RotateAlbum == name) { cfg.RotateSource = 0; cfg.RotateAlbum = ""; }
                 SaveConfig(); loading = true; FillRotSrc(); loading = false; FillAlbums();
-            };
-            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            info.Children.Add(new TextBlock { Text = name });
-            info.Children.Add(Small(new TextBlock { Text = string.Format(L.T("{0} image(s)"), cfg.Albums[name].Count) }));
-            row.Children.Add(del); row.Children.Add(open); row.Children.Add(info);
-            albumList.Children.Add(row);
+            });
+        }
+    }
+
+    // ---------- Page « Widgets » ----------
+    readonly CheckBox widOn = Switch();
+    readonly StackPanel presetList = new();
+    readonly System.Windows.Controls.Primitives.UniformGrid widgetList = new() { Columns = 2, Margin = new Thickness(-6, 0, -6, 0) };
+    PageDef WidgetsPage()
+    {
+        void Turn(bool on) { if (cfg.WidgetsOn == on) return; cfg.WidgetsOn = on; SaveConfig(); Widgets.Sync(); }
+        widOn.Checked += (_, _) => Turn(true); widOn.Unchecked += (_, _) => Turn(false);
+        var create = Btn("Créer");
+        create.Click += (_, _) =>
+        {
+            if (AlbumManager.Ask(this, cfg, "Nouveau préréglage", "") is not { } n) return;
+            if (!cfg.WidgetPresets.ContainsKey(n)) cfg.WidgetPresets[n] = new();
+            EditPreset(n);
+        };
+        FillWidgets();
+        var live = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };      // aperçus vivants, seulement quand la page est affichée
+        live.Tick += (_, _) => { foreach (var v in widgetList.Children.OfType<FrameworkElement>().Select(t => t.Tag).OfType<WidgetView>()) { v.Second(); v.Frame(); } };
+        widgetList.IsVisibleChanged += (_, _) => live.IsEnabled = widgetList.IsVisible;
+        return new PageDef("Widgets", "\uE80A", new[]
+        {
+            new Section("Widgets présents", "\uE80A", new[] { new Item("", null, widgetList, true) }),
+            new Section("Widgets du bureau", "\uE80A", new[] { new Item("Remplacer les icônes du bureau par des widgets", "Les icônes reviennent quand tu coupes les widgets ou que tu quittes Jirynum", widOn) }),
+            new Section("Préréglages", "\uE8F1", new[] { new Item("Nouveau préréglage", null, create), new Item("", null, presetList, true, true) }),
+        });
+    }
+    void EditPreset(string name) { cfg.WidgetPreset = name; if (SaveConfig()) Widgets.Edit(); }
+    // Case carrée d'un choix unique : pleine et cochée pour l'actuel
+    static readonly string PickXaml =
+        $"<ControlTemplate {Ns} TargetType='RadioButton'><StackPanel Orientation='Horizontal' Background='Transparent'>" +
+        "<Border x:Name='box' Width='20' Height='20' CornerRadius='5' BorderThickness='1.5' BorderBrush='{DynamicResource WsText2}' Background='Transparent' VerticalAlignment='Center'>" +
+        $"<TextBlock x:Name='tick' Text='&#xE73E;' FontFamily='{Icons}' FontSize='12' Foreground='{{DynamicResource WsOnAccent}}' HorizontalAlignment='Center' VerticalAlignment='Center' Visibility='Hidden'/></Border>" +
+        "<ContentPresenter Margin='12,0,0,0' VerticalAlignment='Center'/></StackPanel><ControlTemplate.Triggers>" +
+        "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='box' Property='Background' Value='{DynamicResource WsField}'/></Trigger>" +
+        "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='{DynamicResource WsText}'/></Trigger>" +
+        "<Trigger Property='IsChecked' Value='True'><Setter TargetName='box' Property='Background' Value='{DynamicResource WsAccent}'/><Setter TargetName='box' Property='BorderBrush' Value='{DynamicResource WsAccent}'/><Setter TargetName='tick' Property='Visibility' Value='Visible'/></Trigger>" +
+        "</ControlTemplate.Triggers></ControlTemplate>";
+    string presetSig = "";
+    void FillWidgets()
+    {
+        Widgets.Current(cfg);
+        widOn.IsChecked = cfg.WidgetsOn;
+        // Lignes refaites seulement si les noms ont changé : choisir l'actuel garde le focus du clavier
+        var sig = string.Join("|", cfg.WidgetPresets.Keys.OrderBy(k => k));
+        if (sig != presetSig) { presetSig = sig; BuildPresets(); }
+        foreach (var rb in presetList.Children.OfType<DockPanel>().SelectMany(r => r.Children.OfType<RadioButton>())) rb.IsChecked = (string)rb.Tag == cfg.WidgetPreset;
+        FillPreviews();
+    }
+    void BuildPresets()
+    {
+        presetList.Children.Clear();
+        foreach (var name in cfg.WidgetPresets.Keys.OrderBy(k => k).ToList())
+        {
+            // Case cochée = préréglage actuel ; un clic en change
+            var pick = new RadioButton { Template = Tpl(PickXaml), FocusVisualStyle = null, HorizontalAlignment = HorizontalAlignment.Left, Content = name, Tag = name, GroupName = "presets", VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
+            pick.Checked += (_, _) => { if (cfg.WidgetPreset == name) return; cfg.WidgetPreset = name; SaveConfig(); Widgets.Sync(); };
+            AddRow(presetList, name, pick, () => EditPreset(name), cfg.WidgetPresets.Count < 2 ? null : (Action)(() =>
+            {
+                if (!AlbumManager.Confirm(this, cfg, string.Format(L.T("Supprimer le préréglage « {0} » ?"), name))) return;
+                cfg.WidgetPresets.Remove(name); Widgets.Current(cfg); SaveConfig(); Widgets.Sync();
+            }));
+        }
+    }
+    void FillPreviews()
+    {
+        widgetList.Children.Clear();
+        var theme = Theme.From(Theme.SettingsLook(cfg)); var defs = Widgets.Current(cfg);
+        if (defs.Count == 0) widgetList.Children.Add(Small(new TextBlock { Text = L.T("Aucun widget pour l'instant"), Margin = new Thickness(6, 0, 6, 0) }));
+        foreach (var d in defs)
+        {
+            var view = new WidgetView(d) { Width = d.W, Height = d.H };
+            view.Paint(theme, theme.Dark ? 0 : 1, new Rect(0, 0, SystemParameters.PrimaryScreenWidth, 1));      // encre lisible sur la tuile, texte centré
+            var box = new Border { Height = 136, Padding = new Thickness(16), Child = new Viewbox { Child = view } };
+            box.SetResourceReference(Border.BackgroundProperty, "WsField"); box.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
+            var tile = new StackPanel { Margin = new Thickness(6, 0, 6, 12), Tag = view };
+            tile.Children.Add(box);
+            tile.Children.Add(new TextBlock { Text = L.T(Widgets.Types.FirstOrDefault(k => k.Id == d.Type)?.Name ?? d.Type), Margin = new Thickness(2, 8, 0, 0) });
+            widgetList.Children.Add(tile);
         }
     }
 
     async Task SetWallpaper(WallSwitch.Item it)
     {
+        Sfx.Play(Sfx.Kind.Apply);      // avec le clic, comme dans la galerie
         try
         {
             var p = await Walls.ApplyAsync(Entry.From(it, it.Local), cfg, CancellationToken.None);
-            Sfx.Play(Sfx.Kind.Apply);
             Core.SyncAccent(cfg, p);      // met aussi à jour cette fenêtre (WallpaperChanged)
         }
         catch (Exception ex) { Log.Ex("Fond d'écran (paramètres)", ex); msg.Text = "⚠ " + ex.Message; }
@@ -1300,7 +1391,7 @@ class MainWindow : Window
         var on = Theme.Contrast(Colors.White, t.Accent) >= Theme.Contrast(Colors.Black, t.Accent) ? Colors.White : Colors.Black;
 
         w.Background = B(bg); w.Foreground = B(t.Text);
-        w.Icon = LogoBitmap(t.Accent, 64);      // logo dans la barre des tâches
+        w.Icon = LogoBitmap(64);      // logo dans la barre des tâches
         w.FontFamily = t.Font; w.FontSize = t.FontSize;
         // Barre de titre Windows aux couleurs du thème (Windows 11 ; ignoré ailleurs)
         void Caption()
@@ -1391,15 +1482,16 @@ class MainWindow : Window
         var pillLayer = new Canvas { Margin = nav.Margin, IsHitTestVisible = false };
         double navW = mini ? MiniW : compact ? 200 : 240;
         pill.Width = navW - 24; pillLayer.Children.Add(pill);
+        bool sliding = navFrom >= 0 && Motion.On;
+        if (sliding) Motion.Side(pill, Math.Max(0, navFrom - 24), navW - 24);
         PillAt(Environment.TickCount64);
         var navGrid = new Grid(); navGrid.Children.Add(pillLayer); navGrid.Children.Add(nav);
         var navCol = new DockPanel();
-        var fold = SideToggle(mini, () => { navFrom = navW; cfg.SideCollapsed = !cfg.SideCollapsed; SaveConfig(); Render(); });
+        var side = new Grid { Width = navW, ClipToBounds = true };
+        var fold = SideToggle(mini, () => { navFrom = side.ActualWidth; cfg.SideCollapsed = !cfg.SideCollapsed; SaveConfig(); Render(); });
         DockPanel.SetDock(fold, Dock.Top);
         navCol.Children.Add(fold); navCol.Children.Add(navGrid);
-        var navBox = new Border { Width = navW, Child = navCol, ClipToBounds = true };
-        bool sliding = navFrom >= 0 && Motion.On;
-        if (sliding) Motion.Run(navBox, WidthProperty, navFrom, navW, Motion.Standard);      // la barre glisse vers sa nouvelle largeur
+        if (sliding) Motion.Side(side, navFrom, navW);      // toute la barre glisse ensemble, depuis sa largeur réelle (même reprise en plein mouvement)
         navFrom = -1;
 
         var p = pages[current];
@@ -1421,7 +1513,6 @@ class MainWindow : Window
             col.Children.Add(new TextBlock { Text = L.T(s.Title), FontSize = compact ? 14 : 15, FontWeight = FontWeights.SemiBold, Margin = compact ? new Thickness(14, first ? 0 : 14, 0, 6) : new Thickness(20, first ? 4 : 32, 0, 12) });
             first = false;
             col.Children.Add(Items(s));
-            if (s.Note != null) col.Children.Add(Small(new TextBlock { Text = L.T(s.Note), Margin = compact ? new Thickness(14, 4, 14, 0) : new Thickness(20, 10, 20, 0) }));
         }
         // Bas de la barre : « Galerie », l'aperçu du fond actuel et ses couleurs (les paramètres se ferment et s'enregistrent : la galerie garde la main)
         var bottom = SideBottom(compact, mini, () => { Close(); OpenGallery?.Invoke(); });
@@ -1429,15 +1520,17 @@ class MainWindow : Window
         if (Setup.Available != null) bottom.Children.Insert(0, UpdateButton(compact, mini));
         bottom.Margin = new Thickness(12, 12, 0, compact ? 8 : 12);
         bottom.Width = navW - 24; bottom.HorizontalAlignment = HorizontalAlignment.Left;
-        if (sliding) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Slow);
+        if (sliding) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Standard);
         // trait fin entre la barre et la page, comme dans les albums
         var line = new Border { Width = 1, Margin = new Thickness(0, 16, 0, 16), Opacity = .6, HorizontalAlignment = HorizontalAlignment.Right };
         line.SetResourceReference(Border.BackgroundProperty, "WsBorder");
-        var side = new Grid(); side.Children.Add(navBox); side.Children.Add(bottom); side.Children.Add(line);
+        side.Children.Add(navCol); side.Children.Add(bottom); side.Children.Add(line);
         side.SizeChanged += (_, e) => { foreach (UIElement x in bottom.Children) if (x is not Button) x.Visibility = e.NewSize.Height < 600 ? Visibility.Collapsed : Visibility.Visible; };      // fenêtre basse : l'aperçu laisse la place aux pages
+        double keep = current == shownPage ? scroller?.VerticalOffset ?? 0 : 0;      // page seulement redessinée : on garde l'endroit où on était
         if (current != shownPage) { shownPage = current; Motion.Cascade(col, pageDir); }      // la nouvelle page arrive bloc par bloc, dans le sens de la navigation
         shownCol = col;
-        Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, Scroll(col))), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
+        scroller = Scroll(col); scroller.ScrollToVerticalOffset(keep);
+        Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, scroller)), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
 
     // ---------- Barre latérale (paramètres et albums) : rétrécissable, bas commun ----------
@@ -1536,9 +1629,9 @@ class MainWindow : Window
     UIElement? ItemText(Item it)
     {
         if (it.Title == "" && it.Desc == null) return null;
-        var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent };
         if (it.Title != "") sp.Children.Add(new TextBlock { Text = L.T(it.Title), FontSize = compact ? 14 : 15, TextWrapping = TextWrapping.Wrap });
-        if (it.Desc is string s) sp.Children.Add(Small(new TextBlock { Text = L.T(s) }));
+        if (it.Desc is string s) { sp.ToolTip = L.T(s); if (it.Ctrl != null) AutomationProperties.SetHelpText(it.Ctrl, L.T(s)); }
         else if (it.Desc is TextBlock tb) sp.Children.Add(Small((TextBlock)Take(tb)));
         return sp;
     }
@@ -1586,7 +1679,7 @@ class MainWindow : Window
         foreach (var it in s.Items)
         {
             var c = it.Ctrl == null ? null : Take(it.Ctrl);
-            if (it.Title != "" || cards.Count == 0) { cards.Add(new StackPanel()); firstCtrl.Add(c); }
+            if (it.Title != "" || it.Card || cards.Count == 0) { cards.Add(new StackPanel()); firstCtrl.Add(c); }
             cards[^1].Children.Add(Line(ItemText(it), c, !it.Wide, new Thickness(inset, cards[^1].Children.Count == 0 ? pad : 0, inset, pad)));
         }
         var sp = new StackPanel();
@@ -1764,7 +1857,7 @@ class MainWindow : Window
     {
         if (dups == null) return;
         var files = dups.SelectMany(g => g.Skip(1)).ToList();
-        if (MessageBox.Show(this, L.T($"Mettre {files.Count} doublon(s) à la corbeille ?\nUn exemplaire de chaque image est gardé."), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (!AlbumManager.Confirm(this, cfg, L.T($"Mettre {files.Count} doublon(s) à la corbeille ?\nUn exemplaire de chaque image est gardé."))) return;
         dupDelete.IsEnabled = false;
         bool ok = await Task.Run(() => Walls.Recycle(files));
         foreach (var f in files) if (!File.Exists(f)) Library.Forget(f);      // un fichier resté en place (corbeille refusée) garde ses favoris et son historique
@@ -1849,6 +1942,7 @@ class MainWindow : Window
         try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
         if (cfg.WindowsColors) Core.WindowsColors(cfg);
         rot.Restart();
+        Widgets.Sync();      // couleurs du thème
         msg.Text = "";      // rien à signaler : seules les erreurs s'affichent
         RefreshInfo();
     }

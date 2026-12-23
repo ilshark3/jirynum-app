@@ -106,7 +106,7 @@ class Setup : Window
     UIElement Welcome()
     {
         var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        sp.Children.Add(new Image { Source = MainWindow.LogoImage(accent), Width = 96, Height = 96 });
+        sp.Children.Add(new Image { Source = MainWindow.LogoImage(), Width = 96, Height = 96 });
         sp.Children.Add(new TextBlock { Text = "Jirynum", FontSize = 30, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) });
         return sp;
     }
@@ -216,7 +216,7 @@ class Setup : Window
             cfg.InstallDir = target;
             cfg.Save();
 
-            var ico = MainWindow.LogoIco(accent);
+            var ico = MainWindow.LogoIco();
             if (desk.IsChecked == true) Core.MakeShortcut(DesktopLnk, ico, exe);
             if (start.IsChecked == true) Core.MakeShortcut(StartLnk, ico, exe);
             if (run.IsChecked == true) Core.SetStartup(true, exe);
@@ -281,6 +281,7 @@ class Setup : Window
         var self = Environment.ProcessPath!; var installed = c.InstallDir.TrimEnd('\\');
         if (MessageBox.Show(L.T("Désinstaller Jirynum ?"), "Jirynum", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         StopOthers(self);
+        Widgets.RestoreIcons(Config.Load());      // l'appli vient d'être arrêtée net : les icônes du bureau qu'elle cachait reviennent
         foreach (var lnk in new[] { DesktopLnk, StartLnk })      // seulement nos raccourcis : ceux qui visent cet exe
             if (File.Exists(lnk) && string.Equals(Core.ShortcutTarget(lnk), self, StringComparison.OrdinalIgnoreCase)) File.Delete(lnk);
         using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
@@ -345,11 +346,11 @@ class Setup : Window
     }
 
     // Résumé montré après la mise à jour : à réécrire à chaque version (numéro différent de celui de l'exe : liste cachée, jamais de vieilles nouveautés)
-    static readonly (string Version, string[] Lines) News = ("1.1.0", new[]
+    static readonly (string Version, string[] Lines) News = ("1.2.0", new[]
     {
-        "Un gros bouton « Mettre à jour » dans les paramètres, au-dessus de « Galerie »",
-        "Une notification quand une nouvelle version sort : un clic l'installe",
-        "Menu de l'icône : la ligne de mise à jour a retrouvé son texte",
+        "Des widgets sur le bureau : horloge, barres musicales, date, processeur et mémoire",
+        "Favoris : la même page que les albums, avec filtres et tri",
+        "Paramètres épurés et nouveau logo",
     });
 
     /// <summary>Après une mise à jour : petite fenêtre « Jirynum est à jour » au-dessus des paramètres, avec les nouveautés en bref.</summary>
