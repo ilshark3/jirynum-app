@@ -346,11 +346,11 @@ class Setup : Window
     }
 
     // Résumé montré après la mise à jour : à réécrire à chaque version (numéro différent de celui de l'exe : liste cachée, jamais de vieilles nouveautés)
-    static readonly (string Version, string[] Lines) News = ("1.1.0", new[]
+    static readonly (string Version, string[] Lines) News = ("1.2.0", new[]
     {
-        "Un gros bouton « Mettre à jour » dans les paramètres, au-dessus de « Galerie »",
-        "Une notification quand une nouvelle version sort : un clic l'installe",
-        "Menu de l'icône : la ligne de mise à jour a retrouvé son texte",
+        "Des widgets sur le bureau : horloge, barres musicales, date, processeur et mémoire",
+        "Favoris : la même page que les albums, avec filtres et tri",
+        "Paramètres épurés et nouveau logo",
     });
 
     /// <summary>Après une mise à jour : petite fenêtre « Jirynum est à jour » au-dessus des paramètres, avec les nouveautés en bref.</summary>
