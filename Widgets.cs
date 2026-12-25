@@ -307,10 +307,10 @@ sealed class WidgetView : FrameworkElement
     protected override void OnMouseLeftButtonUp(System.Windows.Input.MouseButtonEventArgs e)
     {
         if (!live) return;
-        var q = e.GetPosition(this);
-        if (prevR.Contains(q)) Media.Previous(); else if (nextR.Contains(q)) Media.Next(); else if (playR.Contains(q)) Media.Toggle();
-        e.Handled = true;
+        Press(e.GetPosition(this)); e.Handled = true;
     }
+    /// <summary>Bouton du lecteur sous ce point.</summary>
+    internal void Press(Point q) { if (prevR.Contains(q)) Media.Previous(); else if (nextR.Contains(q)) Media.Next(); else if (playR.Contains(q)) Media.Toggle(); }
 
     public WidgetView(WidgetDef d) { Def = d; AutomationProperties.SetName(this, L.T(Widgets.Types.FirstOrDefault(k => k.Id == d.Type)?.Name ?? d.Type)); }
 
