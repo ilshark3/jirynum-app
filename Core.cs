@@ -94,6 +94,8 @@ public class Config
     public int GalleryIndex { get; set; }
     public int ShuffleSeed { get; set; }            // ordre aléatoire retenu (0 = pas encore tiré) ; « Mélanger à nouveau » le change
     public bool SideCollapsed { get; set; }            // barre latérale rétrécie (paramètres et albums) : icônes seules
+    public int Interface { get; set; }                 // forme de l'application (MainWindow.Interfaces) : 0 classique, 1 onglets, 2 îlots, 3 dock, 4 ambiance
+    [JsonIgnore] public bool Mini => SideCollapsed && Interface is not (1 or 3);      // onglets et dock : pas de barre latérale à plier
     public bool Compact { get; set; }                  // faux par défaut : une nouvelle installation a les espaces normaux
     public bool Animations { get; set; } = true;      // fondus et transitions (paramètres et galerie)
     public bool Sounds { get; set; } = true;          // sons de l'interface (Sfx)

@@ -62,7 +62,7 @@ class FavWindow : Window
     public FavWindow(Config c)
     {
         cfg = c;
-        MainWindow.Paint(this, Theme.From(Theme.GalleryLook(c)));
+        MainWindow.Paint(this, Theme.From(Theme.GalleryLook(c)), c.Interface);
         Title = L.T("Jirynum – Favoris");
         Width = 1180; Height = 780; MinWidth = 900; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -121,7 +121,7 @@ class FavWindow : Window
         var root = new DockPanel();
         DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom);
         root.Children.Add(top); root.Children.Add(foot); root.Children.Add(new Grid { Children = { scroll, emptyBox } });
-        var body = new DockPanel(); body.Children.Add(AlbumManager.SidePanel(navHost)); body.Children.Add(root);
+        var body = new DockPanel(); body.Children.Add(AlbumManager.SidePanel(navHost, cfg.Interface)); body.Children.Add(root);
         // Aperçu en grand, par-dessus la grille : un clic ou Échap le ferme
         var pv = new Grid { Margin = new Thickness(40, 30, 40, 30) };
         pv.RowDefinitions.Add(new RowDefinition()); pv.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -171,7 +171,7 @@ class FavWindow : Window
             bool alb = s.StartsWith(Core.AlbumPrefix);
             var g = MainWindow.Glyph(alb ? "\uE8F1" : s switch { "Local" => "\uE8B7", Core.WE => "\uE7F4", "Wallhaven" or "Pexels" => "\uE774", Core.Fav => "\uE734", _ => "\uE81C" }, 16);
             int n = s == Core.Fav ? Library.Favorites.Count(f => f.Exists) : alb ? cfg.Albums[s[Core.AlbumPrefix.Length..]].Count : -1;
-            tabs.Children.Add(AlbumManager.SideRow("favsrc", Label(s), g, n, cfg.SideCollapsed, s == source, () => Open(s)));
+            tabs.Children.Add(AlbumManager.SideRow("favsrc", Label(s), g, n, cfg, s == source, () => Open(s)));
         }
     }
 

@@ -240,7 +240,7 @@ class Overlay : Window
 
     static void SetLabel(Button b, string t) => ((TextBlock)((StackPanel)b.Content).Children[1]).Text = L.T(t);
 
-    Border Sep() => new() { Width = 1, Margin = new Thickness(6, 7, 6, 7), Background = new SolidColorBrush(T.Border) };
+    Border Sep() => new() { Tag = "sep", Width = 1, Margin = new Thickness(6, 7, 6, 7), Background = new SolidColorBrush(T.Border) };
 
     TextBlock Glyph(string g, Action a)
     {
@@ -252,7 +252,7 @@ class Overlay : Window
     /// <summary>Panneau de la galerie (barre, pied, panneau vide) : fond du thème, filet de 1 px, aucun effet.</summary>
     Border Skin(Border b)
     {
-        b.Background = new SolidColorBrush(T.Panel); b.CornerRadius = new CornerRadius(T.Radius);
+        b.Background = cfg.Interface == 4 ? MainWindow.Ambient(T) : new SolidColorBrush(T.Panel); b.CornerRadius = new CornerRadius(T.Radius);
         b.BorderBrush = new SolidColorBrush(T.Border); b.BorderThickness = new Thickness(1);
         return b;
     }
@@ -343,6 +343,18 @@ class Overlay : Window
         jump.KeyDown += (_, e) => { if (e.Key == Key.Enter) { var s = jump.Text; EndJump(); JumpTo(s); e.Handled = true; } };
         jump.LostKeyboardFocus += (_, _) => EndJump();
         row.Children.Add(counter); row.Children.Add(jumpBox);
+        if (cfg.Interface == 1) row.HorizontalAlignment = HorizontalAlignment.Center;
+        if (cfg.Interface == 2)      // îlots : un panneau par groupe de boutons, au lieu d'une seule barre
+        {
+            var all = row.Children.Cast<UIElement>().ToList(); row.Children.Clear();
+            StackPanel? part = null;
+            foreach (var e in all)
+            {
+                if (e is Border { Tag: "sep" }) { part = null; continue; }
+                if (part == null) row.Children.Add(Skin(new Border { Child = part = new StackPanel { Orientation = Orientation.Horizontal }, Padding = new Thickness(5), Margin = new Thickness(5, 0, 5, 0) }));
+                part!.Children.Add(e);
+            }
+        }
         var col = new StackPanel();
         col.Children.Add(row); col.Children.Add(loadingBar);
 
@@ -352,6 +364,8 @@ class Overlay : Window
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 24, 0, 0)
         });
+        if (cfg.Interface == 1) { bar.CornerRadius = default; bar.BorderThickness = new Thickness(0, 0, 0, 1); }
+        if (cfg.Interface == 2) { bar.Background = null; bar.BorderThickness = default; }
         bar.Loaded += (_, _) => Dispatcher.BeginInvoke(PlaceBar, System.Windows.Threading.DispatcherPriority.Loaded);
         return bar;
     }
@@ -361,9 +375,16 @@ class Overlay : Window
     double barLeft = -1;
     void PlaceBar()
     {
+        if (cfg.Interface == 1) { bar.HorizontalAlignment = HorizontalAlignment.Stretch; bar.Margin = default; return; }      // onglets : collée en haut, d'un bord à l'autre
         double k = Width / 1920.0, top = Styles.Min(s => Height / 2 + 30 - Math.Max(s.H0 * 1.25, s.SH) * k / 2 - s.Rise * k);
         bar.VerticalAlignment = VerticalAlignment.Bottom;
         if (barLeft < 0 && bar.IsLoaded) { barLeft = Math.Max(0, (ActualWidth - bar.TransformToAncestor(this).TransformBounds(new Rect(bar.RenderSize)).Width) / 2); bar.HorizontalAlignment = HorizontalAlignment.Left; }
+        if (cfg.Interface == 3)      // dock : la barre en bas, le nom du fond juste au-dessus
+        {
+            bar.Margin = new Thickness(Math.Max(0, barLeft), 0, 0, 24);
+            if (bar.IsLoaded) foot.Margin = new Thickness(0, 0, 0, 36 + bar.ActualHeight * bar.LayoutTransform.Value.M22);
+            return;
+        }
         bar.Margin = new Thickness(Math.Max(0, barLeft), 0, 0, Math.Min(Height - top + 28 * k, Height - 90 * k));
     }
 
@@ -595,19 +616,21 @@ class Overlay : Window
         // Le fond est hors de l'agrandissement de la barre (sinon sa largeur retombe à virgule) : pile la largeur du bouton en pixels
         var box = new Border { Background = fill, Width = (right - left) / dpi, CornerRadius = new CornerRadius(0, 0, r * k, r * k), SnapsToDevicePixels = true,
             Child = new ContentControl { Content = list, LayoutTransform = bar.LayoutTransform } };      // pas de liseré : la liste prolonge le bouton, d'une seule couleur      // une Popup n'hérite pas de l'agrandissement de la barre
+        bool up = cfg.Interface == 3;      // dock : la barre est en bas, la liste s'ouvre vers le haut
+        if (up) { box.CornerRadius = new CornerRadius(r * k, r * k, 0, 0); box.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); }
         var chev = (TextBlock)((StackPanel)btn.Content).Children[2];
-        face.CornerRadius = new CornerRadius(r, r, 0, 0); chev.Text = "\uE70E";
+        face.CornerRadius = up ? new CornerRadius(0, 0, r, r) : new CornerRadius(r, r, 0, 0); chev.Text = "\uE70E";
         face.Background = fill;      // liste ouverte : le bouton prend exactement la couleur de la liste (plus de survol ni d'appui plus clair : un seul bloc, sans « ombre »)
         menu = new System.Windows.Controls.Primitives.Popup
         {
-            Placement = System.Windows.Controls.Primitives.PlacementMode.AbsolutePoint, HorizontalOffset = left / dpi, VerticalOffset = bottom / dpi,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.AbsolutePoint, HorizontalOffset = left / dpi, VerticalOffset = up ? Math.Round(tl.Y) / dpi - box.DesiredSize.Height : bottom / dpi,
             StaysOpen = true, AllowsTransparency = true, Child = box      // StaysOpen : fermeture gérée ici (CloseMenu), pour pouvoir l'animer
         };
         if (btn.ToolTip is ToolTip tip) tip.IsOpen = false;
         ToolTipService.SetIsEnabled(btn, false);      // la bulle d'aide ne vient pas se poser sur la liste ouverte
         menu.Closed += (_, _) => { face.CornerRadius = new CornerRadius(r); face.ClearValue(Border.BackgroundProperty); chev.Text = "\uE70D"; menuClosedAt = Environment.TickCount64; ToolTipService.SetIsEnabled(btn, true); };
         menu.IsOpen = true;
-        var st = new ScaleTransform(1, 1); box.RenderTransformOrigin = new Point(.5, 0); box.RenderTransform = st;      // ouverture : la liste se déplie depuis le bouton, vite puis lentement
+        var st = new ScaleTransform(1, 1); box.RenderTransformOrigin = new Point(.5, up ? 1 : 0); box.RenderTransform = st;      // ouverture : la liste se déplie depuis le bouton, vite puis lentement
         Motion.Run(st, ScaleTransform.ScaleYProperty, .82, 1, Motion.Slow);
         Motion.Run(box, OpacityProperty, 0, 1, Motion.Standard);
     }

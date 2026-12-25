@@ -808,8 +808,10 @@ class MainWindow : Window
         string Px(double v) => v + " px";
         string Pct(double v) => v + " %";
 
+        FillInterfaces();
         return new PageDef("Apparence", "\uE790", new[]
         {
+            new Section("Interface", "\uE737", new[] { new Item("", null, uiTiles, true) }),
             new Section("Thème", "\uE771", new[]
             {
                 new Item("Même thème pour la galerie et les paramètres", null, sameBox),
@@ -1198,7 +1200,23 @@ class MainWindow : Window
             box.SetResourceReference(Border.BackgroundProperty, "WsField"); box.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
             var tile = new StackPanel { Margin = new Thickness(6, 0, 6, 12), Tag = view };
             tile.Children.Add(box);
-            tile.Children.Add(new TextBlock { Text = L.T(Widgets.Types.FirstOrDefault(k => k.Id == d.Type)?.Name ?? d.Type), Margin = new Thickness(2, 8, 0, 0) });
+            string kind = L.T(Widgets.Types.FirstOrDefault(k => k.Id == d.Type)?.Name ?? d.Type);
+            var row = new DockPanel { Margin = new Thickness(2, 6, 0, 0) };
+            if (Widgets.Styles.TryGetValue(d.Type, out var st))      // ‹ style › : comme sur le widget dans l'éditeur
+            {
+                void Turn(int by, string glyph, string tip)
+                {
+                    var b = IconButton(glyph, tip); b.Width = 28; b.Height = 28; AutomationProperties.SetName(b, L.T(tip) + " : " + kind);
+                    b.Click += (_, _) => { Widgets.SetStyle(d, (d.Style + by + st.Length) % st.Length); SaveConfig(); Widgets.Sync(); };
+                    DockPanel.SetDock(b, Dock.Right); row.Children.Add(b);
+                }
+                Turn(1, "\uE76C", "Style suivant");
+                var now = Small(new TextBlock { Text = L.T(st[Math.Clamp(d.Style, 0, st.Length - 1)].Name), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) });
+                DockPanel.SetDock(now, Dock.Right); row.Children.Add(now);
+                Turn(-1, "\uE76B", "Style précédent");
+            }
+            row.Children.Add(new TextBlock { Text = kind, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            tile.Children.Add(row);
             widgetList.Children.Add(tile);
         }
     }
@@ -1214,7 +1232,7 @@ class MainWindow : Window
         catch (Exception ex) { Log.Ex("Fond d'écran (paramètres)", ex); msg.Text = "⚠ " + ex.Message; }
     }
 
-    void OnWallpaperChanged() => Dispatcher.BeginInvoke(() => { Preview(); BuildPickers(); Render(); });
+    void OnWallpaperChanged() => Dispatcher.BeginInvoke(() => { Preview(); BuildPickers(); FillInterfaces(); Render(); });
 
     void AddPicker(string? title, bool gallery)
     {
@@ -1425,7 +1443,7 @@ class MainWindow : Window
     }
 
     /// <summary>Couleurs, police et arrondis du thème appliqués à une fenêtre (paramètres, collections GitHub).</summary>
-    internal static (Color Bg, Color Panel) Paint(Window w, Theme t)
+    internal static (Color Bg, Color Panel) Paint(Window w, Theme t, int ui = 0)
     {
         var mode = t.Dark ? ThemeMode.Dark : ThemeMode.Light;
         if (w.ThemeMode != mode) w.ThemeMode = mode;
@@ -1447,7 +1465,8 @@ class MainWindow : Window
         }
         if (new System.Windows.Interop.WindowInteropHelper(w).Handle == IntPtr.Zero) w.SourceInitialized += (_, _) => Caption(); else Caption();
         if (System.Windows.Shell.WindowChrome.GetWindowChrome(w) == null) TitleBar(w);
-        w.Resources["WsBg"] = B(bg); w.Resources["WsPanel"] = B(panel);
+        w.Resources["WsBg"] = w.Resources["WsBgSolid"] = B(bg); w.Resources["WsPanel"] = B(panel);
+        if (ui == 4) { w.Background = Ambient(t); w.Resources["WsBg"] = Brushes.Transparent; w.Resources["WsPanel"] = B(Color.FromArgb(130, panel.R, panel.G, panel.B)); }
         w.Resources["WsField"] = B(t.Field); w.Resources["WsFieldHover"] = B(t.FieldHover);
         w.Resources["WsText"] = B(t.Text); w.Resources["WsText2"] = B(t.Text2); w.Resources["WsBorder"] = B(t.Border);
         w.Resources["WsAccent"] = B(t.Accent); w.Resources["WsOnAccent"] = B(on); w.Resources["WsAccentSoft"] = B(Color.FromArgb(80, t.Accent.R, t.Accent.G, t.Accent.B));
@@ -1481,7 +1500,7 @@ class MainWindow : Window
     void Preview()
     {
         var t = Theme.From(look);
-        var (bg, panel) = Paint(this, t);
+        var (bg, panel) = Paint(this, t, cfg.Interface);
         CardRadii(t.Radius);
         static SolidColorBrush B(Color c) => new(c);
 
@@ -1507,12 +1526,14 @@ class MainWindow : Window
     {
         rendered = look.Style;
         panelCards.Clear();
+        int ui = cfg.Interface; bool flat = ui is 1 or 3;      // onglets et dock : la navigation est une rangée
         // Navigation : pages
-        var nav = new StackPanel();
-        bool mini = cfg.SideCollapsed;      // barre rétrécie : les icônes seules, le nom en info-bulle
+        var nav = new StackPanel { Orientation = flat ? Orientation.Horizontal : Orientation.Vertical };
+        bool mini = cfg.Mini;      // barre rétrécie : les icônes seules, le nom en info-bulle
 
         for (int i = 0; i < pages.Length; i++)
         {
+            if (flat) { nav.Children.Add(Tab(BarTabXaml(ui), BarLabel(ui, Glyph(pages[i].Glyph, 18), L.T(pages[i].Name)), i, L.T(pages[i].Name))); continue; }
             var label = new StackPanel { Orientation = Orientation.Horizontal };
             var g = Glyph(pages[i].Glyph, 16); g.Width = 20;
             label.Children.Add(g);
@@ -1560,22 +1581,157 @@ class MainWindow : Window
             col.Children.Add(Items(s));
         }
         // Bas de la barre : « Galerie », l'aperçu du fond actuel et ses couleurs (les paramètres se ferment et s'enregistrent : la galerie garde la main)
-        var bottom = SideBottom(compact, mini, () => { Close(); OpenGallery?.Invoke(); });
+        var bottom = SideBottom(compact, mini || flat, () => { Close(); OpenGallery?.Invoke(); });
         // largeur finale dès le départ : pendant le glissement l'aperçu est dévoilé ou caché, jamais écrasé ; il apparaît en fondu
-        if (Setup.Available != null) bottom.Children.Insert(0, UpdateButton(compact, mini));
+        if (Setup.Available != null) bottom.Children.Insert(0, UpdateButton(compact || flat, mini || flat));
         bottom.Margin = new Thickness(12, 12, 0, compact ? 8 : 12);
         bottom.Width = navW - 24; bottom.HorizontalAlignment = HorizontalAlignment.Left;
         if (sliding) Motion.Run(bottom, OpacityProperty, 0, 1, Motion.Standard);
         // trait fin entre la barre et la page, comme dans les albums
         var line = new Border { Width = 1, Margin = new Thickness(0, 16, 0, 16), Opacity = .6, HorizontalAlignment = HorizontalAlignment.Right };
         line.SetResourceReference(Border.BackgroundProperty, "WsBorder");
-        side.Children.Add(navCol); side.Children.Add(bottom); side.Children.Add(line);
-        side.SizeChanged += (_, e) => { foreach (UIElement x in bottom.Children) if (x is not Button) x.Visibility = e.NewSize.Height < 600 ? Visibility.Collapsed : Visibility.Visible; };      // fenêtre basse : l'aperçu laisse la place aux pages
+        if (ui == 2) line.Visibility = Visibility.Collapsed;      // barre flottante : son fond suffit
+        UIElement bar = side;
+        if (flat) { pill = null; navGrid.Children.Clear(); var host = new Border(); FillBar(host, ui, nav, null, bottom); bar = AlbumManager.SidePanel(host, ui); }
+        else { side.Children.Add(navCol); side.Children.Add(bottom); side.Children.Add(line); if (ui == 2) bar = AlbumManager.SidePanel(new Border { Child = side }, ui); }
+        if (!flat) side.SizeChanged += (_, e) => { foreach (UIElement x in bottom.Children) if (x is not Button) x.Visibility = e.NewSize.Height < 600 ? Visibility.Collapsed : Visibility.Visible; };      // fenêtre basse : l'aperçu laisse la place aux pages
         double keep = current == shownPage ? scroller?.VerticalOffset ?? 0 : 0;      // page seulement redessinée : on garde l'endroit où on était
-        if (current != shownPage) { shownPage = current; Motion.Cascade(col, pageDir); }      // la nouvelle page arrive bloc par bloc, dans le sens de la navigation
-        shownCol = col;
-        scroller = Scroll(col); scroller.ScrollToVerticalOffset(keep);
-        Content = Res(new Border { Child = Dock3(null, side, null, Dock3(head, null, null, scroller)), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
+        bool arrive = current != shownPage; shownPage = current;
+        FrameworkElement body = col;
+        if (ui == 3) body = Columns(col, arrive);
+        else if (arrive) Motion.Cascade(col, pageDir);      // la nouvelle page arrive bloc par bloc, dans le sens de la navigation
+        shownCol = body;
+        scroller = Scroll(body); scroller.ScrollToVerticalOffset(keep);
+        var frame = new DockPanel(); frame.Children.Add(bar); frame.Children.Add(Dock3(head, null, null, scroller));      // la barre connaît son bord (SidePanel)
+        if (bar == side) DockPanel.SetDock(side, Dock.Left);
+        Content = Res(new Border { Child = frame, LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
+    }
+
+    // ---------- Interfaces : la forme de l'application (paramètres, albums, favoris ; la galerie suit dans Overlay) ----------
+    internal static readonly string[] Interfaces = { "Classique", "Onglets", "Îlots", "Dock", "Ambiance" };
+    readonly WrapPanel uiTiles = new() { Margin = new Thickness(0, 0, -10, -10) };
+
+    /// <summary>Une vignette dessinée par interface ; un clic change tout de suite la fenêtre.</summary>
+    void FillInterfaces()
+    {
+        uiTiles.Children.Clear();
+        for (int i = 0; i < Interfaces.Length; i++)
+        {
+            int n = i; bool on = cfg.Interface == n; string name = L.T(Interfaces[n]);
+            var c = new Canvas { Width = 128, Height = 76, ClipToBounds = true };
+            void R(double x, double y, double w, double h, string key, double r = 3, double o = 1)
+            {
+                var b = new Border { Width = w, Height = h, CornerRadius = new CornerRadius(r), Opacity = o }; b.SetResourceReference(Border.BackgroundProperty, key);
+                Canvas.SetLeft(b, x); Canvas.SetTop(b, y); c.Children.Add(b);
+            }
+            if (n == 4) c.Background = Ambient(Theme.From(look));
+            switch (n)
+            {
+                case 1: R(0, 0, 128, 14, "WsPanel", 0); for (int k = 0; k < 4; k++) R(10 + k * 24, 5, 16, 3, k == 0 ? "WsAccent" : "WsText2", 1.5); R(10, 11.5, 16, 2, "WsAccent", 1); for (int k = 0; k < 4; k++) { R(24, 26 + k * 12, 50, 3, "WsText2", 1.5); R(92, 25 + k * 12, 12, 5, "WsAccent", 2.5); R(24, 34 + k * 12, 80, 1, "WsBorder", 0); } break;
+                case 2: R(6, 6, 30, 64, "WsPanel", 6); for (int k = 0; k < 4; k++) R(11, 13 + k * 9, 20, 4, k == 0 ? "WsAccent" : "WsText2", 2); for (int k = 0; k < 4; k++) R(44, 6 + k * 16.5, 78, 13, "WsPanel", 5); break;
+                case 3: for (int k = 0; k < 2; k++) { R(8 + k * 58, 8, 54, 20, "WsPanel", 4); R(8 + k * 58, 32, 54, 16, "WsPanel", 4); } R(30, 57, 68, 14, "WsPanel", 6); for (int k = 0; k < 4; k++) R(37 + k * 15, 60, 8, 8, k == 0 ? "WsAccent" : "WsText2", 3); break;
+                default: R(0, 0, 32, 76, "WsPanel", 0, n == 4 ? .45 : 1); for (int k = 0; k < 4; k++) R(6, 10 + k * 9, 20, 4, k == 0 ? "WsAccent" : "WsText2", 2); for (int k = 0; k < 4; k++) R(40, 10 + k * 15, 80, 13, "WsPanel", 3, n == 4 ? .6 : 1); break;
+            }
+            var shot = new Border { Child = c, CornerRadius = new CornerRadius(6), Padding = new Thickness(0), ClipToBounds = true }; shot.SetResourceReference(Border.BackgroundProperty, n == 4 ? "WsField" : "WsBgSolid");
+            var sp = new StackPanel(); sp.Children.Add(shot); sp.Children.Add(new TextBlock { Text = name, Margin = new Thickness(2, 8, 0, 0) });
+            var box = new Border { Child = sp, Padding = new Thickness(on ? 8 : 10), BorderThickness = new Thickness(on ? 2 : 0), Margin = new Thickness(0, 0, 10, 10) };
+            box.SetResourceReference(Border.BackgroundProperty, "WsField"); box.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius"); box.SetResourceReference(Border.BorderBrushProperty, "WsAccent");
+            var t = new Button { Content = box, Template = TileTpl, Cursor = Cursors.Hand };
+            AutomationProperties.SetName(t, name + (on ? L.T(" (choisi)") : ""));
+            t.Click += (_, _) => { if (cfg.Interface == n) return; cfg.Interface = n; SaveConfig(); Preview(); FillInterfaces(); Dispatcher.BeginInvoke(Render); };
+            uiTiles.Children.Add(t);
+        }
+    }
+
+    /// <summary>Onglet (nom souligné) ou case du dock (icône sur son nom).</summary>
+    internal static string BarTabXaml(int ui) =>
+        $"<ControlTemplate {Ns} TargetType='RadioButton'><Grid Background='Transparent' Height='{(ui == 1 ? 44 : 54)}' MinWidth='{(ui == 1 ? 0 : 78)}' Margin='2,0'>" +
+        "<Border x:Name='hov' CornerRadius='{DynamicResource WsButtonRadius}' Background='{DynamicResource WsField}' Opacity='0'" + (ui == 1 ? " Margin='0,5'" : "") + "/>" +
+        (ui == 1 ? "<Border x:Name='sel' CornerRadius='1.5' Height='3' VerticalAlignment='Bottom' Margin='14,0' Background='{DynamicResource WsAccent}' Opacity='0'/>"
+                 : "<Border x:Name='sel' CornerRadius='{DynamicResource WsButtonRadius}' Background='{DynamicResource WsAccentSoft}' Opacity='0'/>") +
+        "<Border x:Name='bg' CornerRadius='{DynamicResource WsButtonRadius}' BorderBrush='Transparent' BorderThickness='1'/>" +
+        $"<ContentPresenter x:Name='cp' Margin='{(ui == 1 ? 14 : 8)},0' HorizontalAlignment='Center' VerticalAlignment='Center' TextElement.Foreground='{{DynamicResource WsText2}}'/></Grid><ControlTemplate.Triggers>" +
+        $"<Trigger Property='IsMouseOver' Value='True'>{Fade("hov", 1, Motion.Quick)}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/></Trigger>" +
+        $"<Trigger Property='IsChecked' Value='True'>{Fade("sel", 1, Motion.Quick)}<Setter TargetName='cp' Property='TextElement.Foreground' Value='{{DynamicResource WsText}}'/></Trigger>" +
+        "<Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='bg' Property='BorderBrush' Value='{DynamicResource WsAccent}'/></Trigger></ControlTemplate.Triggers></ControlTemplate>";
+    internal static FrameworkElement BarLabel(int ui, TextBlock g, string name)
+    {
+        if (ui == 1) return new TextBlock { Text = name, FontSize = 15, MaxWidth = 180, TextTrimming = TextTrimming.CharacterEllipsis };
+        g.HorizontalAlignment = HorizontalAlignment.Center;
+        return new StackPanel { Children = { g, new TextBlock { Text = name, FontSize = 12, Margin = new Thickness(0, 4, 0, 0), MaxWidth = 110, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center } } };
+    }
+    /// <summary>Rangée d'onglets ou du dock : les lignes (elles défilent si la place manque), l'action éventuelle, puis « Galerie ».</summary>
+    internal static void FillBar(Border host, int ui, UIElement rows, UIElement? action, StackPanel right)
+    {
+        right.Orientation = Orientation.Horizontal; right.Margin = new Thickness(8, 0, 0, 0); right.Width = double.NaN; right.VerticalAlignment = VerticalAlignment.Center;
+        foreach (FrameworkElement b in right.Children) { b.Width = 52; b.Height = 40; b.Margin = new Thickness(6, 0, 0, 0); }
+        var d = new DockPanel(); DockPanel.SetDock(right, Dock.Right); d.Children.Add(right);
+        if (action != null) { DockPanel.SetDock(action, Dock.Right); ((FrameworkElement)action).VerticalAlignment = VerticalAlignment.Center; d.Children.Add(action); }
+        var scroll = new ScrollViewer { Content = rows, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        scroll.PreviewMouseWheel += (_, e) => { if (scroll.ScrollableWidth <= 0) return; scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset - e.Delta); e.Handled = true; };
+        d.Children.Add(scroll); host.Child = d; host.Width = double.NaN;
+    }
+
+    /// <summary>Dock : les sections en deux colonnes de hauteur voisine ; une seule quand la fenêtre est étroite.</summary>
+    Grid Columns(StackPanel col, bool arrive)
+    {
+        var g = new Grid { MaxWidth = 1280, Margin = col.Margin };
+        StackPanel a = new() { Margin = new Thickness(0, 0, 8, 0) }, b = new() { Margin = new Thickness(8, 0, 0, 0) };
+        g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition());
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var all = col.Children.Cast<FrameworkElement>().ToList(); col.Children.Clear();
+        double ha = 0, hb = 0;
+        for (int i = 0; i + 1 < all.Count; i += 2)      // titre, puis ses cartes
+        {
+            all[i + 1].Measure(new Size(480, double.PositiveInfinity)); double h = all[i + 1].DesiredSize.Height + 50;
+            bool left = ha <= hb; var to = left ? a : b;
+            all[i].Margin = new Thickness(all[i].Margin.Left, to.Children.Count == 0 ? 4 : 26, 0, 10);
+            to.Children.Add(all[i]); to.Children.Add(all[i + 1]);
+            if (left) ha += h; else hb += h;
+        }
+        Grid.SetColumn(b, 1); g.Children.Add(a); g.Children.Add(b);
+        void Fit(double w)
+        {
+            bool one = w < 760 || b.Children.Count == 0;
+            Grid.SetColumnSpan(a, one ? 2 : 1); Grid.SetColumnSpan(b, one ? 2 : 1); Grid.SetColumn(b, one ? 0 : 1); Grid.SetRow(b, one ? 1 : 0);
+            a.Margin = new Thickness(0, 0, one ? 0 : 8, 0); b.Margin = one ? new Thickness(0, 22, 0, 0) : new Thickness(8, 0, 0, 0);
+        }
+        Fit(ActualWidth > 0 ? ActualWidth / zoom.ScaleX - 64 : Width - 64);
+        g.SizeChanged += (_, e) => Fit(e.NewSize.Width);
+        if (arrive) { Motion.Cascade(a, pageDir); Motion.Cascade(b, pageDir); }
+        return g;
+    }
+
+    static string? ambPath; static System.Windows.Media.Imaging.BitmapSource? ambImg; static Color ambLight, ambDark;
+    /// <summary>Le fond d'écran très flou sous un voile de la couleur du thème, juste assez épais pour que le texte reste lisible partout.</summary>
+    internal static Brush Ambient(Theme t)
+    {
+        var bg = Color.FromRgb(t.Background.R, t.Background.G, t.Background.B);
+        var path = Theme.WallpaperPath();
+        if (path != ambPath)
+        {
+            ambPath = path; ambImg = null;
+            try
+            {
+                if (path != null)
+                {
+                    var src = new System.Windows.Media.Imaging.FormatConvertedBitmap(Core.Load(path, 160), PixelFormats.Bgr32, null, 0);
+                    var tiny = new System.Windows.Media.Imaging.TransformedBitmap(src, new ScaleTransform(12.0 / src.PixelWidth, 12.0 / src.PixelWidth)); tiny.Freeze();      // 12 px étirés : le flou ne coûte rien
+                    var px = new byte[tiny.PixelWidth * 4 * tiny.PixelHeight]; tiny.CopyPixels(px, tiny.PixelWidth * 4, 0);
+                    var cs = Enumerable.Range(0, px.Length / 4).Select(i => Color.FromRgb(px[i * 4 + 2], px[i * 4 + 1], px[i * 4])).OrderBy(Theme.Luminance).ToList();
+                    (ambDark, ambLight, ambImg) = (cs[0], cs[^1], tiny);
+                }
+            }
+            catch (Exception ex) { Log.Ex("Ambiance", ex); }
+        }
+        if (ambImg == null) return new SolidColorBrush(bg);
+        double veil = .6;
+        while (veil < .92 && new[] { ambDark, ambLight }.Any(c => Theme.Contrast(t.Text2, Theme.Over(Color.FromArgb((byte)(veil * 255), bg.R, bg.G, bg.B), c)) < 4.5)) veil += .04;
+        var box = new Rect(0, 0, ambImg.PixelWidth, ambImg.PixelHeight);
+        var g = new DrawingGroup(); RenderOptions.SetBitmapScalingMode(g, BitmapScalingMode.HighQuality);
+        g.Children.Add(new ImageDrawing(ambImg, box)); g.Children.Add(new GeometryDrawing(new SolidColorBrush(bg) { Opacity = veil }, null, new RectangleGeometry(box)));
+        var br = new DrawingBrush(g) { Stretch = Stretch.UniformToFill, Viewbox = new Rect(.06, .06, .88, .88) }; br.Freeze();      // bords de l'image étirée hors du cadre
+        return br;
     }
 
     // ---------- Barre latérale (paramètres et albums) : rétrécissable, bas commun ----------
@@ -1730,7 +1886,9 @@ class MainWindow : Window
         var sp = new StackPanel();
         for (int i = 0; i < cards.Count; i++)
         {
-            var b = Res(new Border { Child = cards[i], Margin = new Thickness(0, i == 0 ? 0 : compact ? 2 : 3, 0, 0) }, Border.BackgroundProperty, "WsPanel");
+            var b = new Border { Child = cards[i], Margin = new Thickness(0, i == 0 ? 0 : cfg.Interface == 2 ? compact ? 5 : 8 : compact ? 2 : 3, 0, 0) };
+            if (cfg.Interface == 1) { b.BorderThickness = new Thickness(0, 0, 0, i == cards.Count - 1 ? 0 : 1); b.SetResourceReference(Border.BorderBrushProperty, "WsBorder"); }      // onglets : une liste à plat, un trait entre les lignes
+            else b.SetResourceReference(Border.BackgroundProperty, "WsPanel");
             if (firstCtrl[i] is { } fc) b.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = fc });      // contrôle masqué = ligne masquée
             panelCards.Add((b, i == 0, i == cards.Count - 1));
             sp.Children.Add(b);
@@ -1745,7 +1903,7 @@ class MainWindow : Window
         double inner = Math.Min(4, r);
         foreach (var (b, first, last) in panelCards)
         {
-            double top = first ? r : inner, bot = last ? r : inner;
+            double top = cfg.Interface == 1 ? 0 : first || cfg.Interface == 2 ? r : inner, bot = cfg.Interface == 1 ? 0 : last || cfg.Interface == 2 ? r : inner;
             b.CornerRadius = new CornerRadius(top, top, bot, bot);
         }
     }

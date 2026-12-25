@@ -92,11 +92,12 @@ sealed class WidgetEditor : Window
         AutomationProperties.SetName(auto, L.T("Placement automatique"));
         void Auto(bool on) { if (filling || sel == null) return; if (!on) Fix(sel); sel.Auto = on; Widgets.Save(); Layout(); }
         auto.Checked += (_, _) => Auto(true); auto.Unchecked += (_, _) => Auto(false);
-        autoBox.Children.Add(Lbl("Placement automatique")); autoBox.Children.Add(auto);
+        autoBox.Children.Add(Lbl("Placement automatique")); autoBox.Children.Add(auto); autoBox.Margin = new Thickness(0, 0, 16, 0);
         autoBox.ToolTip = L.T("L'horloge va toute seule dans la zone la plus calme du fond d'écran");
-        options.Children.Add(hint); options.Children.Add(autoBox);
-        options.Height = 32;
-        optBox.Child = options; optBox.Padding = new Thickness(16, 2, 16, 2); optBox.CornerRadius = new CornerRadius(18); optBox.HorizontalAlignment = HorizontalAlignment.Center; optBox.VerticalAlignment = VerticalAlignment.Bottom;
+        MakeOwn();
+        options.Children.Add(hint); options.Children.Add(autoBox); options.Children.Add(own);
+        options.Height = 40;
+        optBox.Child = new Viewbox { Child = options, StretchDirection = StretchDirection.DownOnly }; optBox.MaxWidth = sw - 32; optBox.Padding = new Thickness(16, 2, 16, 2); optBox.CornerRadius = new CornerRadius(18); optBox.HorizontalAlignment = HorizontalAlignment.Center; optBox.VerticalAlignment = VerticalAlignment.Bottom;
         optBox.SetResourceReference(Border.BackgroundProperty, "WsPanel");
 
         var bar = new Border { Padding = new Thickness(16, 12, 16, 12), Child = row };
@@ -196,15 +197,54 @@ sealed class WidgetEditor : Window
         Drag(host, d, false); Drag(grip, d, true);
     }
 
-    /// <summary>Change le style d'un widget : il prend la forme de ce style, centré sur sa place.</summary>
-    void SetStyle(WidgetDef d, int s)
+    void SetStyle(WidgetDef d, int s) { Widgets.SetStyle(d, s); Widgets.Save(); Layout(); }
+
+    // Réglages propres au widget choisi (couleurs, police, fond, arrondi, tuiles du widget Système)
+    readonly StackPanel own = new() { Orientation = Orientation.Horizontal }, parts = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 0, 0, 0) };
+    readonly ComboBox oPal = AlbumManager.Pick(200), oFont = AlbumManager.Pick(130);
+    readonly Slider oFill = Bar(100, 5), oRad = Bar(24, 1);
+    readonly Button reset = MainWindow.IconButton("\uE7A7", "Reprendre les réglages communs");
+    static Slider Bar(double max, double step) => new() { Maximum = max, SmallChange = step, LargeChange = step * 4, TickFrequency = step, IsSnapToTickEnabled = true, Width = 110, VerticalAlignment = VerticalAlignment.Center };
+    void MakeOwn()
     {
-        if (!Widgets.Styles.TryGetValue(d.Type, out var styles) || s < 0 || s >= styles.Length || s == d.Style) return;
-        d.Style = s;
-        var (_, w, h) = styles[s];      // chaque style a sa forme : la fleur est ronde, la pilule basse
-        d.X += (d.W - w) / 2; d.Y += (d.H - h) / 2; d.W = w; d.H = h;
-        var r = Widgets.Clamp(d.Rect); d.X = r.X; d.Y = r.Y;
-        Widgets.Save(); Layout();
+        void Own(Action<WidgetDef> set) { if (filling || sel == null) return; set(sel); Widgets.Save(); Layout(); }
+        oPal.ItemsSource = new[] { "D'après le fond d'écran", "Catppuccin Mocha", "Tokyo Night", "Nord" }.Select(L.T).ToArray();
+        oFont.ItemsSource = new[] { "Chasse fixe", "Celle de l'app" }.Select(L.T).ToArray();
+        oPal.SelectionChanged += (_, _) => Own(d => d.Palette = oPal.SelectedIndex); oFont.SelectionChanged += (_, _) => Own(d => d.Font = oFont.SelectedIndex);
+        oFill.ValueChanged += (_, _) => Own(d => d.Fill = (int)oFill.Value); oRad.ValueChanged += (_, _) => Own(d => d.Radius = (int)oRad.Value);
+        reset.Click += (_, _) => Own(d => { d.Palette = d.Font = d.Fill = d.Radius = null; d.Hide = 0; });
+        foreach (var (name, c) in new (string, Control)[] { ("Couleurs", oPal), ("Police", oFont), ("Fond", oFill), ("Arrondi", oRad) })
+        {
+            AutomationProperties.SetName(c, L.T(name));
+            if (c is ComboBox) { c.Margin = new Thickness(0, 0, 8, 0); c.ToolTip = L.T(name); own.Children.Add(c); continue; }
+            own.Children.Add(new TextBlock { Text = L.T(name), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) }); own.Children.Add(c);
+        }
+        foreach (var (i, name) in new[] { (0, "CPU"), (1, "RAM"), (2, "Temp. GPU"), (3, "Disque") })
+        {
+            var b = new Button { Content = L.T(name), Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(b, L.T("Afficher") + " " + L.T(name));
+            b.Click += (_, _) => Own(d => { if ((d.Hide ^ 1 << i) != 15) d.Hide ^= 1 << i; });      // il en reste toujours une
+            parts.Children.Add(b);
+        }
+        own.Children.Add(parts); own.Children.Add(reset);
+        reset.VerticalAlignment = VerticalAlignment.Center; reset.Margin = new Thickness(8, 0, 0, 0);
+    }
+    /// <summary>Recopie les réglages du widget choisi dans la ligne (« filling » : sans les réenregistrer).</summary>
+    void ShowOwn()
+    {
+        own.Visibility = sel == null ? Visibility.Collapsed : Visibility.Visible;
+        if (sel is not { } d) return;
+        oPal.SelectedIndex = Math.Clamp(d.Palette ?? cfg.WidgetPalette, 0, 3); oFont.SelectedIndex = Math.Clamp(d.Font ?? cfg.WidgetFont, 0, 1);
+        oFill.Value = d.Fill ?? cfg.WidgetFill; oRad.Value = d.Radius ?? cfg.WidgetRadius;
+        parts.Visibility = d.Type == "system" ? Visibility.Visible : Visibility.Collapsed;
+        for (int i = 0; i < parts.Children.Count; i++)
+        {
+            var b = (Button)parts.Children[i]; bool on = (d.Hide >> i & 1) == 0;
+            if (on) b.SetResourceReference(BackgroundProperty, "WsAccentSoft"); else b.ClearValue(BackgroundProperty);
+            b.Opacity = on ? 1 : .6; AutomationProperties.SetHelpText(b, L.T(on ? "Activé" : "Désactivé"));
+        }
+        bool mine = d.Palette != null || d.Font != null || d.Fill != null || d.Radius != null || d.Hide != 0;
+        reset.IsEnabled = mine; reset.Opacity = mine ? 1 : .35;
     }
 
     /// <summary>Glisser (déplacer) ou tirer la poignée (agrandir), aligné sur la grille si elle est active.</summary>
@@ -272,18 +312,19 @@ sealed class WidgetEditor : Window
             Panel.SetZIndex(host, d == sel ? 1 : 0);
         }
         bool clock = sel?.Type == "clock";
-        hint.Text = clock ? L.T("Horloge") : items.Count == 0 ? L.T("Choisis un widget ci-dessous pour l'ajouter") : "";
+        hint.Text = sel != null ? L.T(Widgets.Types.First(k => k.Id == sel.Type).Name) : items.Count == 0 ? L.T("Choisis un widget ci-dessous pour l'ajouter") : "";
         optBox.Visibility = hint.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         autoBox.Visibility = clock ? Visibility.Visible : Visibility.Collapsed;
         filling = true;
         if (clock) auto.IsChecked = sel!.Auto;
+        ShowOwn();
         filling = false;
     }
 
     void OnKey(object s, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && !presets.IsDropDownOpen) { Close(); e.Handled = true; return; }
-        if (sel == null || Keyboard.FocusedElement is ComboBox or ComboBoxItem) return;
+        if (e.Key == Key.Escape && !presets.IsDropDownOpen && !oPal.IsDropDownOpen && !oFont.IsDropDownOpen) { Close(); e.Handled = true; return; }
+        if (sel == null || Keyboard.FocusedElement is ComboBox or ComboBoxItem or Slider) return;
         if (e.Key == Key.Delete) { Toggle(Widgets.Types.First(k => k.Id == sel.Type)); e.Handled = true; return; }
         var (dx, dy) = e.Key switch { Key.Left => (-1, 0), Key.Right => (1, 0), Key.Up => (0, -1), Key.Down => (0, 1), _ => (0, 0) };
         if (dx == 0 && dy == 0) return;

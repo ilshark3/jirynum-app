@@ -20,6 +20,12 @@ public class WidgetDef
     public double Y { get; set; }
     public double W { get; set; }
     public double H { get; set; }
+    // Réglages propres à ce widget ; null = ceux de Paramètres › Widgets
+    public int? Palette { get; set; }
+    public int? Font { get; set; }
+    public int? Fill { get; set; }
+    public int? Radius { get; set; }
+    public int Hide { get; set; }               // Système : tuiles cachées (bit 0 processeur, 1 mémoire, 2 température, 3 disque)
     internal Rect Rect => new(X, Y, W, H);
 }
 
@@ -114,6 +120,16 @@ static class Widgets
     internal static int FitPos(Config c, string? path) => Walls.Fits[Math.Clamp(c.FitOf(path), 0, Walls.Fits.Length - 1)].Pos;
 
     /// <summary>Met le bureau en accord avec les réglages : fenêtres créées, déplacées, repeintes ou fermées, icônes cachées ou rendues.</summary>
+    /// <summary>Change le style d'un widget : il prend la forme de ce style, centré sur sa place.</summary>
+    public static void SetStyle(WidgetDef d, int s)
+    {
+        if (!Styles.TryGetValue(d.Type, out var styles) || s < 0 || s >= styles.Length || s == d.Style) return;
+        d.Style = s;
+        var (_, w, h) = styles[s];      // chaque style a sa forme : la fleur est ronde, la pilule basse
+        d.X += (d.W - w) / 2; d.Y += (d.H - h) / 2; d.W = w; d.H = h;
+        var r = Clamp(d.Rect); d.X = r.X; d.Y = r.Y;
+    }
+
     public static async void Sync()
     {
         int v = ++ver;
@@ -324,9 +340,9 @@ sealed class WidgetView : FrameworkElement
     public void Paint(Theme theme, double mean, Rect r)
     {
         t = theme; var cf = Widgets.Cfg;
-        p = WidgetColors.Of(cf.WidgetPalette, t.Accent);
-        fill = Math.Clamp(cf.WidgetFill, 0, 100) / 100.0; corner = Math.Clamp(cf.WidgetRadius, 0, 24);
-        face = cf.WidgetFont == 1 ? new FontFamily(t.Font.Source.Replace("Variable Text", "Variable Display")) : new FontFamily("Cascadia Mono, Consolas");
+        p = WidgetColors.Of(Def.Palette ?? cf.WidgetPalette, t.Accent);
+        fill = Math.Clamp(Def.Fill ?? cf.WidgetFill, 0, 100) / 100.0; corner = Math.Clamp(Def.Radius ?? cf.WidgetRadius, 0, 24);
+        face = (Def.Font ?? cf.WidgetFont) == 1 ? new FontFamily(t.Font.Source.Replace("Variable Text", "Variable Display")) : new FontFamily("Cascadia Mono, Consolas");
         light = mean < .5; bare = fill < .3;      // presque sans fond : le texte prend l'encre du fond d'écran pour rester lisible
         panel = B(p.Surface0, fill); text = B(bare ? Theme.Ink(p.Text, light) : p.Text); text2 = B(bare ? Theme.Ink(p.Sub, light) : p.Sub);
         Color K(Color x) => bare ? Theme.Ink(x, light) : x;
@@ -729,7 +745,8 @@ sealed class WidgetView : FrameworkElement
 
     void Tiles(DrawingContext dc, double w, double h)
     {
-        var ids = Usage.Temp > 0 ? new[] { 0, 1, 2, 3 } : new[] { 0, 1, 3 };      // température illisible sur ce PC : pas de tuile vide
+        var ids = new[] { 0, 1, 2, 3 }.Where(i => (Def.Hide >> i & 1) == 0 && (i != 2 || Usage.Temp > 0)).ToArray();      // température illisible sur ce PC : pas de tuile vide
+        if (ids.Length == 0) ids = new[] { 0 };
         const double gap = 10; int n = ids.Length, cols = 1; double best = 0;
         for (int c = 1; c <= n; c++)      // autant de colonnes qu'il faut pour les plus grandes tuiles
         {
