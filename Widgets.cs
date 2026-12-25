@@ -14,7 +14,7 @@ namespace WallSwitch;
 public class WidgetDef
 {
     public string Type { get; set; } = "";      // Widgets.Types
-    public int Style { get; set; }              // horloge : 0 chiffres, 1 fleur
+    public int Style { get; set; }              // Widgets.Styles : 0 et 1 de l'horloge restent chiffres et fleur
     public bool Auto { get; set; }              // horloge : placée toute seule dans la zone la plus calme du fond
     public double X { get; set; }
     public double Y { get; set; }
@@ -42,6 +42,15 @@ static class Widgets
         new("date", "Date", "", 320, 120), new("system", "Processeur et mémoire", "", 320, 160),
     };
 
+    /// <summary>Styles proposés par type, et la taille que prend le widget quand on en change.</summary>
+    internal static readonly Dictionary<string, (string Name, double W, double H)[]> Styles = new()
+    {
+        ["clock"] = new[] { ("Chiffres", 520.0, 200.0), ("Fleur", 240, 240), ("Classique", 320, 120), ("Material", 480, 120), ("Badge", 480, 120), ("Pilule", 400, 80) },
+        ["bars"] = new[] { ("Barres", 640.0, 120.0), ("Pilules", 480, 80), ("Vague", 640, 120) },
+        ["date"] = new[] { ("Carte", 320.0, 120.0), ("Material", 320, 120) },
+        ["system"] = new[] { ("Anneaux", 320.0, 160.0), ("Vague", 320, 120), ("Cercle", 320, 120) },
+    };
+    internal static Config Cfg => cfg;
     static Config cfg = null!;
     static readonly List<(Window Win, WidgetView View)> shown = new();
     static IntPtr desk;
@@ -278,19 +287,30 @@ sealed class WidgetView : FrameworkElement
 {
     public readonly WidgetDef Def;
     Theme? t;
-    Brush panel = Brushes.Black, text = Brushes.White, text2 = Brushes.Gray, accent = Brushes.White, ink = Brushes.White, track = Brushes.Gray;
+    WidgetColors p = WidgetColors.Of(1, Colors.White);
+    Brush panel = Brushes.Black, text = Brushes.White, text2 = Brushes.Gray, accent = Brushes.White, ink = Brushes.White, track = Brushes.Gray,
+        mauve = Brushes.White, teal = Brushes.White, peach = Brushes.White, sep = Brushes.Gray, onAccent = Brushes.Black;
+    FontFamily face = new("Consolas");
+    static readonly FontFamily Display = new("Segoe UI Variable Display, Segoe UI");
+    double fill = 1, corner = 10;
     TextAlignment align = TextAlignment.Center;
     string seen = "";
     bool flat;      // barres déjà dessinées à plat : rien à refaire tant que rien ne joue
 
     public WidgetView(WidgetDef d) { Def = d; AutomationProperties.SetName(this, L.T(Widgets.Types.FirstOrDefault(k => k.Id == d.Type)?.Name ?? d.Type)); }
 
+    static Brush B(Color c, double a = 1) { var b = new SolidColorBrush(c) { Opacity = a }; b.Freeze(); return b; }
     public void Paint(Theme theme, double mean, Rect r)
     {
-        t = theme;
-        static Brush B(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
-        panel = B(t.Panel); text = B(t.Text); text2 = B(t.Text2); accent = B(t.Accent); track = B(t.FieldPress);
-        ink = B(Theme.Ink(t.Accent, mean < .5));
+        t = theme; var cf = Widgets.Cfg;
+        p = WidgetColors.Of(cf.WidgetPalette, t.Accent);
+        fill = Math.Clamp(cf.WidgetFill, 0, 100) / 100.0; corner = Math.Clamp(cf.WidgetRadius, 0, 24);
+        face = cf.WidgetFont == 1 ? new FontFamily(t.Font.Source.Replace("Variable Text", "Variable Display")) : new FontFamily("Cascadia Mono, Consolas");
+        bool light = mean < .5, bare = fill < .3;      // presque sans fond : le texte prend l'encre du fond d'écran pour rester lisible
+        panel = B(p.Surface0, fill); text = B(bare ? Theme.Ink(p.Text, light) : p.Text); text2 = B(bare ? Theme.Ink(p.Sub, light) : p.Sub);
+        Color K(Color x) => bare ? Theme.Ink(x, light) : x;
+        accent = B(K(p.Blue)); track = B(p.Surface1); mauve = B(K(p.Mauve)); teal = B(K(p.Teal)); peach = B(K(p.Peach)); sep = B(p.Surface2, .7); onAccent = B(p.Base);
+        ink = B(Theme.Ink(t.Accent, light));
         double c = r.X + r.Width / 2, w = SystemParameters.PrimaryScreenWidth;
         align = c < w / 3 ? TextAlignment.Left : c > w * 2 / 3 ? TextAlignment.Right : TextAlignment.Center;      // près d'un bord, l'heure s'y aligne
         flat = false; InvalidateVisual();
@@ -307,7 +327,7 @@ sealed class WidgetView : FrameworkElement
     {
         var n = DateTime.Now;
         if (Def.Type == "system") Usage.Read();
-        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => Usage.Cpu + "/" + Usage.Ram, _ => "" };
+        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => Usage.Cpu + "/" + Usage.Ram + "/" + Usage.Disk, _ => "" };
         if (now == seen) return;
         seen = now; InvalidateVisual();
     }
@@ -316,22 +336,31 @@ sealed class WidgetView : FrameworkElement
     {
         double w = ActualWidth, h = ActualHeight;
         if (t == null || w < 8 || h < 8) return;
-        switch (Def.Type)
+        switch (Def.Type, Def.Style)
         {
-            case "clock" when Def.Style == 1: Flower(dc, w, h); break;
-            case "clock": Digits(dc, w, h); break;
-            case "bars": Bars(dc, w, h); break;
-            case "date": Day(dc, w, h); break;
-            case "system": Card(dc, w, h); Ring(dc, new Rect(0, 0, w / 2, h), Usage.Cpu, L.T("Processeur")); Ring(dc, new Rect(w / 2, 0, w / 2, h), Usage.Ram, L.T("Mémoire")); break;
+            case ("clock", 1): Flower(dc, w, h); break;
+            case ("clock", 2): Classic(dc, w, h); break;
+            case ("clock", 3): Material(dc, w, h); break;
+            case ("clock", 4): Badge(dc, w, h); break;
+            case ("clock", 5): PillClock(dc, w, h); break;
+            case ("clock", _): Digits(dc, w, h); break;
+            case ("bars", 1): Pills(dc, w, h); break;
+            case ("bars", 2): Wave(dc, w, h); break;
+            case ("bars", _): Bars(dc, w, h); break;
+            case ("date", 1): DayMaterial(dc, w, h); break;
+            case ("date", _): Day(dc, w, h); break;
+            case ("system", 1 or 2): Gauges(dc, w, h, Def.Style == 1); break;
+            case ("system", _): Card(dc, w, h); Ring(dc, new Rect(0, 0, w / 2, h), Usage.Cpu, L.T("Processeur")); Ring(dc, new Rect(w / 2, 0, w / 2, h), Usage.Ram, L.T("Mémoire")); break;
         }
     }
 
     static CultureInfo Lang => CultureInfo.GetCultureInfo(L.En ? "en-US" : "fr-FR");
     /// <summary>Texte aussi grand que possible dans « box », centré en hauteur sur ses capitales.</summary>
-    void Write(DrawingContext dc, string s, Rect box, Brush b, FontWeight weight, TextAlignment al = TextAlignment.Center)
+    void Write(DrawingContext dc, string s, Rect box, Brush b, FontWeight weight, TextAlignment al = TextAlignment.Center, FontFamily? fam = null)
     {
-        var face = new Typeface(new FontFamily(t!.Font.Source.Replace("Variable Text", "Variable Display")), FontStyles.Normal, weight, FontStretches.Normal);
-        FormattedText F(string x) => new(x, Lang, FlowDirection.LeftToRight, face, 100, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        if (box.Width <= 0 || box.Height <= 0) return;
+        var tf = new Typeface(fam ?? face, FontStyles.Normal, weight, FontStretches.Normal);
+        FormattedText F(string x) => new(x, Lang, FlowDirection.LeftToRight, tf, 100, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         var f = F(s); var real = f.BuildGeometry(new Point()).Bounds;      // place réelle des lettres, sans les marges de la police
         if (real.IsEmpty) return;
         double cap = f.Baseline - F("0").BuildGeometry(new Point()).Bounds.Top, k = Math.Min(box.Width / real.Width, box.Height / cap);
@@ -339,7 +368,13 @@ sealed class WidgetView : FrameworkElement
         f.SetFontSize(100 * k);
         dc.DrawText(f, new Point(x - real.X * k, box.Y + (box.Height + cap * k) / 2 - f.Baseline));
     }
-    void Card(DrawingContext dc, double w, double h) => dc.DrawRoundedRectangle(panel, null, new Rect(0, 0, w, h), t!.Radius + 4, t.Radius + 4);
+    /// <summary>Fond arrondi : l'arrondi réglé vaut pour une pilule de 30 de haut, comme dans Serpantinum, et grandit avec le widget.</summary>
+    void Card(DrawingContext dc, double w, double h, Brush? b = null)
+    {
+        if (b == null && fill <= 0) return;
+        double k = Math.Min(Math.Min(w, h) / 2, corner / 30 * Math.Min(w, h));
+        dc.DrawRoundedRectangle(b ?? panel, null, new Rect(0, 0, w, h), k, k);
+    }
 
     void Digits(DrawingContext dc, double w, double h)
     {
@@ -403,6 +438,157 @@ sealed class WidgetView : FrameworkElement
         Write(dc, pct + " %", new Rect(c.X - r * .62, c.Y - r * .17, r * 1.24, r * .34), text, FontWeights.SemiBold);
         Write(dc, name, new Rect(b.X + 8, b.Y + b.Height * .83, b.Width - 16, b.Height * .065), text2, FontWeights.Normal);
     }
+
+    // ---------- Styles d'après Serpantinum (mêmes proportions, redessinés ici) ----------
+    void Classic(DrawingContext dc, double w, double h)
+    {
+        Card(dc, w, h); var n = DateTime.Now; double m = h * .18;
+        Write(dc, n.ToString("HH:mm"), new Rect(m, h * .16, w - 2 * m, h * .42), accent, FontWeights.Bold);
+        Write(dc, n.ToString("ddd d MMM", Lang), new Rect(m, h * .68, w - 2 * m, h * .15), text2, FontWeights.Bold);
+    }
+
+    void Material(DrawingContext dc, double w, double h)
+    {
+        Card(dc, w, h); var n = DateTime.Now; double m = h * .22;
+        var hour = new Rect(m, h * .24, w * .26 - m * .5, h * .52);
+        Write(dc, n.ToString("HH"), hour, mauve, FontWeights.Bold, TextAlignment.Right, Display);
+        double x = hour.Right + w * .025, bw = Math.Max(2, h * .025);
+        dc.DrawRoundedRectangle(sep, null, new Rect(x, h * .3, bw, h * .4), bw / 2, bw / 2);
+        Write(dc, n.ToString("mm"), new Rect(x + bw + w * .025, h * .34, w * .16, h * .42), text, FontWeights.Bold, TextAlignment.Left, Display);
+        double dx = w * .56, cx = dx + w * .13;
+        Write(dc, n.Day.ToString(), new Rect(dx, h * .3, w * .11, h * .4), teal, FontWeights.Bold, TextAlignment.Right, Display);
+        Write(dc, n.ToString("dddd", Lang).ToUpper(Lang), new Rect(cx, h * .3, w - cx - m, h * .14), text2, FontWeights.Bold, TextAlignment.Left, Display);
+        Write(dc, n.ToString("MMMM", Lang).ToUpper(Lang), new Rect(cx, h * .56, w - cx - m, h * .14), text, FontWeights.Bold, TextAlignment.Left, Display);
+    }
+
+    // Chiffres de 3 × 5 points, ligne par ligne
+    static readonly string[] Dots = { "111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001", "111100111001111", "111100111101111", "111001001001001", "111101111101111", "111101111001111" };
+    void Badge(DrawingContext dc, double w, double h)
+    {
+        Card(dc, w, h); var n = DateTime.Now; double m = h * .24, label = w * .14, gap = h * .14;
+        const int cols = 29;      // HH : MM | DD
+        double pitch = Math.Min((w - 2 * m - label - gap) / cols, (h - 2 * m) / 5), dot = pitch * .67;
+        double x0 = (w - cols * pitch - gap - label) / 2, y0 = (h - 5 * pitch) / 2;
+        void At(int col, int row, Brush b) => dc.DrawEllipse(b, null, new Point(x0 + (col + .5) * pitch, y0 + (row + .5) * pitch), dot / 2, dot / 2);
+        void Digit(char ch, int col, Brush on)
+        {
+            var bits = Dots[ch - '0'];
+            dc.PushOpacity(.1); for (int i = 0; i < 15; i++) if (bits[i] == '0') At(col + i % 3, i / 3, on); dc.Pop();      // points éteints, à peine visibles
+            for (int i = 0; i < 15; i++) if (bits[i] == '1') At(col + i % 3, i / 3, on);
+        }
+        string hh = n.ToString("HH"), mm = n.ToString("mm"), dd = n.ToString("dd");
+        Digit(hh[0], 0, accent); Digit(hh[1], 4, accent);
+        At(8, 1, text2); At(8, 3, text2);
+        Digit(mm[0], 10, text); Digit(mm[1], 14, text);
+        for (int r = 0; r < 5; r++) At(19, r, sep);
+        Digit(dd[0], 22, peach); Digit(dd[1], 26, peach);
+        Write(dc, n.ToString("MMM", Lang).TrimEnd('.').ToUpper(Lang), new Rect(x0 + cols * pitch + gap, y0 + 1.5 * pitch, label, 2 * pitch), text2, FontWeights.Black, TextAlignment.Left);
+    }
+
+    void PillClock(DrawingContext dc, double w, double h)
+    {
+        Card(dc, w, h, B(p.Blue)); var n = DateTime.Now;      // pilule pleine : lisible sur tout fond, sans encre
+        double m = h * .26;
+        Write(dc, n.ToString("HH:mm"), new Rect(m * 1.3, m, w * .5 - m * 1.3, h - 2 * m), onAccent, FontWeights.Black, TextAlignment.Right);
+        double bw = Math.Max(1.5, h * .03);
+        dc.PushOpacity(.35); dc.DrawRectangle(onAccent, null, new Rect(w * .54 - bw / 2, h * .32, bw, h * .36)); dc.Pop();
+        dc.PushOpacity(.75); Write(dc, n.ToString("ddd d", Lang), new Rect(w * .58, h * .34, w * .42 - m * 1.3, h * .32), onAccent, FontWeights.Bold, TextAlignment.Left); dc.Pop();
+    }
+
+    static double Sample(float[] l, int i, int n)
+    {
+        double x = i * (l.Length - 1.0) / (n - 1); int k = Math.Min((int)x, l.Length - 2);
+        return Math.Clamp(l[k] * (1 - (x - k)) + l[k + 1] * (x - k), 0, 1);
+    }
+
+    void Pills(DrawingContext dc, double w, double h)
+    {
+        Card(dc, w, h); var l = Audio.Levels;
+        const int n = 16; double m = h * .28, step = (w - 2 * m) / n, bw = step * .55, ih = h - 2 * m;
+        for (int i = 0; i < n; i++)
+        {
+            double v = Sample(l, i, n), bh = bw + v * (ih - bw);
+            dc.PushOpacity(.45 + .55 * v);
+            dc.DrawRoundedRectangle(accent, null, new Rect(m + i * step + (step - bw) / 2, (h - bh) / 2, bw, bh), bw / 2, bw / 2);
+            dc.Pop();
+        }
+    }
+
+    void Wave(DrawingContext dc, double w, double h)
+    {
+        Card(dc, w, h); var l = Audio.Levels;
+        const int n = 48; double m = h * .22, ih = (h - 2 * m) / 2, e = 0;
+        var top = new Point[n];
+        for (int i = 0; i < n; i++) { double v = Sample(l, i, n); e += v / n; top[i] = new Point(m + (w - 2 * m) * i / (n - 1), h / 2 - ih * Math.Max(v, .04)); }
+        var g = new StreamGeometry();
+        using (var x = g.Open())
+        {
+            x.BeginFigure(top[0], true, true);
+            x.PolyLineTo(top.Skip(1).Concat(top.Reverse().Select(q => new Point(q.X, h - q.Y))).ToList(), true, true);      // en miroir sous l'axe
+        }
+        g.Freeze();
+        dc.PushOpacity(.55 + Math.Min(.45, e * .75)); dc.DrawGeometry(accent, null, g); dc.Pop();
+    }
+
+    void DayMaterial(DrawingContext dc, double w, double h)
+    {
+        Card(dc, w, h); var n = DateTime.Now; double m = h * .22;
+        Write(dc, n.Day.ToString(), new Rect(m, m, w * .3 - m, h - 2 * m), teal, FontWeights.Bold, TextAlignment.Center, Display);
+        Write(dc, n.ToString("dddd", Lang).ToUpper(Lang), new Rect(w * .36, h * .28, w * .64 - m, h * .16), text2, FontWeights.Bold, TextAlignment.Left, Display);
+        Write(dc, n.ToString("MMMM yyyy", Lang).ToUpper(Lang), new Rect(w * .36, h * .56, w * .64 - m, h * .16), text, FontWeights.Bold, TextAlignment.Left, Display);
+    }
+
+    /// <summary>Processeur, mémoire et disque : un anneau chacun, ondulé (vague) ou lisse (cercle), le pourcentage au centre.</summary>
+    void Gauges(DrawingContext dc, double w, double h, bool wavy)
+    {
+        Card(dc, w, h);
+        static Color Mix(Color a, Color b, double f) => Color.FromRgb((byte)(a.R + (b.R - a.R) * f), (byte)(a.G + (b.G - a.G) * f), (byte)(a.B + (b.B - a.B) * f));
+        var a = ((SolidColorBrush)accent).Color;
+        var stats = new[] { (Usage.Cpu, Mix(a, Color.FromRgb(255, 56, 56), .25), "Processeur"), (Usage.Ram, Mix(a, Colors.White, .15), "Mémoire"), (Usage.Disk, Mix(a, Colors.Black, .26), "Disque") };
+        double d = Math.Min(h * .56, w / 4.2), gap = (w - 3 * d) / 4, r = d / 2, e = Math.Max(2, d * .08);
+        for (int i = 0; i < 3; i++)
+        {
+            var (pct, col, name) = stats[i];
+            var c = new Point(gap + r + i * (d + gap), h * .42);
+            double amp = wavy ? d * .032 : 0; int cycles = Math.Max(5, (int)Math.Round(2 * Math.PI * r / (d * .3)));
+            Geometry Arc(double frac)
+            {
+                int k = Math.Max(2, (int)(240 * frac)); var g = new StreamGeometry();
+                using (var x = g.Open())
+                    for (int j = 0; j <= k; j++)
+                    {
+                        double a = 2 * Math.PI * frac * j / k, rr = r - e / 2 + amp * Math.Sin(cycles * a);
+                        var q = new Point(c.X + rr * Math.Sin(a), c.Y - rr * Math.Cos(a));
+                        if (j == 0) x.BeginFigure(q, false, false); else x.LineTo(q, true, true);
+                    }
+                g.Freeze(); return g;
+            }
+            var pen = new Pen(B(col), e) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+            dc.PushOpacity(.22); dc.DrawGeometry(null, pen, Arc(1)); dc.Pop();
+            if (pct > 0) dc.DrawGeometry(null, pen, Arc(Math.Min(pct, 100) / 100.0));
+            Write(dc, pct.ToString(), new Rect(c.X - r * .5, c.Y - r * .22, r, r * .44), text, FontWeights.Bold);
+            Write(dc, L.T(name), new Rect(c.X - r - gap * .4, h * .82, d + gap * .8, h * .08), text2, FontWeights.Bold);
+        }
+    }
+}
+
+/// <summary>Couleurs des widgets, rôle par rôle (noms des palettes Catppuccin) : fixes, ou tirées de l'accent du fond d'écran.</summary>
+sealed record WidgetColors(Color Base, Color Surface0, Color Surface1, Color Surface2, Color Text, Color Sub, Color Blue, Color Mauve, Color Teal, Color Peach)
+{
+    static Color C(uint v) => Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v);
+    static readonly WidgetColors[] Fixed =
+    {
+        new(C(0x1e1e2e), C(0x313244), C(0x45475a), C(0x585b70), C(0xcdd6f4), C(0xa6adc8), C(0x89b4fa), C(0xcba6f7), C(0x94e2d5), C(0xfab387)),      // Catppuccin Mocha
+        new(C(0x1a1b26), C(0x292e42), C(0x292e42), C(0x33467c), C(0xc0caf5), C(0xa9b1d6), C(0x7aa2f7), C(0xbb9af7), C(0x2ac3de), C(0xff9e64)),      // Tokyo Night
+        new(C(0x2e3440), C(0x3b4252), C(0x434c5e), C(0x4c566a), C(0xd8dee9), C(0xd8dee9), C(0x81a1c1), C(0xb48ead), C(0x8fbcbb), C(0xd08770)),      // Nord
+    };
+    public static WidgetColors Of(int i, Color accent)
+    {
+        if (i >= 1 && i <= Fixed.Length) return Fixed[i - 1];
+        var (h, _, _) = Theme.Hsl(accent);
+        Color F(double dh, double s, double l) => Theme.FromHsl((h + dh) % 360, s, l);
+        return new(F(0, .2, .09), F(0, .18, .16), F(0, .16, .24), F(0, .14, .32), F(0, .3, .91), F(0, .14, .72), F(0, .75, .78), F(0, .6, .85), F(0, .3, .76), F(60, .6, .78));
+    }
 }
 
 /// <summary>Occupation du processeur et de la mémoire, en %.</summary>
@@ -412,7 +598,7 @@ static class Usage
     [StructLayout(LayoutKind.Sequential)] struct Mem { public uint Size, Load; public ulong A, B, C, D, E, F, G; }
     [DllImport("kernel32")] static extern bool GlobalMemoryStatusEx(ref Mem m);
     static long i0, t0, at;
-    public static int Cpu, Ram;
+    public static int Cpu, Ram, Disk;
     public static void Read()
     {
         if (Environment.TickCount64 - at < 1500) return;      // une seconde sur deux : le chiffre reste lisible
@@ -425,5 +611,6 @@ static class Usage
         }
         var m = new Mem { Size = (uint)Marshal.SizeOf<Mem>() };
         if (GlobalMemoryStatusEx(ref m)) Ram = (int)m.Load;
+        try { var d = new System.IO.DriveInfo(System.IO.Path.GetPathRoot(Environment.SystemDirectory)!); Disk = (int)Math.Round(100 - 100.0 * d.TotalFreeSpace / d.TotalSize); } catch { }
     }
 }

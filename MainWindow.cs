@@ -1079,6 +1079,9 @@ class MainWindow : Window
 
     // ---------- Page « Widgets » ----------
     readonly CheckBox widOn = Switch();
+    readonly ComboBox widPal = Combo(), widFont = Combo();
+    readonly Slider widFill = new() { Minimum = 0, Maximum = 100, SmallChange = 5, LargeChange = 20, TickFrequency = 5, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center },
+        widRadius = new() { Minimum = 0, Maximum = 24, SmallChange = 1, LargeChange = 4, TickFrequency = 1, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel presetList = new();
     readonly System.Windows.Controls.Primitives.UniformGrid widgetList = new() { Columns = 2, Margin = new Thickness(-6, 0, -6, 0) };
     PageDef WidgetsPage()
@@ -1092,6 +1095,27 @@ class MainWindow : Window
             if (!cfg.WidgetPresets.ContainsKey(n)) cfg.WidgetPresets[n] = new();
             EditPreset(n);
         };
+        // Style commun à tous les widgets : couleurs, police, fond, arrondi
+        widPal.ItemsSource = new[] { "D'après le fond d'écran", "Catppuccin Mocha", "Tokyo Night", "Nord" }.Select(L.T).ToArray();
+        widFont.ItemsSource = new[] { "Chasse fixe", "Celle de l'app" }.Select(L.T).ToArray();
+        AutomationProperties.SetName(widPal, L.T("Couleurs")); AutomationProperties.SetName(widFont, L.T("Police"));
+        AutomationProperties.SetName(widFill, L.T("Fond")); AutomationProperties.SetName(widRadius, L.T("Arrondi"));
+        widPal.SelectedIndex = Math.Clamp(cfg.WidgetPalette, 0, 3); widFont.SelectedIndex = Math.Clamp(cfg.WidgetFont, 0, 1);
+        widFill.Value = Math.Clamp(cfg.WidgetFill, 0, 100); widRadius.Value = Math.Clamp(cfg.WidgetRadius, 0, 24);
+        var fillLbl = ValueLbl(); var radLbl = ValueLbl();
+        void Labels() { fillLbl.Text = widFill.Value + " %"; radLbl.Text = widRadius.Value.ToString(); }
+        Labels();
+        void Look()
+        {
+            Labels();
+            var (pal, font, fill, rad) = (widPal.SelectedIndex, widFont.SelectedIndex, (int)widFill.Value, (int)widRadius.Value);
+            if (pal < 0 || font < 0 || (cfg.WidgetPalette, cfg.WidgetFont, cfg.WidgetFill, cfg.WidgetRadius) == (pal, font, fill, rad)) return;
+            (cfg.WidgetPalette, cfg.WidgetFont, cfg.WidgetFill, cfg.WidgetRadius) = (pal, font, fill, rad);
+            SaveConfig(); Widgets.Sync();
+        }
+        widPal.SelectionChanged += (_, _) => Look(); widFont.SelectionChanged += (_, _) => Look();
+        widFill.ValueChanged += (_, _) => Look(); widRadius.ValueChanged += (_, _) => Look();
+        static StackPanel Row(TextBlock l, Slider s) { var p = new StackPanel { Orientation = Orientation.Horizontal }; p.Children.Add(l); p.Children.Add(s); return p; }
         FillWidgets();
         var live = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };      // aperçus vivants, seulement quand la page est affichée
         live.Tick += (_, _) => { foreach (var v in widgetList.Children.OfType<FrameworkElement>().Select(t => t.Tag).OfType<WidgetView>()) { v.Second(); v.Frame(); } };
@@ -1100,6 +1124,7 @@ class MainWindow : Window
         {
             new Section("Widgets présents", "\uE80A", new[] { new Item("", null, widgetList, true) }),
             new Section("Widgets du bureau", "\uE80A", new[] { new Item("Remplacer les icônes du bureau par des widgets", "Les icônes reviennent quand tu coupes les widgets ou que tu quittes Jirynum", widOn) }),
+            new Section("Style", "\uE790", new[] { new Item("Couleurs", null, widPal), new Item("Police", null, widFont), new Item("Fond", null, Row(fillLbl, widFill)), new Item("Arrondi", null, Row(radLbl, widRadius)) }),
             new Section("Préréglages", "\uE8F1", new[] { new Item("Nouveau préréglage", null, create), new Item("", null, presetList, true, true) }),
         });
     }

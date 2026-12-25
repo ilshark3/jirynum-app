@@ -21,6 +21,7 @@ sealed class WidgetEditor : Window
     readonly StackPanel tiles = new() { Orientation = Orientation.Horizontal }, options = new() { Orientation = Orientation.Horizontal };
     readonly TextBlock hint = MainWindow.Small(new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) });
     readonly StackPanel autoBox = new() { Orientation = Orientation.Horizontal };
+    string styleFor = "";      // type dont la liste des styles est affichée
     readonly Button delete = MainWindow.IconButton("\uE711", "Supprimer le préréglage");
     readonly List<(WidgetDef Def, WidgetView View, Grid Host, Border Frame)> items = new();
     WidgetDef? sel;
@@ -88,12 +89,14 @@ sealed class WidgetEditor : Window
         foreach (var b in new[] { add, rename, delete }) b.VerticalAlignment = VerticalAlignment.Center;
 
         // Au-dessus : les réglages du widget choisi (horloge), seulement quand il y en a
-        style.ItemsSource = new[] { "Chiffres", "Fleur" }.Select(L.T).ToArray(); AutomationProperties.SetName(style, L.T("Style de l'horloge"));
+        AutomationProperties.SetName(style, L.T("Style du widget"));
         style.SelectionChanged += (_, _) =>
         {
             if (filling || sel == null || style.SelectedIndex < 0) return;
             sel.Style = style.SelectedIndex;
-            if (sel.Style == 1) { var s = Math.Max(sel.H, 240); sel.X += (sel.W - s) / 2; sel.W = sel.H = s; } else { sel.X -= (520 - sel.W) / 2; sel.W = 520; sel.H = 200; }      // la fleur est ronde, les chiffres sont larges
+            var (_, w, h) = Widgets.Styles[sel.Type][sel.Style];      // chaque style a sa forme : la fleur est ronde, la pilule basse
+            sel.X += (sel.W - w) / 2; sel.Y += (sel.H - h) / 2; sel.W = w; sel.H = h;
+            var r = Widgets.Clamp(sel.Rect); sel.X = r.X; sel.Y = r.Y;
             Widgets.Save(); Layout();
         };
         AutomationProperties.SetName(auto, L.T("Placement automatique"));
@@ -244,10 +247,16 @@ sealed class WidgetEditor : Window
             Panel.SetZIndex(host, d == sel ? 1 : 0);
         }
         bool clock = sel?.Type == "clock";
-        hint.Text = clock ? L.T("Horloge") : items.Count == 0 ? L.T("Choisis un widget ci-dessous pour l'ajouter") : "";
+        var kind = sel == null ? null : Widgets.Types.FirstOrDefault(k => k.Id == sel.Type);
+        Widgets.Styles.TryGetValue(sel?.Type ?? "", out var styles);
+        hint.Text = kind != null ? L.T(kind.Name) : items.Count == 0 ? L.T("Choisis un widget ci-dessous pour l'ajouter") : "";
         options.Visibility = hint.Text == "" ? Visibility.Collapsed : Visibility.Visible;
-        style.Visibility = autoBox.Visibility = clock ? Visibility.Visible : Visibility.Collapsed;
-        filling = true; if (clock) { style.SelectedIndex = sel!.Style; auto.IsChecked = sel.Auto; } filling = false;
+        style.Visibility = styles != null ? Visibility.Visible : Visibility.Collapsed;
+        autoBox.Visibility = clock ? Visibility.Visible : Visibility.Collapsed;
+        filling = true;
+        if (styles != null) { if (styleFor != sel!.Type) { styleFor = sel.Type; style.ItemsSource = styles.Select(s => L.T(s.Name)).ToArray(); } style.SelectedIndex = Math.Clamp(sel.Style, 0, styles.Length - 1); }
+        if (clock) auto.IsChecked = sel!.Auto;
+        filling = false;
     }
 
     void OnKey(object s, KeyEventArgs e)

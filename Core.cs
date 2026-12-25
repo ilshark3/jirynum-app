@@ -58,6 +58,10 @@ public class Config
     public Dictionary<string, List<WidgetDef>> WidgetPresets { get; set; } = new();
     public bool WidgetGrid { get; set; } = true;       // éditeur : aligner sur la grille
     public bool WidgetIconsHidden { get; set; }        // c'est nous qui avons caché les icônes : à rendre
+    public int WidgetPalette { get; set; }             // 0 d'après le fond, 1 Catppuccin Mocha, 2 Tokyo Night, 3 Nord
+    public int WidgetFill { get; set; } = 85;          // opacité du fond des widgets, en %
+    public int WidgetRadius { get; set; } = 10;        // arrondi des coins, 0 à 24
+    public int WidgetFont { get; set; }                // 0 chasse fixe, 1 police de l'app
     // Jour / nuit : remplace la source de la rotation par un dossier selon l'heure (et change le fond au passage jour <-> nuit)
     public bool DayNightOn { get; set; }
     public string DayFolder { get; set; } = "";

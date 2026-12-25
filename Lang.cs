@@ -290,7 +290,7 @@ static class L
         ("Grille", "Grid"),
         ("Terminé", "Done"),
         ("Chiffres", "Digits"),
-        ("Fleur", "Flower"),
+        ("Fleur", "Flower"), ("Style", "Style"), ("Style du widget", "Widget style"), ("Arrondi", "Roundness"), ("D'après le fond d'écran", "From the wallpaper"), ("Catppuccin Mocha", "Catppuccin Mocha"), ("Tokyo Night", "Tokyo Night"), ("Nord", "Nord"), ("Chasse fixe", "Monospace"), ("Celle de l'app", "The app's font"), ("Classique", "Classic"), ("Material", "Material"), ("Badge", "Badge"), ("Pilule", "Pill"), ("Pilules", "Pills"), ("Vague", "Wave"), ("Cercle", "Circle"), ("Anneaux", "Rings"), ("Carte", "Card"), ("Barres", "Bars"), ("Disque", "Disk"),
         ("Style de l'horloge", "Clock style"),
         ("Placement automatique", "Automatic placement"),
         ("L'horloge va toute seule dans la zone la plus calme du fond d'écran", "The clock moves to the calmest area of the wallpaper by itself"),
