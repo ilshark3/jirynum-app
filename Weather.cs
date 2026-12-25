@@ -21,6 +21,7 @@ static class Weather
         var w = (c.WeatherLat, c.WeatherLon);
         if (w == where && DateTime.Now - at < TimeSpan.FromMinutes(30)) return;
         busy = true;
+        if (w != where && Temp != null) { Temp = null; Code = -1; Changed?.Invoke(); }      // autre ville : pas la température de l'ancienne sous le nouveau nom
         try
         {
             var url = string.Format(CultureInfo.InvariantCulture, "https://api.open-meteo.com/v1/forecast?latitude={0:0.####}&longitude={1:0.####}&current=temperature_2m,weather_code,is_day", w.Item1, w.Item2);

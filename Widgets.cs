@@ -334,7 +334,7 @@ sealed class WidgetView : FrameworkElement
         ink = B(Theme.Ink(t.Accent, light));
         double c = r.X + r.Width / 2, w = SystemParameters.PrimaryScreenWidth;
         align = c < w / 3 ? TextAlignment.Left : c > w * 2 / 3 ? TextAlignment.Right : TextAlignment.Center;      // près d'un bord, l'heure s'y aligne
-        flat = false; InvalidateVisual();
+        Mix(); flat = false; InvalidateVisual();
     }
 
     public void Frame()
@@ -349,7 +349,7 @@ sealed class WidgetView : FrameworkElement
     {
         var n = DateTime.Now;
         if (Def.Type == "system") { Usage.Read(); Feed(); }
-        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => string.Join("/", Usage.Values) + (Def.Style == 3 ? "/" + Usage.At : ""), "media" => Media.Title + "|" + Media.Artist + "|" + Media.Playing + "|" + Media.Cover?.GetHashCode() + "|" + (int)Media.Position.TotalSeconds, "weather" => Weather.Temp + "|" + Weather.Code + "|" + Widgets.Cfg.WeatherPlace, _ => "" };
+        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => string.Join("/", Usage.Values.Take(4)) + (Def.Style == 3 ? "/" + Usage.At : ""), "media" => Media.Title + "|" + Media.Artist + "|" + Media.Playing + "|" + Media.Cover?.GetHashCode() + "|" + (int)Media.Position.TotalSeconds, "weather" => Weather.Temp + "|" + Weather.Code + "|" + Weather.Day + "|" + Widgets.Cfg.WeatherPlace, _ => "" };
         if (now == seen) return;
         seen = now; InvalidateVisual();
     }
@@ -378,6 +378,9 @@ sealed class WidgetView : FrameworkElement
         }
     }
 
+    /// <summary>Rectangle jamais négatif : un widget très étroit perd un texte au lieu de ne plus se dessiner.</summary>
+    static Rect Box(double x, double y, double w, double h) => new(x, y, Math.Max(0, w), Math.Max(0, h));
+    static Rect Box(Point a, Point b) => new(a, b);
     static CultureInfo Lang => CultureInfo.GetCultureInfo(L.En ? "en-US" : "fr-FR");
     /// <summary>Texte aussi grand que possible dans « box », centré en hauteur sur ses capitales.</summary>
     void Write(DrawingContext dc, string s, Rect box, Brush b, FontWeight weight, TextAlignment al = TextAlignment.Center, FontFamily? fam = null)
@@ -397,14 +400,14 @@ sealed class WidgetView : FrameworkElement
     {
         if (b == null && fill <= 0) return;
         double k = Math.Min(Math.Min(w, h) / 2, corner / 30 * Math.Min(w, h));
-        dc.DrawRoundedRectangle(b ?? panel, null, new Rect(0, 0, w, h), k, k);
+        dc.DrawRoundedRectangle(b ?? panel, null, Box(0, 0, w, h), k, k);
     }
 
     void Digits(DrawingContext dc, double w, double h)
     {
         var n = DateTime.Now;
-        Write(dc, n.ToString("HH:mm"), new Rect(0, h * .04, w, h * .66), ink, FontWeights.SemiBold, align);
-        Write(dc, n.ToString(L.En ? "dddd, MMMM d" : "dddd d MMMM", Lang), new Rect(0, h * .83, w, h * .1), ink, FontWeights.SemiBold, align);
+        Write(dc, n.ToString("HH:mm"), Box(0, h * .04, w, h * .66), ink, FontWeights.SemiBold, align);
+        Write(dc, n.ToString(L.En ? "dddd, MMMM d" : "dddd d MMMM", Lang), Box(0, h * .83, w, h * .1), ink, FontWeights.SemiBold, align);
     }
 
     void Flower(DrawingContext dc, double w, double h)
@@ -434,7 +437,7 @@ sealed class WidgetView : FrameworkElement
         {
             double x = i * (l.Length - 1.0) / (n - 1); int k = Math.Min((int)x, l.Length - 2);
             double v = Math.Clamp(l[k] * (1 - (x - k)) + l[k + 1] * (x - k), 0, 1), bh = Math.Max(bw, v * h);      // silence : une rangée de points
-            dc.DrawRoundedRectangle(ink, null, new Rect(i * step + (step - bw) / 2, h - bh, bw, bh), bw / 2, bw / 2);
+            dc.DrawRoundedRectangle(ink, null, Box(i * step + (step - bw) / 2, h - bh, bw, bh), bw / 2, bw / 2);
         }
     }
 
@@ -442,18 +445,26 @@ sealed class WidgetView : FrameworkElement
     {
         Card(dc, w, h);
         var n = DateTime.Now; double p = Math.Min(w, h) * .24, left = w * .34;
-        Write(dc, n.Day.ToString(), new Rect(p, p, left - p, h - 2 * p), accent, FontWeights.SemiBold);
-        var r = new Rect(left + p * .7, p, Math.Max(1, w - left - p * 1.7), h - 2 * p);
-        Write(dc, n.ToString("dddd", Lang), new Rect(r.X, r.Y + r.Height * .1, r.Width, r.Height * .34), text, FontWeights.SemiBold, TextAlignment.Left);
-        Write(dc, n.ToString("MMMM yyyy", Lang), new Rect(r.X, r.Y + r.Height * .68, r.Width, r.Height * .2), text2, FontWeights.Normal, TextAlignment.Left);
+        Write(dc, n.Day.ToString(), Box(p, p, left - p, h - 2 * p), accent, FontWeights.SemiBold);
+        var r = Box(left + p * .7, p, Math.Max(1, w - left - p * 1.7), h - 2 * p);
+        Write(dc, n.ToString("dddd", Lang), Box(r.X, r.Y + r.Height * .1, r.Width, r.Height * .34), text, FontWeights.SemiBold, TextAlignment.Left);
+        Write(dc, n.ToString("MMMM yyyy", Lang), Box(r.X, r.Y + r.Height * .68, r.Width, r.Height * .2), text2, FontWeights.Normal, TextAlignment.Left);
     }
 
     // ---------- Lecteur ----------
     static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    /// <summary>Textes déjà mis en forme, avec leur place réelle : une animation redessine 30 fois par seconde les mêmes.</summary>
+    readonly Dictionary<(string, double, Brush, bool), (FormattedText Text, Rect Ink)> ready = new();
+    (FormattedText Text, Rect Ink) Ready(string s, double size, Brush b, bool icon)
+    {
+        if (ready.TryGetValue((s, size, b, icon), out var r)) return r;
+        if (ready.Count > 120) ready.Clear();      // les chiffres changent sans arrêt
+        var f = new FormattedText(s, Lang, FlowDirection.LeftToRight, new Typeface(icon ? Icons : face, FontStyles.Normal, icon ? FontWeights.Normal : FontWeights.Bold, FontStretches.Normal), size, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        return ready[(s, size, b, icon)] = (f, icon ? f.BuildGeometry(new Point()).Bounds : default);
+    }
     void Glyph(DrawingContext dc, string g, Rect box, double size, Brush b)
     {
-        var f = new FormattedText(g, Lang, FlowDirection.LeftToRight, new Typeface(Icons, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        var r = f.BuildGeometry(new Point()).Bounds; if (r.IsEmpty) return;
+        var (f, r) = Ready(g, size, b, true); if (r.IsEmpty) return;
         dc.DrawText(f, new Point(box.X + (box.Width - r.Width) / 2 - r.X, box.Y + (box.Height - r.Height) / 2 - r.Y));
     }
     /// <summary>Une ligne de texte à taille fixe, coupée par « … » si elle dépasse.</summary>
@@ -470,7 +481,7 @@ sealed class WidgetView : FrameworkElement
         if (Media.Cover is not { } c) { Glyph(dc, "\uE8D6", r, r.Height * .42, text2); return; }
         dc.PushClip(new RectangleGeometry(r, radius, radius));
         double k = Math.Max(r.Width / c.Width, r.Height / c.Height), cw = c.Width * k, ch = c.Height * k;      // remplit la case, comme une pochette rognée
-        dc.DrawImage(c, new Rect(r.X + (r.Width - cw) / 2, r.Y + (r.Height - ch) / 2, cw, ch));
+        dc.DrawImage(c, Box(r.X + (r.Width - cw) / 2, r.Y + (r.Height - ch) / 2, cw, ch));
         dc.Pop();
     }
 
@@ -480,16 +491,16 @@ sealed class WidgetView : FrameworkElement
         double k = h / 44, m = 8 * k, rad = Math.Min(h / 2, corner / 30 * h);
         if (ambient && Media.Blur is { } bl)
         {
-            dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h), rad, rad));
+            dc.PushClip(new RectangleGeometry(Box(0, 0, w, h), rad, rad));
             double s = Math.Max(w / bl.Width, h / bl.Height);
-            dc.DrawImage(bl, new Rect((w - bl.Width * s) / 2, (h - bl.Height * s) / 2, bl.Width * s, bl.Height * s));
-            dc.DrawRectangle(B(p.Base, .52), null, new Rect(0, 0, w, h));
+            dc.DrawImage(bl, Box((w - bl.Width * s) / 2, (h - bl.Height * s) / 2, bl.Width * s, bl.Height * s));
+            dc.DrawRectangle(B(p.Base, .52), null, Box(0, 0, w, h));
             dc.Pop();
         }
         else Card(dc, w, h);
-        double th = 28 * k; Thumb(dc, new Rect(m + 4 * k, (h - th) / 2, th, th), Math.Min(th / 2, corner * k));
+        double th = 28 * k; Thumb(dc, Box(m + 4 * k, (h - th) / 2, th, th), Math.Min(th / 2, corner * k));
         double bs = Math.Min(26 * k, w * .1), gap = 4 * k, right = w - m - 4 * k;
-        nextR = new Rect(right - bs, (h - bs) / 2, bs, bs); playR = new Rect(nextR.X - gap - bs, nextR.Y, bs, bs); prevR = new Rect(playR.X - gap - bs, nextR.Y, bs, bs);
+        nextR = Box(right - bs, (h - bs) / 2, bs, bs); playR = Box(nextR.X - gap - bs, nextR.Y, bs, bs); prevR = Box(playR.X - gap - bs, nextR.Y, bs, bs);
         var fillB = B(p.Surface1, .6);
         foreach (var r in new[] { prevR, playR, nextR }) dc.DrawRoundedRectangle(fillB, null, r, Math.Min(bs / 2, corner * k), Math.Min(bs / 2, corner * k));
         Glyph(dc, "\uE892", prevR, bs * .3, text2); Glyph(dc, Media.Playing ? "\uE769" : "\uE768", playR, bs * .36, text); Glyph(dc, "\uE893", nextR, bs * .3, text2);
@@ -505,8 +516,8 @@ sealed class WidgetView : FrameworkElement
         dc.DrawText(tf, new Point(tx + tw - tf.Width, h / 2 + 2.5 * k + y));
         Line(dc, Media.Artist, tx, h / 2 + 1.5 * k + y, tw - tf.Width - 6 * k, 9 * k, text2, FontWeights.Bold);
         double by = h / 2 + 13.5 * k, bh = Math.Max(2, 2.5 * k), f = Math.Clamp(pos.TotalSeconds / Media.Length.TotalSeconds, 0, 1);
-        dc.DrawRoundedRectangle(track, null, new Rect(tx, by, tw, bh), bh / 2, bh / 2);
-        if (f > 0) dc.DrawRoundedRectangle(accent, null, new Rect(tx, by, Math.Max(bh, tw * f), bh), bh / 2, bh / 2);
+        dc.DrawRoundedRectangle(track, null, Box(tx, by, tw, bh), bh / 2, bh / 2);
+        if (f > 0) dc.DrawRoundedRectangle(accent, null, Box(tx, by, Math.Max(bh, tw * f), bh), bh / 2, bh / 2);
     }
 
     /// <summary>Pilule : pochette ronde et titre ; un clic n'importe où lance ou met en pause.</summary>
@@ -514,8 +525,8 @@ sealed class WidgetView : FrameworkElement
     {
         Card(dc, w, h);
         double inset = h * .15, th = h - 2 * inset, rad = Math.Min(h / 2, corner / 30 * h);
-        Thumb(dc, new Rect(inset, inset, th, th), Math.Max(4, Math.Min(th / 2, rad - inset)));
-        prevR = nextR = Rect.Empty; playR = new Rect(0, 0, w, h);
+        Thumb(dc, Box(inset, inset, th, th), Math.Max(4, Math.Min(th / 2, rad - inset)));
+        prevR = nextR = Rect.Empty; playR = Box(0, 0, w, h);
         double tx = inset + th + h * .22, size = h * .34;
         string s = Media.Title == "" ? L.T("Rien en lecture") : Media.Artist == "" ? Media.Title : Media.Title + " · " + Media.Artist;
         Line(dc, s, tx, (h - size * 1.33) / 2, w - tx - h * .3, size, Media.Playing || Media.Title == "" ? text : text2, FontWeights.Bold);
@@ -540,7 +551,7 @@ sealed class WidgetView : FrameworkElement
             g.Children.Add(new EllipseGeometry(P(dx + .36 * k, dy + .52 * k), .17 * k * s, .17 * k * s));
             g.Children.Add(new EllipseGeometry(P(dx + .56 * k, dy + .44 * k), .22 * k * s, .22 * k * s));
             g.Children.Add(new EllipseGeometry(P(dx + .7 * k, dy + .58 * k), .11 * k * s, .11 * k * s));
-            g.Children.Add(new RectangleGeometry(new Rect(P(dx + .22 * k, dy + .52 * k), P(dx + .78 * k, dy + .69 * k)), .085 * k * s, .085 * k * s));
+            g.Children.Add(new RectangleGeometry(Box(P(dx + .22 * k, dy + .52 * k), P(dx + .78 * k, dy + .69 * k)), .085 * k * s, .085 * k * s));
             dc.DrawGeometry(br, null, g);
         }
         switch (kind)
@@ -568,7 +579,7 @@ sealed class WidgetView : FrameworkElement
     {
         Card(dc, w, h); var cf = Widgets.Cfg; double m = h * .2;
         var (icon, desc) = Weather.Describe(Weather.Code);
-        Sky(dc, Weather.Code < 0 || cf.WeatherCity == "" ? "cloud" : icon, new Rect(m * .8, m * .6, h - m * 1.2, h - m * 1.2));
+        Sky(dc, Weather.Code < 0 || cf.WeatherCity == "" ? "cloud" : icon, Box(m * .8, m * .6, h - m * 1.2, h - m * 1.2));
         double tx = h - m * .1;
         if (cf.WeatherCity == "")
         {
@@ -577,8 +588,8 @@ sealed class WidgetView : FrameworkElement
             return;
         }
         string temp = Weather.Temp is { } v ? Math.Round(v).ToString(Lang) + "°" : "–°";
-        if (!detailed) { Write(dc, temp, new Rect(tx, h * .3, w - tx - m, h * .4), text, FontWeights.Bold, TextAlignment.Left); return; }
-        Write(dc, temp, new Rect(tx, h * .3, w * .2, h * .4), text, FontWeights.Bold, TextAlignment.Left);
+        if (!detailed) { Write(dc, temp, Box(tx, h * .3, w - tx - m, h * .4), text, FontWeights.Bold, TextAlignment.Left); return; }
+        Write(dc, temp, Box(tx, h * .3, w * .2, h * .4), text, FontWeights.Bold, TextAlignment.Left);
         double cx = tx + w * .23;
         Line(dc, cf.WeatherPlace.Split(',')[0], cx, h / 2 - h * .2, w - cx - m, h * .15, text, FontWeights.Bold);
         Line(dc, L.T(desc), cx, h / 2 + h * .03, w - cx - m, h * .12, text2, FontWeights.Bold);
@@ -588,22 +599,22 @@ sealed class WidgetView : FrameworkElement
     void Classic(DrawingContext dc, double w, double h)
     {
         Card(dc, w, h); var n = DateTime.Now; double m = h * .18;
-        Write(dc, n.ToString("HH:mm"), new Rect(m, h * .16, w - 2 * m, h * .42), accent, FontWeights.Bold);
-        Write(dc, n.ToString("ddd d MMM", Lang), new Rect(m, h * .68, w - 2 * m, h * .15), text2, FontWeights.Bold);
+        Write(dc, n.ToString("HH:mm"), Box(m, h * .16, w - 2 * m, h * .42), accent, FontWeights.Bold);
+        Write(dc, n.ToString("ddd d MMM", Lang), Box(m, h * .68, w - 2 * m, h * .15), text2, FontWeights.Bold);
     }
 
     void Material(DrawingContext dc, double w, double h)
     {
         Card(dc, w, h); var n = DateTime.Now; double m = h * .22;
-        var hour = new Rect(m, h * .24, w * .26 - m * .5, h * .52);
+        var hour = Box(m, h * .24, w * .26 - m * .5, h * .52);
         Write(dc, n.ToString("HH"), hour, mauve, FontWeights.Bold, TextAlignment.Right, Display);
         double x = hour.Right + w * .025, bw = Math.Max(2, h * .025);
-        dc.DrawRoundedRectangle(sep, null, new Rect(x, h * .3, bw, h * .4), bw / 2, bw / 2);
-        Write(dc, n.ToString("mm"), new Rect(x + bw + w * .025, h * .34, w * .16, h * .42), text, FontWeights.Bold, TextAlignment.Left, Display);
+        dc.DrawRoundedRectangle(sep, null, Box(x, h * .3, bw, h * .4), bw / 2, bw / 2);
+        Write(dc, n.ToString("mm"), Box(x + bw + w * .025, h * .34, w * .16, h * .42), text, FontWeights.Bold, TextAlignment.Left, Display);
         double dx = w * .56, cx = dx + w * .13;
-        Write(dc, n.Day.ToString(), new Rect(dx, h * .3, w * .11, h * .4), teal, FontWeights.Bold, TextAlignment.Right, Display);
-        Write(dc, n.ToString("dddd", Lang).ToUpper(Lang), new Rect(cx, h * .3, w - cx - m, h * .14), text2, FontWeights.Bold, TextAlignment.Left, Display);
-        Write(dc, n.ToString("MMMM", Lang).ToUpper(Lang), new Rect(cx, h * .56, w - cx - m, h * .14), text, FontWeights.Bold, TextAlignment.Left, Display);
+        Write(dc, n.Day.ToString(), Box(dx, h * .3, w * .11, h * .4), teal, FontWeights.Bold, TextAlignment.Right, Display);
+        Write(dc, n.ToString("dddd", Lang).ToUpper(Lang), Box(cx, h * .3, w - cx - m, h * .14), text2, FontWeights.Bold, TextAlignment.Left, Display);
+        Write(dc, n.ToString("MMMM", Lang).ToUpper(Lang), Box(cx, h * .56, w - cx - m, h * .14), text, FontWeights.Bold, TextAlignment.Left, Display);
     }
 
     // Chiffres de 3 × 5 points, ligne par ligne
@@ -627,17 +638,17 @@ sealed class WidgetView : FrameworkElement
         Digit(mm[0], 10, text); Digit(mm[1], 14, text);
         for (int r = 0; r < 5; r++) At(19, r, sep);
         Digit(dd[0], 22, peach); Digit(dd[1], 26, peach);
-        Write(dc, n.ToString("MMM", Lang).TrimEnd('.').ToUpper(Lang), new Rect(x0 + cols * pitch + gap, y0 + 1.5 * pitch, label, 2 * pitch), text2, FontWeights.Black, TextAlignment.Left);
+        Write(dc, n.ToString("MMM", Lang).TrimEnd('.').ToUpper(Lang), Box(x0 + cols * pitch + gap, y0 + 1.5 * pitch, label, 2 * pitch), text2, FontWeights.Black, TextAlignment.Left);
     }
 
     void PillClock(DrawingContext dc, double w, double h)
     {
         Card(dc, w, h, B(p.Blue)); var n = DateTime.Now;      // pilule pleine : lisible sur tout fond, sans encre
         double m = h * .26;
-        Write(dc, n.ToString("HH:mm"), new Rect(m * 1.3, m, w * .5 - m * 1.3, h - 2 * m), onAccent, FontWeights.Black, TextAlignment.Right);
+        Write(dc, n.ToString("HH:mm"), Box(m * 1.3, m, w * .5 - m * 1.3, h - 2 * m), onAccent, FontWeights.Black, TextAlignment.Right);
         double bw = Math.Max(1.5, h * .03);
-        dc.PushOpacity(.35); dc.DrawRectangle(onAccent, null, new Rect(w * .54 - bw / 2, h * .32, bw, h * .36)); dc.Pop();
-        dc.PushOpacity(.75); Write(dc, n.ToString("ddd d", Lang), new Rect(w * .58, h * .34, w * .42 - m * 1.3, h * .32), onAccent, FontWeights.Bold, TextAlignment.Left); dc.Pop();
+        dc.PushOpacity(.35); dc.DrawRectangle(onAccent, null, Box(w * .54 - bw / 2, h * .32, bw, h * .36)); dc.Pop();
+        dc.PushOpacity(.75); Write(dc, n.ToString("ddd d", Lang), Box(w * .58, h * .34, w * .42 - m * 1.3, h * .32), onAccent, FontWeights.Bold, TextAlignment.Left); dc.Pop();
     }
 
     static double Sample(float[] l, int i, int n)
@@ -654,7 +665,7 @@ sealed class WidgetView : FrameworkElement
         {
             double v = Sample(l, i, n), bh = bw + v * (ih - bw);
             dc.PushOpacity(.45 + .55 * v);
-            dc.DrawRoundedRectangle(accent, null, new Rect(m + i * step + (step - bw) / 2, (h - bh) / 2, bw, bh), bw / 2, bw / 2);
+            dc.DrawRoundedRectangle(accent, null, Box(m + i * step + (step - bw) / 2, (h - bh) / 2, bw, bh), bw / 2, bw / 2);
             dc.Pop();
         }
     }
@@ -678,13 +689,13 @@ sealed class WidgetView : FrameworkElement
     void DayMaterial(DrawingContext dc, double w, double h)
     {
         Card(dc, w, h); var n = DateTime.Now; double m = h * .22;
-        Write(dc, n.Day.ToString(), new Rect(m, m, w * .3 - m, h - 2 * m), teal, FontWeights.Bold, TextAlignment.Center, Display);
-        Write(dc, n.ToString("dddd", Lang).ToUpper(Lang), new Rect(w * .36, h * .28, w * .64 - m, h * .16), text2, FontWeights.Bold, TextAlignment.Left, Display);
-        Write(dc, n.ToString("MMMM yyyy", Lang).ToUpper(Lang), new Rect(w * .36, h * .56, w * .64 - m, h * .16), text, FontWeights.Bold, TextAlignment.Left, Display);
+        Write(dc, n.Day.ToString(), Box(m, m, w * .3 - m, h - 2 * m), teal, FontWeights.Bold, TextAlignment.Center, Display);
+        Write(dc, n.ToString("dddd", Lang).ToUpper(Lang), Box(w * .36, h * .28, w * .64 - m, h * .16), text2, FontWeights.Bold, TextAlignment.Left, Display);
+        Write(dc, n.ToString("MMMM yyyy", Lang).ToUpper(Lang), Box(w * .36, h * .56, w * .64 - m, h * .16), text, FontWeights.Bold, TextAlignment.Left, Display);
     }
 
     // ---------- Système : tuiles du dépôt jirynum-dotfile (carte qui se remplit, anneau, courbe) ----------
-    readonly double[] from = new double[4], to = new double[4];
+    readonly double[] from = new double[5], to = new double[5]; readonly (double Lo, double Hi)[] zoom = new (double, double)[4];
     long changed = -10000, drawn; double phase = .8; bool rest = true;
     const int Settle = 1600;      // la vague ondule encore un peu après un changement, puis s'arrête
     static double Out(double x, int pow) => 1 - Math.Pow(1 - Math.Clamp(x, 0, 1), pow);
@@ -692,14 +703,14 @@ sealed class WidgetView : FrameworkElement
     void Feed()
     {
         var v = Usage.Values;
-        if (v.SequenceEqual(to)) return;
-        for (int i = 0; i < 4; i++) from[i] = Shown(i);
+        if (v.AsSpan(0, Def.Style == 3 ? 5 : 4).SequenceEqual(to.AsSpan(0, Def.Style == 3 ? 5 : 4))) return;      // l'activité du disque ne se voit que dans les courbes
+        for (int i = 0; i < 5; i++) from[i] = Shown(i);
         v.CopyTo(to, 0); changed = Environment.TickCount64; rest = false;
     }
     void Flow()
     {
         long n = Environment.TickCount64;
-        bool moving = n - changed < Settle || Def.Style == 3 && n - Usage.At < 600;
+        bool moving = n - changed < (Def.Style == 0 ? Settle : 850) || Def.Style == 3 && n - Usage.At < 600;
         if (!moving) { if (!rest) { rest = true; InvalidateVisual(); } return; }
         if (n - drawn < 30) return;      // 30 images/s suffisent à une vague lente
         phase += Math.Min(n - drawn, 100) / 1800.0 * 2 * Math.PI; drawn = n; rest = false; InvalidateVisual();
@@ -732,17 +743,24 @@ sealed class WidgetView : FrameworkElement
         {
             dc.PushTransform(new TranslateTransform(i % cols * (tw + gap), i / cols * (th + gap)));
             if (Def.Style is 1 or 2) Dial(dc, ids[i], tw, th, Def.Style == 1);
-            else if (Def.Style == 3 && ids[i] != 3) Curve(dc, ids[i], tw, th);
-            else Tank(dc, ids[i], tw, th);      // le disque ne bouge presque pas : une courbe n'aurait rien à montrer
+            else if (Def.Style == 3 && (ids[i] != 3 || Usage.HasBusy)) Curve(dc, ids[i], tw, th);
+            else Tank(dc, ids[i], tw, th);
             dc.Pop();
         }
     }
-    Brush Pill => bare ? B(((SolidColorBrush)text).Color, .12) : B(p.Surface1, .6);
+    // Pinceaux des tuiles, refaits seulement quand les couleurs changent
+    Brush pill = Brushes.Gray, dark = Brushes.Black, dim = Brushes.Black; readonly Brush[] tone = new Brush[4], liquid = new Brush[4];
+    void Mix()
+    {
+        ready.Clear(); rings.Clear(); pill = bare ? B(((SolidColorBrush)text).Color, .12) : B(p.Surface1, .6); dark = B(p.Base, .85); dim = B(p.Base, .15);
+        for (int i = 0; i < 4; i++) { var c = Tone(i); tone[i] = B(c); liquid[i] = new LinearGradientBrush(Shade(c, 1.18), c, 90) { Opacity = .94 }; liquid[i].Freeze(); }
+    }
+    readonly Dictionary<(double, double, bool), Geometry> rings = new();
     static string Title(int i) => i switch { 0 => "CPU", 1 => "RAM", 2 => L.T("Temp. GPU"), _ => L.T("Disque") };
     static string Say(int i, double v) => i switch { 1 => (v * Usage.RamTotal).ToString("0.0", Lang) + "G", 2 => Math.Round(v * 100) + "°", _ => Math.Round(v * 100) + "%" };
     static string Icon(int i) => i switch { 0 => "\uE950", 1 => "\uEEA0", 2 => "\uE9CA", _ => "\uEDA2" };
     Color Tone(int i) => Shade(p.Mauve, i switch { 0 => 1.35, 1 => 1.15, 2 => 1, _ => 1 / 1.15 });
-    FormattedText Txt(string s, double size, Brush b) => new(s, Lang, FlowDirection.LeftToRight, new Typeface(face, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), size, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+    FormattedText Txt(string s, double size, Brush b) => Ready(s, size, b, false).Text;
     /// <summary>Marge, échelle et tailles d'une tuile ; petite, elle garde des textes lisibles.</summary>
     static (double S, double Margin, double Title, double Value) Fit(double w, double h)
     {
@@ -755,12 +773,12 @@ sealed class WidgetView : FrameworkElement
     {
         var (s, m, title, value) = Fit(w, h);
         double v = Math.Clamp(Shown(i), 0, 1), rad = Math.Min(Math.Min(w, h) / 2, corner * s);
-        var box = new Rect(0, 0, w, h);
+        var box = Box(0, 0, w, h);
         if (fill > 0) dc.DrawRoundedRectangle(panel, null, box, rad, rad);
-        void Content(Brush main, Brush soft, Brush pill)
+        void Content(Brush main, Brush soft, Brush back)
         {
-            double ic = title * 2.2; var r = new Rect(m, m, ic, ic);
-            dc.DrawRoundedRectangle(pill, null, r, Math.Min(ic / 2, corner * s), Math.Min(ic / 2, corner * s));
+            double ic = title * 2.2; var r = Box(m, m, ic, ic);
+            dc.DrawRoundedRectangle(back, null, r, Math.Min(ic / 2, corner * s), Math.Min(ic / 2, corner * s));
             Glyph(dc, Icon(i), r, ic * .55, soft);
             var t = Txt(Title(i), title, soft); dc.DrawText(t, new Point(w - m - t.Width, m + (ic - t.Height) / 2));
             var x = Txt(Say(i, v), value, main); dc.DrawText(x, new Point(w - m - x.Width, h - m - x.Height * .92));
@@ -768,7 +786,7 @@ sealed class WidgetView : FrameworkElement
             var u = Txt(Usage.DiskUsed.ToString("0") + "G", title, soft);
             if (u.Width + x.Width + 2 * m + 6 * s < w) dc.DrawText(u, new Point(m, h - m - u.Height));
         }
-        Content(text, text2, Pill);
+        Content(text, text2, pill);
         if (v <= .001) return;
         double y = h * (1 - v), amp = v is > .01 and < .99 ? 5 * s * Math.Sin(v * Math.PI) : 0;
         var g = new StreamGeometry();
@@ -779,10 +797,9 @@ sealed class WidgetView : FrameworkElement
             x.LineTo(new Point(w, h), true, false); x.LineTo(new Point(0, h), true, false);
         }
         g.Freeze();
-        var c = Tone(i); var liquid = new LinearGradientBrush(Shade(c, 1.18), c, 90) { Opacity = .94, MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 0), EndPoint = new Point(0, h) }; liquid.Freeze();
         dc.PushClip(new RectangleGeometry(box, rad, rad)); dc.PushClip(g);
-        dc.DrawRectangle(liquid, null, box);
-        Content(onAccent, B(p.Base, .85), B(p.Base, .15));
+        dc.DrawRectangle(liquid[i], null, box);
+        Content(onAccent, dark, dim);
         dc.Pop(); dc.Pop();
     }
 
@@ -803,52 +820,75 @@ sealed class WidgetView : FrameworkElement
             g.Freeze(); return g;
         }
         Pen Ln(Brush b) => new(b, e) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-        var ring = Arc(1);
+        if (!rings.TryGetValue((w, h, wavy), out var ring)) { if (rings.Count > 4) rings.Clear(); rings[(w, h, wavy)] = ring = Arc(1); }
         if (!bare) dc.DrawGeometry(panel, null, ring);      // un disque derrière les textes : lisibles sur tout fond d'écran
         dc.DrawGeometry(null, Ln(track), ring);
-        if (v > .001) dc.DrawGeometry(null, Ln(B(Tone(i))), Arc(Math.Min(v, .9999)));
+        if (v > .001) dc.DrawGeometry(null, Ln(tone[i]), Arc(Math.Min(v, .9999)));
         bool named = d >= 96, drawnIcon = d >= 72;
         var val = Txt(Say(i, v), d * .2, text); var nm = Txt(Title(i), d * .09, text2);
         double ic = drawnIcon ? d * .15 : 0, top = c.Y - (ic + val.Height + (named ? nm.Height : 0)) / 2;
-        if (drawnIcon) Glyph(dc, Icon(i), new Rect(c.X - ic / 2, top, ic, ic), ic, text2);
+        if (drawnIcon) Glyph(dc, Icon(i), Box(c.X - ic / 2, top, ic, ic), ic, text2);
         dc.DrawText(val, new Point(c.X - val.Width / 2, top + ic));
         if (named) dc.DrawText(nm, new Point(c.X - nm.Width / 2, top + ic + val.Height));
     }
 
-    /// <summary>Deux minutes d'historique qui défilent, avec la moyenne et le pic quand il y a la place.</summary>
+    /// <summary>Deux minutes d'historique sur toute la largeur, avec la moyenne et le pic quand il y a la place.</summary>
     void Curve(DrawingContext dc, int i, double w, double h)
     {
         var (s, m, title, value) = Fit(w, h); double rad = Math.Min(Math.Min(w, h) / 2, corner * s);
-        if (fill > 0) dc.DrawRoundedRectangle(panel, null, new Rect(0, 0, w, h), rad, rad);
-        var a = Txt(Title(i), title, text2); var b = Txt(Say(i, Shown(i)), value, text);
-        dc.DrawText(a, new Point(m, m * .8)); dc.DrawText(b, new Point(m, m * .8 + a.Height));
-        var past = Usage.Past[i]; if (past.Count == 0) return;
-        double y0 = m * .8 + a.Height + b.Height + 2 * s, y1 = h - m;
-        if (h / s >= 115)
+        if (fill > 0) dc.DrawRoundedRectangle(panel, null, Box(0, 0, w, h), rad, rad);
+        var past = Usage.Past[i]; int n = past.Count;
+        int val = i == 3 ? 4 : i;      // disque : son activité, pas sa place (qui ne bouge presque pas)
+        double line = title * 1.35, top = m * .8 + line + value * 1.2, bottom = h - m * .5;
+        bool chips = h / s >= 115;
+        if (n > 0)
         {
-            double x = m;
-            foreach (var one in new[] { L.T("Moy.") + " " + Say(i, past.Average()), L.T("Pic") + " " + Say(i, past.Max()) })
+            double lw = 2.2 * s, y0 = top + 2 * s, y1 = chips ? h - m - title * 1.7 - 5 * s : bottom;
+            // Échelle : de zéro au pic pour le processeur et le disque, resserrée autour des valeurs pour la mémoire et la température
+            double max = past.Max(), min = past.Min(), lo = 0, hi = Math.Clamp(max * 1.2, .1, 1);
+            if (i is 1 or 2) { double room = Math.Max(.06, (max - min) * 1.4), mid = (max + min) / 2; lo = Math.Clamp(mid - room / 2, 0, 1 - room); hi = lo + room; }
+            ref var z = ref zoom[i];
+            bool jump = !Motion.On || z.Hi <= 0 || rest;
+            z = jump ? (lo, hi) : (z.Lo + (lo - z.Lo) * .15, z.Hi + (hi - z.Hi) * .15);
+            if (y1 - y0 > lw * 3)
             {
-                var f = Txt(one, title * .8, text2); double pw = f.Width + 12 * s, ph = f.Height + 6 * s;
-                if (x + pw > w - m + 1) break;
-                dc.DrawRoundedRectangle(Pill, null, new Rect(x, h - m - ph, pw, ph), Math.Min(ph / 2, corner * s), Math.Min(ph / 2, corner * s));
-                dc.DrawText(f, new Point(x + 6 * s, h - m - ph + 3 * s)); x += pw + 6 * s; y1 = h - m - ph - 6 * s;
+                double late = Motion.On ? 1 - Out((Environment.TickCount64 - Usage.At) / 500.0, 3) : 0; var (zl, zh) = z;
+                Point At(int k)
+                {
+                    double now = n < 2 ? 1 : k / (n - 1.0), was = Usage.Slid ? (k + 1) / (n - 1.0) : n < 3 ? now : k / (n - 2.0);      // place d'avant le dernier point : tout glisse vers la gauche
+                    return new(w * (now + (was - now) * late), y0 + lw / 2 + (1 - Math.Clamp((past[k] - zl) / (zh - zl), 0, 1)) * (y1 - y0 - lw));
+                }
+                StreamGeometry Path(bool area)
+                {
+                    var g = new StreamGeometry();
+                    using (var x = g.Open())
+                    {
+                        var a = At(0); if (n < 2) a.X = 0;
+                        if (area) { x.BeginFigure(new Point(a.X, h), true, true); x.LineTo(a, false, false); } else x.BeginFigure(a, false, false);
+                        for (int k = 1; k < n - 1; k++) { Point q = At(k), r = At(k + 1); x.QuadraticBezierTo(q, new Point((q.X + r.X) / 2, (q.Y + r.Y) / 2), !area, true); }
+                        var e = At(n - 1); x.LineTo(e, !area, true);
+                        if (area) x.LineTo(new Point(e.X, h), false, false);
+                    }
+                    g.Freeze(); return g;
+                }
+                var c = bare ? Theme.Ink(Tone(i), light) : Tone(i);
+                dc.PushClip(new RectangleGeometry(Box(0, 0, w, h), rad, rad));
+                dc.DrawGeometry(B(c, .16), null, Path(true));
+                dc.DrawGeometry(null, new Pen(B(c), lw) { LineJoin = PenLineJoin.Round }, Path(false));
+                dc.Pop();
             }
         }
-        double lw = 2.5 * s, step = (w - 2 * m) / (Usage.Keep - 1), shift = Motion.On && past.Count > 1 ? 1 - Out((Environment.TickCount64 - Usage.At) / 500.0, 3) : 0;
-        if (y1 - y0 < lw * 2) return;
-        Point At(int k) => new(w - m - (past.Count - 1 - k - shift) * step, y0 + lw / 2 + (1 - Math.Clamp(past[k], 0, 1)) * (y1 - y0 - lw));
-        var g = new StreamGeometry();
-        using (var x = g.Open())
+        dc.DrawText(Txt(i == 3 ? L.T("Activité disque") : Title(i), title, text2), new Point(m, m * .8));
+        dc.DrawText(Txt(val == 4 ? Say(0, Shown(4)) : Say(i, Shown(i)), value, text), new Point(m, m * .8 + line));
+        if (!chips || n == 0) return;
+        double px = m;
+        foreach (var (name, v) in new[] { ("Moy.", past.Average()), ("Pic", past.Max()) })
         {
-            x.BeginFigure(At(0), false, false);
-            for (int k = 1; k < past.Count - 1; k++) { Point q = At(k), z = At(k + 1); x.QuadraticBezierTo(q, new Point((q.X + z.X) / 2, (q.Y + z.Y) / 2), true, true); }
-            x.LineTo(past.Count > 1 ? At(past.Count - 1) : At(0) + new Vector(.1, 0), true, true);
+            var f = Txt(L.T(name) + " " + Say(i == 3 ? 0 : i, v), title * .8, text2); double pw = f.Width + 12 * s, ph = f.Height + 6 * s;
+            if (px + pw > w - m + 1) break;
+            dc.DrawRoundedRectangle(bare ? pill : track, null, Box(px, h - m - ph, pw, ph), Math.Min(ph / 2, corner * s), Math.Min(ph / 2, corner * s));
+            dc.DrawText(f, new Point(px + 6 * s, h - m - ph + 3 * s)); px += pw + 6 * s;
         }
-        g.Freeze();
-        dc.PushClip(new RectangleGeometry(new Rect(m - lw / 2, y0 - lw, w - 2 * m + lw, y1 - y0 + 2 * lw)));
-        dc.DrawGeometry(null, new Pen(B(bare ? Theme.Ink(Tone(i), light) : Tone(i)), lw) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, g);
-        dc.Pop();
     }
 }
 
@@ -882,9 +922,23 @@ static class Usage
     public const int Keep = 60;
     public static long At { get; private set; } = -10000;
     public static double RamTotal, DiskUsed, Temp;      // Go, Go, °C (0 : illisible)
-    /// <summary>Processeur, mémoire, température / 100, disque : de 0 à 1.</summary>
-    public static readonly double[] Values = new double[4];
-    public static readonly List<double>[] Past = { new(), new(), new() };
+    /// <summary>Processeur, mémoire, température / 100, place prise sur le disque, activité du disque : de 0 à 1.</summary>
+    public static readonly double[] Values = new double[5];
+    public static readonly List<double>[] Past = { new(), new(), new(), new() };
+    /// <summary>Historique plein : le dernier ajout a retiré le plus ancien point.</summary>
+    public static bool Slid { get; private set; }
+    public static bool HasBusy => disk is { IsInvalid: false } && !deaf;
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sec, uint mode, uint flags, IntPtr t);
+    [DllImport("kernel32")] static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle h, uint code, IntPtr i, int il, long[] o, int ol, out int got, IntPtr v);
+    static Microsoft.Win32.SafeHandles.SafeFileHandle? disk; static bool deaf; static long idle0, when0; static readonly long[] perf = new long[13];
+    /// <summary>Part du temps où le disque système travaille (compteurs de Windows, sans droits d'administrateur).</summary>
+    static double Busy()
+    {
+        disk ??= CreateFile(@"\\.\" + Environment.SystemDirectory[..2], 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (disk.IsInvalid || deaf || !DeviceIoControl(disk, 0x70020, IntPtr.Zero, 0, perf, perf.Length * 8, out _, IntPtr.Zero)) { deaf = true; return 0; }      // IOCTL_DISK_PERFORMANCE
+        long idle = perf[4], when = perf[7]; double b = when0 != 0 && when > when0 ? Math.Clamp(1 - (double)(idle - idle0) / (when - when0), 0, 1) : 0;
+        idle0 = idle; when0 = when; return Math.Round(b, 2);
+    }
     public static void Read()
     {
         if (Environment.TickCount64 - At < 1500) return;      // une seconde sur deux : le chiffre reste lisible
@@ -901,8 +955,10 @@ static class Usage
         if (GlobalMemoryStatusEx(ref m) && m.Total > 0) { RamTotal = m.Total / G; Values[1] = Math.Round((m.Total - m.Free) / (double)m.Total, 3); }
         Temp = Gpu.Temp(); Values[2] = Math.Clamp(Math.Round(Temp) / 100, 0, 1);
         try { var d = new System.IO.DriveInfo(System.IO.Path.GetPathRoot(Environment.SystemDirectory)!); DiskUsed = (d.TotalSize - d.TotalFreeSpace) / G; Values[3] = Math.Round(1 - (double)d.TotalFreeSpace / d.TotalSize, 2); } catch { }
+        Values[4] = Busy();
         if (!ready) return;      // le processeur se mesure entre deux lectures : pas de faux 0 dans l'historique
-        for (int j = 0; j < 3; j++) { Past[j].Add(Values[j]); if (Past[j].Count > Keep) Past[j].RemoveAt(0); }
+        Slid = Past[0].Count >= Keep;
+        for (int j = 0; j < 4; j++) { if (Slid) Past[j].RemoveAt(0); Past[j].Add(Values[j == 3 ? 4 : j]); }
     }
 }
 

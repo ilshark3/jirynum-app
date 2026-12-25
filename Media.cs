@@ -44,7 +44,7 @@ static class Media
     public static void Stop()
     {
         if (manager == null) return;
-        Detach(); manager = null;      // les abonnements du gestionnaire partent avec lui
+        ver++; Detach(); manager = null;      // les abonnements du gestionnaire partent avec lui
         Title = Artist = ""; Playing = false; Cover = Blur = null; pos = len = TimeSpan.Zero; posAt = default;
     }
 
@@ -57,7 +57,8 @@ static class Media
         try { await f(session); } catch (Exception ex) { Log.Ex("Lecteur", ex); }
     }
 
-    static void Ui(Action a) => Application.Current?.Dispatcher.BeginInvoke(a);
+    /// <summary>Sur le fil de l'interface ; un lecteur qui se ferme juste à ce moment peut refuser de répondre.</summary>
+    static void Ui(Action a) => Application.Current?.Dispatcher.BeginInvoke(() => { try { a(); } catch (Exception ex) { Log.Ex("Lecteur", ex); } });
 
     static void Attach()
     {
@@ -115,7 +116,7 @@ static class Media
             if (v != ver) return;
             Cover = cover; Blur = blur;
         }
-        catch (Exception ex) { Log.Ex("Lecteur", ex); }
+        catch (Exception ex) { Log.Ex("Lecteur", ex); if (v != ver) return; Cover = Blur = null; }      // pas la pochette du morceau d'avant
         Changed?.Invoke();
     }
 }
