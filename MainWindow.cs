@@ -1116,6 +1116,25 @@ class MainWindow : Window
         widPal.SelectionChanged += (_, _) => Look(); widFont.SelectionChanged += (_, _) => Look();
         widFill.ValueChanged += (_, _) => Look(); widRadius.ValueChanged += (_, _) => Look();
         static StackPanel Row(TextBlock l, Slider s) { var p = new StackPanel { Orientation = Orientation.Horizontal }; p.Children.Add(l); p.Children.Add(s); return p; }
+        // Météo : la ville est cherchée une fois, seules ses coordonnées servent ensuite
+        var place = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 260 };
+        place.SetResourceReference(TextBlock.ForegroundProperty, "WsText2");
+        place.Text = cfg.WeatherPlace == "" ? L.T("Aucune ville") : cfg.WeatherPlace;
+        var pickCity = Btn("Choisir");
+        pickCity.Click += async (_, _) =>
+        {
+            if (AlbumManager.Ask(this, cfg, "Ville pour la météo", cfg.WeatherCity) is not { } city || city.Trim() == "") return;
+            pickCity.IsEnabled = false; place.Text = L.T("Recherche…");
+            try
+            {
+                if (await Weather.Find(city) is not { } f) { place.Text = string.Format(L.T("Ville introuvable : {0}"), city); return; }
+                (cfg.WeatherCity, cfg.WeatherPlace, cfg.WeatherLat, cfg.WeatherLon) = (city.Trim(), f.Name, f.Lat, f.Lon);
+                place.Text = f.Name; SaveConfig(); Widgets.Sync();
+            }
+            catch (Exception ex) { Log.Ex("Météo (ville)", ex); place.Text = L.T("Météo indisponible"); }
+            finally { pickCity.IsEnabled = true; }
+        };
+        var cityRow = new StackPanel { Orientation = Orientation.Horizontal }; cityRow.Children.Add(place); cityRow.Children.Add(pickCity);
         FillWidgets();
         var live = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };      // aperçus vivants, seulement quand la page est affichée
         live.Tick += (_, _) => { foreach (var v in widgetList.Children.OfType<FrameworkElement>().Select(t => t.Tag).OfType<WidgetView>()) { v.Second(); v.Frame(); } };
@@ -1125,6 +1144,7 @@ class MainWindow : Window
             new Section("Widgets présents", "\uE80A", new[] { new Item("", null, widgetList, true) }),
             new Section("Widgets du bureau", "\uE80A", new[] { new Item("Remplacer les icônes du bureau par des widgets", "Les icônes reviennent quand tu coupes les widgets ou que tu quittes Jirynum", widOn) }),
             new Section("Style", "\uE790", new[] { new Item("Couleurs", null, widPal), new Item("Police", null, widFont), new Item("Fond", null, Row(fillLbl, widFill)), new Item("Arrondi", null, Row(radLbl, widRadius)) }),
+            new Section("Météo", "\uE753", new[] { new Item("Ville", null, cityRow) }),
             new Section("Préréglages", "\uE8F1", new[] { new Item("Nouveau préréglage", null, create), new Item("", null, presetList, true, true) }),
         });
     }

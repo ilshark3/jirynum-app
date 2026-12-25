@@ -62,6 +62,10 @@ public class Config
     public int WidgetFill { get; set; } = 85;          // opacité du fond des widgets, en %
     public int WidgetRadius { get; set; } = 10;        // arrondi des coins, 0 à 24
     public int WidgetFont { get; set; }                // 0 chasse fixe, 1 police de l'app
+    public string WeatherCity { get; set; } = "";      // ville tapée pour la météo (Weather.cs)
+    public string WeatherPlace { get; set; } = "";     // nom complet trouvé
+    public double WeatherLat { get; set; }
+    public double WeatherLon { get; set; }
     // Jour / nuit : remplace la source de la rotation par un dossier selon l'heure (et change le fond au passage jour <-> nuit)
     public bool DayNightOn { get; set; }
     public string DayFolder { get; set; } = "";

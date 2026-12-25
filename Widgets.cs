@@ -39,7 +39,7 @@ static class Widgets
     internal static readonly Kind[] Types =
     {
         new("clock", "Horloge", "", 520, 200), new("bars", "Barres musicales", "", 640, 120),
-        new("date", "Date", "", 320, 120), new("system", "Processeur et mémoire", "", 320, 160), new("media", "Lecteur", "\uE768", 560, 96),
+        new("date", "Date", "", 320, 120), new("system", "Processeur et mémoire", "", 320, 160), new("media", "Lecteur", "\uE768", 560, 96), new("weather", "Météo", "\uE753", 280, 100),
     };
 
     /// <summary>Styles proposés par type, et la taille que prend le widget quand on en change.</summary>
@@ -49,6 +49,7 @@ static class Widgets
         ["bars"] = new[] { ("Barres", 640.0, 120.0), ("Pilules", 480, 80), ("Vague", 640, 120) },
         ["date"] = new[] { ("Carte", 320.0, 120.0), ("Material", 320, 120) },
         ["system"] = new[] { ("Anneaux", 320.0, 160.0), ("Vague", 320, 120), ("Cercle", 320, 120) },
+        ["weather"] = new[] { ("Simple", 280.0, 100.0), ("Détaillé", 420, 120) },
         ["media"] = new[] { ("Classique", 560.0, 96.0), ("Ambiance", 560, 96), ("Mini", 360, 64) },
     };
     internal static Config Cfg => cfg;
@@ -68,6 +69,7 @@ static class Widgets
         cfg = c;
         Core.WallpaperChanged += () => Application.Current.Dispatcher.BeginInvoke(Sync);
         Media.Changed += () => { foreach (var x in Views) x.Second(); };
+        Weather.Changed += () => { foreach (var x in Views) x.Second(); };
         Sync();
     }
 
@@ -214,6 +216,7 @@ static class Widgets
         bool hidden = editor == null && (Live.DesktopHidden() || Rotation.Fullscreen());      // bureau caché ou jeu en plein écran : tout se repose
         if (!hidden && Views.Any(x => x.Def.Type == "bars")) { Audio.Start(); frames!.Start(); } else { Audio.Stop(); frames!.Stop(); }
         if (Views.Any(x => x.Def.Type == "media")) Media.Start(); else Media.Stop();
+        if (Views.Any(x => x.Def.Type == "weather")) Weather.Tick(cfg);
         if (!hidden) foreach (var x in Views) x.Second();
     }
 }
@@ -342,7 +345,7 @@ sealed class WidgetView : FrameworkElement
     {
         var n = DateTime.Now;
         if (Def.Type == "system") Usage.Read();
-        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => Usage.Cpu + "/" + Usage.Ram + "/" + Usage.Disk, "media" => Media.Title + "|" + Media.Artist + "|" + Media.Playing + "|" + Media.Cover?.GetHashCode() + "|" + (int)Media.Position.TotalSeconds, _ => "" };
+        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => Usage.Cpu + "/" + Usage.Ram + "/" + Usage.Disk, "media" => Media.Title + "|" + Media.Artist + "|" + Media.Playing + "|" + Media.Cover?.GetHashCode() + "|" + (int)Media.Position.TotalSeconds, "weather" => Weather.Temp + "|" + Weather.Code + "|" + Widgets.Cfg.WeatherPlace, _ => "" };
         if (now == seen) return;
         seen = now; InvalidateVisual();
     }
@@ -364,6 +367,7 @@ sealed class WidgetView : FrameworkElement
             case ("bars", _): Bars(dc, w, h); break;
             case ("date", 1): DayMaterial(dc, w, h); break;
             case ("date", _): Day(dc, w, h); break;
+            case ("weather", _): Forecast(dc, w, h, Def.Style == 1); break;
             case ("media", 2): MediaMini(dc, w, h); break;
             case ("media", _): MediaRow(dc, w, h, Def.Style == 1); break;
             case ("system", 1 or 2): Gauges(dc, w, h, Def.Style == 1); break;
@@ -527,6 +531,69 @@ sealed class WidgetView : FrameworkElement
         double tx = inset + th + h * .22, size = h * .34;
         string s = Media.Title == "" ? L.T("Rien en lecture") : Media.Artist == "" ? Media.Title : Media.Title + " · " + Media.Artist;
         Line(dc, s, tx, (h - size * 1.33) / 2, w - tx - h * .3, size, Media.Playing || Media.Title == "" ? text : text2, FontWeights.Bold);
+    }
+
+    // ---------- Météo ----------
+    /// <summary>Icône météo dessinée : soleil (ou lune la nuit), nuage, pluie, neige, orage, brouillard.</summary>
+    void Sky(DrawingContext dc, string kind, Rect b)
+    {
+        double s = Math.Min(b.Width, b.Height); var o = new Point(b.X + (b.Width - s) / 2, b.Y + (b.Height - s) / 2);
+        Point P(double x, double y) => new(o.X + x * s, o.Y + y * s);
+        Pen Ln(Brush br, double wd) => new(br, wd * s) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        void Sun(double cx, double cy, double r)
+        {
+            if (!Weather.Day) { dc.DrawGeometry(text, null, new CombinedGeometry(GeometryCombineMode.Exclude, new EllipseGeometry(P(cx, cy), r * s * 1.2, r * s * 1.2), new EllipseGeometry(P(cx + r * .7, cy - r * .5), r * s, r * s))); return; }
+            dc.DrawEllipse(peach, null, P(cx, cy), r * s, r * s);
+            for (int i = 0; i < 8; i++) { double a = i * Math.PI / 4; dc.DrawLine(Ln(peach, .05), P(cx + Math.Cos(a) * r * 1.45, cy + Math.Sin(a) * r * 1.45), P(cx + Math.Cos(a) * r * 1.85, cy + Math.Sin(a) * r * 1.85)); }
+        }
+        void Cloud(double dx, double dy, double k, Brush br)
+        {
+            var g = new GeometryGroup { FillRule = FillRule.Nonzero };
+            g.Children.Add(new EllipseGeometry(P(dx + .36 * k, dy + .52 * k), .17 * k * s, .17 * k * s));
+            g.Children.Add(new EllipseGeometry(P(dx + .56 * k, dy + .44 * k), .22 * k * s, .22 * k * s));
+            g.Children.Add(new EllipseGeometry(P(dx + .7 * k, dy + .58 * k), .11 * k * s, .11 * k * s));
+            g.Children.Add(new RectangleGeometry(new Rect(P(dx + .22 * k, dy + .52 * k), P(dx + .78 * k, dy + .69 * k)), .085 * k * s, .085 * k * s));
+            dc.DrawGeometry(br, null, g);
+        }
+        switch (kind)
+        {
+            case "clear": Sun(.5, .5, .2); break;
+            case "part": Sun(.36, .36, .15); Cloud(.08, .14, .92, text); break;
+            case "fog": foreach (var y in new[] { .38, .52, .66 }) dc.DrawLine(Ln(text2, .07), P(.2, y), P(.8, y)); break;
+            default:
+                bool low = kind is "rain" or "snow" or "storm";
+                Cloud(0, low ? -.12 : 0, 1, kind == "cloud" ? text : text2);
+                if (kind == "rain") foreach (var x in new[] { .36, .5, .64 }) dc.DrawLine(Ln(accent, .05), P(x, .68), P(x - .05, .82));
+                if (kind == "snow") foreach (var (x, y) in new[] { (.36, .7), (.5, .8), (.64, .7) }) dc.DrawEllipse(text, null, P(x, y), .035 * s, .035 * s);
+                if (kind == "storm")
+                {
+                    var z = new StreamGeometry();
+                    using (var c = z.Open()) { c.BeginFigure(P(.54, .6), true, true); c.PolyLineTo(new[] { P(.42, .76), P(.5, .76), P(.44, .9), P(.6, .7), P(.51, .7), P(.57, .6) }, true, true); }
+                    z.Freeze(); dc.DrawGeometry(peach, null, z);
+                }
+                break;
+        }
+    }
+
+    /// <summary>Simple : icône et température. Détaillé : avec la ville et le temps qu'il fait.</summary>
+    void Forecast(DrawingContext dc, double w, double h, bool detailed)
+    {
+        Card(dc, w, h); var cf = Widgets.Cfg; double m = h * .2;
+        var (icon, desc) = Weather.Describe(Weather.Code);
+        Sky(dc, Weather.Code < 0 || cf.WeatherCity == "" ? "cloud" : icon, new Rect(m * .8, m * .6, h - m * 1.2, h - m * 1.2));
+        double tx = h - m * .1;
+        if (cf.WeatherCity == "")
+        {
+            Line(dc, L.T("Choisis une ville"), tx, h / 2 - h * .19, w - tx - m, h * .15, text, FontWeights.Bold);
+            Line(dc, L.T("Paramètres › Widgets"), tx, h / 2 + h * .03, w - tx - m, h * .12, text2, FontWeights.Bold);
+            return;
+        }
+        string temp = Weather.Temp is { } v ? Math.Round(v).ToString(Lang) + "°" : "–°";
+        if (!detailed) { Write(dc, temp, new Rect(tx, h * .3, w - tx - m, h * .4), text, FontWeights.Bold, TextAlignment.Left); return; }
+        Write(dc, temp, new Rect(tx, h * .3, w * .2, h * .4), text, FontWeights.Bold, TextAlignment.Left);
+        double cx = tx + w * .23;
+        Line(dc, cf.WeatherPlace.Split(',')[0], cx, h / 2 - h * .2, w - cx - m, h * .15, text, FontWeights.Bold);
+        Line(dc, L.T(desc), cx, h / 2 + h * .03, w - cx - m, h * .12, text2, FontWeights.Bold);
     }
 
     // ---------- Styles d'après Serpantinum (mêmes proportions, redessinés ici) ----------
