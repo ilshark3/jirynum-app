@@ -19,6 +19,7 @@ sealed class WidgetEditor : Window
     readonly ComboBox presets = AlbumManager.Pick(190);
     readonly CheckBox auto = MainWindow.Switch(), grid = MainWindow.Switch();
     readonly StackPanel tiles = new() { Orientation = Orientation.Horizontal }, options = new() { Orientation = Orientation.Horizontal };
+    readonly Border optBox = new();      // ligne d'options flottante (horloge, aide)
     readonly TextBlock hint = MainWindow.Small(new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) });
     readonly StackPanel autoBox = new() { Orientation = Orientation.Horizontal };
     readonly Button delete = MainWindow.IconButton("\uE711", "Supprimer le préréglage");
@@ -40,7 +41,7 @@ sealed class WidgetEditor : Window
         double sw = Width = SystemParameters.PrimaryScreenWidth, sh = Height = SystemParameters.PrimaryScreenHeight;
 
         // Le bureau en réduction ; les positions restent celles du vrai écran
-        const double foot = 176;
+        const double foot = 112;      // la barre seule : la ligne d'options flotte au-dessus quand elle sert
         double k = (sh - foot - 24) / sh;
         var a = Widgets.Area;
         double ox = (a.X + a.Width / 2) % Step, oy = (a.Y + a.Height / 2) % Step;      // la grille passe par le centre de l'écran
@@ -67,7 +68,7 @@ sealed class WidgetEditor : Window
         {
             var old = cfg.WidgetPreset;
             if (AlbumManager.Ask(this, cfg, "Renommer le préréglage", old) is not { } n || n == old) return;
-            if (cfg.WidgetPresets.ContainsKey(n)) { hint.Text = L.T("Un préréglage porte déjà ce nom."); options.Visibility = Visibility.Visible; return; }
+            if (cfg.WidgetPresets.ContainsKey(n)) { hint.Text = L.T("Un préréglage porte déjà ce nom."); optBox.Visibility = Visibility.Visible; return; }
             cfg.WidgetPresets[n] = cfg.WidgetPresets[old]; cfg.WidgetPresets.Remove(old); cfg.WidgetPreset = n; Widgets.Save(); Build();
         };
         delete.Click += (_, _) =>
@@ -94,17 +95,19 @@ sealed class WidgetEditor : Window
         autoBox.Children.Add(Lbl("Placement automatique")); autoBox.Children.Add(auto);
         autoBox.ToolTip = L.T("L'horloge va toute seule dans la zone la plus calme du fond d'écran");
         options.Children.Add(hint); options.Children.Add(autoBox);
-        options.Height = 36; options.Margin = new Thickness(0, 0, 0, 8); options.HorizontalAlignment = HorizontalAlignment.Center;
+        options.Height = 32;
+        optBox.Child = options; optBox.Padding = new Thickness(16, 2, 16, 2); optBox.CornerRadius = new CornerRadius(18); optBox.HorizontalAlignment = HorizontalAlignment.Center; optBox.VerticalAlignment = VerticalAlignment.Bottom;
+        optBox.SetResourceReference(Border.BackgroundProperty, "WsPanel");
 
-        var col = new StackPanel(); col.Children.Add(options); col.Children.Add(row);
-        var bar = new Border { Padding = new Thickness(16, 12, 16, 12), Child = col };
+        var bar = new Border { Padding = new Thickness(16, 12, 16, 12), Child = row };
         bar.SetResourceReference(Border.BackgroundProperty, "WsPanel"); bar.SetResourceReference(Border.CornerRadiusProperty, "WsPanelRadius");
         var root = new DockPanel();
         var footBox = new Grid { Height = foot, Children = { new Viewbox { StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(16, 16, 16, 28), VerticalAlignment = VerticalAlignment.Bottom, Child = bar } } };      // petit écran : la barre rétrécit au lieu d'être coupée
         DockPanel.SetDock(footBox, Dock.Bottom); root.Children.Add(footBox);
         stage.VerticalAlignment = VerticalAlignment.Bottom; stage.HorizontalAlignment = HorizontalAlignment.Center;
         root.Children.Add(stage);
-        Content = root;
+        optBox.Margin = new Thickness(0, 0, 0, foot - 4);
+        Content = new Grid { Children = { root, optBox } };
 
         PreviewKeyDown += OnKey;
         Build(); Repaint();
@@ -270,7 +273,7 @@ sealed class WidgetEditor : Window
         }
         bool clock = sel?.Type == "clock";
         hint.Text = clock ? L.T("Horloge") : items.Count == 0 ? L.T("Choisis un widget ci-dessous pour l'ajouter") : "";
-        options.Visibility = hint.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        optBox.Visibility = hint.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         autoBox.Visibility = clock ? Visibility.Visible : Visibility.Collapsed;
         filling = true;
         if (clock) auto.IsChecked = sel!.Auto;
