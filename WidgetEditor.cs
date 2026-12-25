@@ -16,12 +16,11 @@ sealed class WidgetEditor : Window
     readonly Canvas cv = new();
     readonly Image back = new();
     readonly Border lines = new() { IsHitTestVisible = false };
-    readonly ComboBox presets = AlbumManager.Pick(190), style = AlbumManager.Pick(150);
+    readonly ComboBox presets = AlbumManager.Pick(190);
     readonly CheckBox auto = MainWindow.Switch(), grid = MainWindow.Switch();
     readonly StackPanel tiles = new() { Orientation = Orientation.Horizontal }, options = new() { Orientation = Orientation.Horizontal };
     readonly TextBlock hint = MainWindow.Small(new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) });
     readonly StackPanel autoBox = new() { Orientation = Orientation.Horizontal };
-    string styleFor = "";      // type dont la liste des styles est affichée
     readonly Button delete = MainWindow.IconButton("\uE711", "Supprimer le préréglage");
     readonly List<(WidgetDef Def, WidgetView View, Grid Host, Border Frame)> items = new();
     WidgetDef? sel;
@@ -55,7 +54,7 @@ sealed class WidgetEditor : Window
 
         // Barre du bas : préréglages | widgets | grille, terminé
         var add = MainWindow.IconButton("", "Nouveau préréglage"); var rename = MainWindow.IconButton("", "Renommer le préréglage");
-        presets.Margin = style.Margin = new Thickness(0, 0, 8, 0);
+        presets.Margin = new Thickness(0, 0, 8, 0);
         AutomationProperties.SetName(presets, L.T("Préréglage")); presets.ToolTip = L.T("Préréglage");
         presets.SelectionChanged += (_, _) => { if (filling || presets.SelectedItem is not string n) return; cfg.WidgetPreset = n; Widgets.Save(); sel = null; Build(); };
         add.Click += (_, _) =>
@@ -88,19 +87,13 @@ sealed class WidgetEditor : Window
         foreach (var e in new UIElement[] { presets, add, rename, delete, Sep(), tiles, Sep(), Lbl("Grille"), grid, done }) row.Children.Add(e);
         foreach (var b in new[] { add, rename, delete }) b.VerticalAlignment = VerticalAlignment.Center;
 
-        // Au-dessus : les réglages du widget choisi (horloge), seulement quand il y en a
-        AutomationProperties.SetName(style, L.T("Style du widget"));
-        style.SelectionChanged += (_, _) =>
-        {
-            if (filling || sel == null || style.SelectedIndex < 0) return;
-            SetStyle(sel, style.SelectedIndex);
-        };
+        // Au-dessus : le placement automatique de l'horloge, seulement quand elle est choisie
         AutomationProperties.SetName(auto, L.T("Placement automatique"));
         void Auto(bool on) { if (filling || sel == null) return; if (!on) Fix(sel); sel.Auto = on; Widgets.Save(); Layout(); }
         auto.Checked += (_, _) => Auto(true); auto.Unchecked += (_, _) => Auto(false);
         autoBox.Children.Add(Lbl("Placement automatique")); autoBox.Children.Add(auto);
         autoBox.ToolTip = L.T("L'horloge va toute seule dans la zone la plus calme du fond d'écran");
-        options.Children.Add(hint); options.Children.Add(style); options.Children.Add(autoBox);
+        options.Children.Add(hint); options.Children.Add(autoBox);
         options.Height = 36; options.Margin = new Thickness(0, 0, 0, 8); options.HorizontalAlignment = HorizontalAlignment.Center;
 
         var col = new StackPanel(); col.Children.Add(options); col.Children.Add(row);
@@ -276,21 +269,17 @@ sealed class WidgetEditor : Window
             Panel.SetZIndex(host, d == sel ? 1 : 0);
         }
         bool clock = sel?.Type == "clock";
-        var kind = sel == null ? null : Widgets.Types.FirstOrDefault(k => k.Id == sel.Type);
-        Widgets.Styles.TryGetValue(sel?.Type ?? "", out var styles);
-        hint.Text = kind != null ? L.T(kind.Name) : items.Count == 0 ? L.T("Choisis un widget ci-dessous pour l'ajouter") : "";
+        hint.Text = clock ? L.T("Horloge") : items.Count == 0 ? L.T("Choisis un widget ci-dessous pour l'ajouter") : "";
         options.Visibility = hint.Text == "" ? Visibility.Collapsed : Visibility.Visible;
-        style.Visibility = styles != null ? Visibility.Visible : Visibility.Collapsed;
         autoBox.Visibility = clock ? Visibility.Visible : Visibility.Collapsed;
         filling = true;
-        if (styles != null) { if (styleFor != sel!.Type) { styleFor = sel.Type; style.ItemsSource = styles.Select(s => L.T(s.Name)).ToArray(); } style.SelectedIndex = Math.Clamp(sel.Style, 0, styles.Length - 1); }
         if (clock) auto.IsChecked = sel!.Auto;
         filling = false;
     }
 
     void OnKey(object s, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && !presets.IsDropDownOpen && !style.IsDropDownOpen) { Close(); e.Handled = true; return; }
+        if (e.Key == Key.Escape && !presets.IsDropDownOpen) { Close(); e.Handled = true; return; }
         if (sel == null || Keyboard.FocusedElement is ComboBox or ComboBoxItem) return;
         if (e.Key == Key.Delete) { Toggle(Widgets.Types.First(k => k.Id == sel.Type)); e.Handled = true; return; }
         var (dx, dy) = e.Key switch { Key.Left => (-1, 0), Key.Right => (1, 0), Key.Up => (0, -1), Key.Down => (0, 1), _ => (0, 0) };
