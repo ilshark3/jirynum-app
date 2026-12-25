@@ -39,7 +39,7 @@ static class Widgets
     internal static readonly Kind[] Types =
     {
         new("clock", "Horloge", "", 520, 200), new("bars", "Barres musicales", "", 640, 120),
-        new("date", "Date", "", 320, 120), new("system", "Processeur et mémoire", "", 320, 160),
+        new("date", "Date", "", 320, 120), new("system", "Processeur et mémoire", "", 320, 160), new("media", "Lecteur", "\uE768", 560, 96),
     };
 
     /// <summary>Styles proposés par type, et la taille que prend le widget quand on en change.</summary>
@@ -49,6 +49,7 @@ static class Widgets
         ["bars"] = new[] { ("Barres", 640.0, 120.0), ("Pilules", 480, 80), ("Vague", 640, 120) },
         ["date"] = new[] { ("Carte", 320.0, 120.0), ("Material", 320, 120) },
         ["system"] = new[] { ("Anneaux", 320.0, 160.0), ("Vague", 320, 120), ("Cercle", 320, 120) },
+        ["media"] = new[] { ("Classique", 560.0, 96.0), ("Ambiance", 560, 96), ("Mini", 360, 64) },
     };
     internal static Config Cfg => cfg;
     static Config cfg = null!;
@@ -66,6 +67,7 @@ static class Widgets
     {
         cfg = c;
         Core.WallpaperChanged += () => Application.Current.Dispatcher.BeginInvoke(Sync);
+        Media.Changed += () => { foreach (var x in Views) x.Second(); };
         Sync();
     }
 
@@ -151,12 +153,12 @@ static class Widgets
 
     static (Window, WidgetView) Open(WidgetDef d)
     {
-        var view = new WidgetView(d);
+        var view = new WidgetView(d) { Live = d.Type == "media" };
         // Montée hors de l'écran : Show() la met d'abord au-dessus des applis, elle ne doit jamais y être vue
         var w = new Window { Title = "Jirynum – Widget", WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ResizeMode = ResizeMode.NoResize,
             ShowInTaskbar = false, ShowActivated = false, Focusable = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000, Width = d.W, Height = d.H, Content = view };
         var h = new WindowInteropHelper(w).EnsureHandle();
-        SetLong(h, -20, (IntPtr)(GetLong(h, -20).ToInt64() | 0x80 | 0x20 | 0x8000000));      // outil (pas dans Alt+Tab), clics vers le bureau, jamais active
+        SetLong(h, -20, (IntPtr)(GetLong(h, -20).ToInt64() | 0x80L | (d.Type == "media" ? 0L : 0x20L) | 0x8000000L));      // outil (pas dans Alt+Tab), clics vers le bureau (sauf les boutons du lecteur), jamais active
         SetLong(h, -8, desk);      // propriétaire = bureau : toujours juste au-dessus de lui, même quand on clique dessus
         w.Show();
         SetWindowPos(h, new IntPtr(1), 0, 0, 0, 0, 0x13);      // sous toutes les applications
@@ -166,7 +168,7 @@ static class Widgets
     static void CloseAll() { foreach (var (w, _) in shown) try { w.Close(); } catch { } shown.Clear(); }
 
     /// <summary>Fermeture de l'application : les icônes du bureau reviennent.</summary>
-    public static void Stop() { ver++; clock?.Stop(); frames?.Stop(); Audio.Stop(); CloseAll(); Icons(false); }
+    public static void Stop() { ver++; clock?.Stop(); frames?.Stop(); Audio.Stop(); Media.Stop(); CloseAll(); Icons(false); }
 
     // ---------- Icônes du bureau ----------
     static void Icons(bool hide)
@@ -191,7 +193,7 @@ static class Widgets
     static IEnumerable<WidgetView> Views => editor != null ? editor.Views : shown.Select(s => s.View);
     static void Timers()
     {
-        if (!cfg.WidgetsOn && editor == null) { clock?.Stop(); frames?.Stop(); Audio.Stop(); return; }
+        if (!cfg.WidgetsOn && editor == null) { clock?.Stop(); frames?.Stop(); Audio.Stop(); Media.Stop(); return; }
         if (clock == null)
         {
             clock = new DispatcherTimer(); clock.Tick += (_, _) => Second();
@@ -211,6 +213,7 @@ static class Widgets
         }
         bool hidden = editor == null && (Live.DesktopHidden() || Rotation.Fullscreen());      // bureau caché ou jeu en plein écran : tout se repose
         if (!hidden && Views.Any(x => x.Def.Type == "bars")) { Audio.Start(); frames!.Start(); } else { Audio.Stop(); frames!.Stop(); }
+        if (Views.Any(x => x.Def.Type == "media")) Media.Start(); else Media.Stop();
         if (!hidden) foreach (var x in Views) x.Second();
     }
 }
@@ -296,6 +299,18 @@ sealed class WidgetView : FrameworkElement
     TextAlignment align = TextAlignment.Center;
     string seen = "";
     bool flat;      // barres déjà dessinées à plat : rien à refaire tant que rien ne joue
+    /// <summary>Sur le bureau : les boutons du lecteur répondent aux clics (pas dans l'éditeur ni les aperçus).</summary>
+    public bool Live { get => live; init { live = value; if (value) Cursor = System.Windows.Input.Cursors.Hand; } }
+    readonly bool live;
+    Rect prevR, playR, nextR;
+
+    protected override void OnMouseLeftButtonUp(System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (!live) return;
+        var q = e.GetPosition(this);
+        if (prevR.Contains(q)) Media.Previous(); else if (nextR.Contains(q)) Media.Next(); else if (playR.Contains(q)) Media.Toggle();
+        e.Handled = true;
+    }
 
     public WidgetView(WidgetDef d) { Def = d; AutomationProperties.SetName(this, L.T(Widgets.Types.FirstOrDefault(k => k.Id == d.Type)?.Name ?? d.Type)); }
 
@@ -327,7 +342,7 @@ sealed class WidgetView : FrameworkElement
     {
         var n = DateTime.Now;
         if (Def.Type == "system") Usage.Read();
-        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => Usage.Cpu + "/" + Usage.Ram + "/" + Usage.Disk, _ => "" };
+        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => Usage.Cpu + "/" + Usage.Ram + "/" + Usage.Disk, "media" => Media.Title + "|" + Media.Artist + "|" + Media.Playing + "|" + Media.Cover?.GetHashCode(), _ => "" };
         if (now == seen) return;
         seen = now; InvalidateVisual();
     }
@@ -349,6 +364,8 @@ sealed class WidgetView : FrameworkElement
             case ("bars", _): Bars(dc, w, h); break;
             case ("date", 1): DayMaterial(dc, w, h); break;
             case ("date", _): Day(dc, w, h); break;
+            case ("media", 2): MediaMini(dc, w, h); break;
+            case ("media", _): MediaRow(dc, w, h, Def.Style == 1); break;
             case ("system", 1 or 2): Gauges(dc, w, h, Def.Style == 1); break;
             case ("system", _): Card(dc, w, h); Ring(dc, new Rect(0, 0, w / 2, h), Usage.Cpu, L.T("Processeur")); Ring(dc, new Rect(w / 2, 0, w / 2, h), Usage.Ram, L.T("Mémoire")); break;
         }
@@ -437,6 +454,70 @@ sealed class WidgetView : FrameworkElement
         }
         Write(dc, pct + " %", new Rect(c.X - r * .62, c.Y - r * .17, r * 1.24, r * .34), text, FontWeights.SemiBold);
         Write(dc, name, new Rect(b.X + 8, b.Y + b.Height * .83, b.Width - 16, b.Height * .065), text2, FontWeights.Normal);
+    }
+
+    // ---------- Lecteur ----------
+    static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    void Glyph(DrawingContext dc, string g, Rect box, double size, Brush b)
+    {
+        var f = new FormattedText(g, Lang, FlowDirection.LeftToRight, new Typeface(Icons, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var r = f.BuildGeometry(new Point()).Bounds; if (r.IsEmpty) return;
+        dc.DrawText(f, new Point(box.X + (box.Width - r.Width) / 2 - r.X, box.Y + (box.Height - r.Height) / 2 - r.Y));
+    }
+    /// <summary>Une ligne de texte à taille fixe, coupée par « … » si elle dépasse.</summary>
+    void Line(DrawingContext dc, string s, double x, double y, double maxW, double size, Brush b, FontWeight weight)
+    {
+        if (maxW < 8 || s == "") return;
+        var f = new FormattedText(s, Lang, FlowDirection.LeftToRight, new Typeface(face, FontStyles.Normal, weight, FontStretches.Normal), size, b, VisualTreeHelper.GetDpi(this).PixelsPerDip)
+            { MaxTextWidth = maxW, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
+        dc.DrawText(f, new Point(x, y));
+    }
+    void Thumb(DrawingContext dc, Rect r, double radius)
+    {
+        dc.DrawRoundedRectangle(track, null, r, radius, radius);
+        if (Media.Cover is not { } c) { Glyph(dc, "\uE8D6", r, r.Height * .42, text2); return; }
+        dc.PushClip(new RectangleGeometry(r, radius, radius));
+        double k = Math.Max(r.Width / c.Width, r.Height / c.Height), cw = c.Width * k, ch = c.Height * k;      // remplit la case, comme une pochette rognée
+        dc.DrawImage(c, new Rect(r.X + (r.Width - cw) / 2, r.Y + (r.Height - ch) / 2, cw, ch));
+        dc.Pop();
+    }
+
+    /// <summary>Pochette, titre et artiste, puis précédent / lecture / suivant. Ambiance : la pochette floutée en fond.</summary>
+    void MediaRow(DrawingContext dc, double w, double h, bool ambient)
+    {
+        double k = h / 44, m = 8 * k, rad = Math.Min(h / 2, corner / 30 * h);
+        if (ambient && Media.Blur is { } bl)
+        {
+            dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h), rad, rad));
+            double s = Math.Max(w / bl.Width, h / bl.Height);
+            dc.DrawImage(bl, new Rect((w - bl.Width * s) / 2, (h - bl.Height * s) / 2, bl.Width * s, bl.Height * s));
+            dc.DrawRectangle(B(p.Base, .52), null, new Rect(0, 0, w, h));
+            dc.Pop();
+        }
+        else Card(dc, w, h);
+        double th = 28 * k; Thumb(dc, new Rect(m + 4 * k, (h - th) / 2, th, th), Math.Min(th / 2, corner * k));
+        double bs = Math.Min(26 * k, w * .1), gap = 4 * k, right = w - m - 4 * k;
+        nextR = new Rect(right - bs, (h - bs) / 2, bs, bs); playR = new Rect(nextR.X - gap - bs, nextR.Y, bs, bs); prevR = new Rect(playR.X - gap - bs, nextR.Y, bs, bs);
+        var fillB = B(p.Surface1, .6);
+        foreach (var r in new[] { prevR, playR, nextR }) dc.DrawRoundedRectangle(fillB, null, r, Math.Min(bs / 2, corner * k), Math.Min(bs / 2, corner * k));
+        Glyph(dc, "\uE892", prevR, bs * .3, text2); Glyph(dc, Media.Playing ? "\uE769" : "\uE768", playR, bs * .36, text); Glyph(dc, "\uE893", nextR, bs * .3, text2);
+        double tx = m + 4 * k + th + 8 * k, tw = prevR.X - 8 * k - tx;
+        bool none = Media.Title == "";
+        bool one = Media.Artist == "";
+        Line(dc, none ? L.T("Rien en lecture") : Media.Title, tx, one ? h / 2 - 7 * k : h / 2 - 13 * k, tw, 10.5 * k, text, FontWeights.Bold);
+        Line(dc, Media.Artist, tx, h / 2 + 1.5 * k, tw, 9 * k, text2, FontWeights.Bold);
+    }
+
+    /// <summary>Pilule : pochette ronde et titre ; un clic n'importe où lance ou met en pause.</summary>
+    void MediaMini(DrawingContext dc, double w, double h)
+    {
+        Card(dc, w, h);
+        double inset = h * .15, th = h - 2 * inset, rad = Math.Min(h / 2, corner / 30 * h);
+        Thumb(dc, new Rect(inset, inset, th, th), Math.Max(4, Math.Min(th / 2, rad - inset)));
+        prevR = nextR = Rect.Empty; playR = new Rect(0, 0, w, h);
+        double tx = inset + th + h * .22, size = h * .34;
+        string s = Media.Title == "" ? L.T("Rien en lecture") : Media.Artist == "" ? Media.Title : Media.Title + " · " + Media.Artist;
+        Line(dc, s, tx, (h - size * 1.33) / 2, w - tx - h * .3, size, Media.Playing || Media.Title == "" ? text : text2, FontWeights.Bold);
     }
 
     // ---------- Styles d'après Serpantinum (mêmes proportions, redessinés ici) ----------
