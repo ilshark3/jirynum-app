@@ -342,7 +342,7 @@ sealed class WidgetView : FrameworkElement
     {
         var n = DateTime.Now;
         if (Def.Type == "system") Usage.Read();
-        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => Usage.Cpu + "/" + Usage.Ram + "/" + Usage.Disk, "media" => Media.Title + "|" + Media.Artist + "|" + Media.Playing + "|" + Media.Cover?.GetHashCode(), _ => "" };
+        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => Usage.Cpu + "/" + Usage.Ram + "/" + Usage.Disk, "media" => Media.Title + "|" + Media.Artist + "|" + Media.Playing + "|" + Media.Cover?.GetHashCode() + "|" + (int)Media.Position.TotalSeconds, _ => "" };
         if (now == seen) return;
         seen = now; InvalidateVisual();
     }
@@ -503,9 +503,18 @@ sealed class WidgetView : FrameworkElement
         Glyph(dc, "\uE892", prevR, bs * .3, text2); Glyph(dc, Media.Playing ? "\uE769" : "\uE768", playR, bs * .36, text); Glyph(dc, "\uE893", nextR, bs * .3, text2);
         double tx = m + 4 * k + th + 8 * k, tw = prevR.X - 8 * k - tx;
         bool none = Media.Title == "";
-        bool one = Media.Artist == "";
-        Line(dc, none ? L.T("Rien en lecture") : Media.Title, tx, one ? h / 2 - 7 * k : h / 2 - 13 * k, tw, 10.5 * k, text, FontWeights.Bold);
-        Line(dc, Media.Artist, tx, h / 2 + 1.5 * k, tw, 9 * k, text2, FontWeights.Bold);
+        bool timed = Media.Length.TotalSeconds >= 1, one = Media.Artist == "" && !timed;
+        double y = timed ? -3 * k : 0;      // la barre de progression prend le bas
+        Line(dc, none ? L.T("Rien en lecture") : Media.Title, tx, (one ? h / 2 - 7 * k : h / 2 - 13 * k) + y, tw, 10.5 * k, text, FontWeights.Bold);
+        if (!timed) { Line(dc, Media.Artist, tx, h / 2 + 1.5 * k, tw, 9 * k, text2, FontWeights.Bold); return; }
+        static string T(TimeSpan x) => x.TotalHours >= 1 ? x.ToString(@"h\:mm\:ss") : x.ToString(@"m\:ss");
+        var pos = Media.Position; string time = T(pos) + " / " + T(Media.Length);
+        var tf = new FormattedText(time, Lang, FlowDirection.LeftToRight, new Typeface(face, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), 8 * k, text2, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        dc.DrawText(tf, new Point(tx + tw - tf.Width, h / 2 + 2.5 * k + y));
+        Line(dc, Media.Artist, tx, h / 2 + 1.5 * k + y, tw - tf.Width - 6 * k, 9 * k, text2, FontWeights.Bold);
+        double by = h / 2 + 13.5 * k, bh = Math.Max(2, 2.5 * k), f = Math.Clamp(pos.TotalSeconds / Media.Length.TotalSeconds, 0, 1);
+        dc.DrawRoundedRectangle(track, null, new Rect(tx, by, tw, bh), bh / 2, bh / 2);
+        if (f > 0) dc.DrawRoundedRectangle(accent, null, new Rect(tx, by, Math.Max(bh, tw * f), bh), bh / 2, bh / 2);
     }
 
     /// <summary>Pilule : pochette ronde et titre ; un clic n'importe où lance ou met en pause.</summary>

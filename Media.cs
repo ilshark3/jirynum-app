@@ -17,6 +17,11 @@ static class Media
     public static string Artist { get; private set; } = "";
     public static bool Playing { get; private set; }
     public static BitmapSource? Cover { get; private set; }
+    static TimeSpan pos, len; static DateTimeOffset posAt;
+    /// <summary>Durée du morceau ; zéro si le lecteur ne la donne pas.</summary>
+    public static TimeSpan Length => len;
+    /// <summary>Position, avancée depuis la dernière mise à jour du lecteur quand ça joue.</summary>
+    public static TimeSpan Position { get { var p = pos + (Playing && posAt != default ? DateTimeOffset.Now - posAt : TimeSpan.Zero); return p < TimeSpan.Zero ? TimeSpan.Zero : p > len ? len : p; } }
     /// <summary>Pochette réduite à quelques points : étirée, elle donne un fond flou sans effet coûteux.</summary>
     public static BitmapSource? Blur { get; private set; }
     /// <summary>Quelque chose a changé : les widgets se redessinent (fil de l'interface).</summary>
@@ -40,7 +45,7 @@ static class Media
     {
         if (manager == null) return;
         Detach(); manager = null;      // les abonnements du gestionnaire partent avec lui
-        Title = Artist = ""; Playing = false; Cover = Blur = null;
+        Title = Artist = ""; Playing = false; Cover = Blur = null; pos = len = TimeSpan.Zero; posAt = default;
     }
 
     public static void Toggle() => Try(s => s.TryTogglePlayPauseAsync());
@@ -62,29 +67,38 @@ static class Media
         {
             session.MediaPropertiesChanged += OnProps;
             session.PlaybackInfoChanged += OnPlayback;
+            session.TimelinePropertiesChanged += OnTimeline;
         }
         Read();
     }
     static void Detach()
     {
         if (session == null) return;
-        session.MediaPropertiesChanged -= OnProps; session.PlaybackInfoChanged -= OnPlayback; session = null;
+        session.MediaPropertiesChanged -= OnProps; session.PlaybackInfoChanged -= OnPlayback; session.TimelinePropertiesChanged -= OnTimeline; session = null;
     }
     static void OnProps(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) => Ui(Read);
+    static void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e) => Ui(() => { Timeline(); Changed?.Invoke(); });
+    static void Timeline()
+    {
+        var tl = session?.GetTimelineProperties();
+        if (tl == null) { pos = len = TimeSpan.Zero; posAt = default; return; }
+        len = tl.EndTime - tl.StartTime; pos = tl.Position - tl.StartTime; posAt = tl.LastUpdatedTime;
+    }
     static void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) => Ui(() =>
     {
         Playing = session?.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-        Changed?.Invoke();
+        Timeline(); Changed?.Invoke();
     });
 
     static async void Read()
     {
         int v = ++ver;
         var s = session;
-        if (s == null) { Title = Artist = ""; Playing = false; Cover = Blur = null; Changed?.Invoke(); return; }
+        if (s == null) { Title = Artist = ""; Playing = false; Cover = Blur = null; Timeline(); Changed?.Invoke(); return; }
         try
         {
             Playing = s.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            Timeline();
             var p = await s.TryGetMediaPropertiesAsync();
             if (v != ver) return;
             Title = p?.Title ?? ""; Artist = p?.Artist ?? "";
