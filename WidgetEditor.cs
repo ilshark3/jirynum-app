@@ -93,11 +93,7 @@ sealed class WidgetEditor : Window
         style.SelectionChanged += (_, _) =>
         {
             if (filling || sel == null || style.SelectedIndex < 0) return;
-            sel.Style = style.SelectedIndex;
-            var (_, w, h) = Widgets.Styles[sel.Type][sel.Style];      // chaque style a sa forme : la fleur est ronde, la pilule basse
-            sel.X += (sel.W - w) / 2; sel.Y += (sel.H - h) / 2; sel.W = w; sel.H = h;
-            var r = Widgets.Clamp(sel.Rect); sel.X = r.X; sel.Y = r.Y;
-            Widgets.Save(); Layout();
+            SetStyle(sel, style.SelectedIndex);
         };
         AutomationProperties.SetName(auto, L.T("Placement automatique"));
         void Auto(bool on) { if (filling || sel == null) return; if (!on) Fix(sel); sel.Auto = on; Widgets.Save(); Layout(); }
@@ -171,7 +167,7 @@ sealed class WidgetEditor : Window
         else
         {
             var a = Widgets.Area;
-            defs.Add(sel = new WidgetDef { Type = kind.Id, W = kind.W, H = kind.H, X = Math.Round(a.X + (a.Width - kind.W) / 2), Y = Math.Round(a.Y + (a.Height - kind.H) / 2) });      // au centre, prêt à être glissé
+            defs.Add(sel = new WidgetDef { Type = kind.Id, Style = kind.Id == "media" ? 1 : 0, W = kind.W, H = kind.H, X = Math.Round(a.X + (a.Width - kind.W) / 2), Y = Math.Round(a.Y + (a.Height - kind.H) / 2) });      // au centre, prêt à être glissé
         }
         Widgets.Save(); Build();
     }
@@ -184,8 +180,35 @@ sealed class WidgetEditor : Window
         var grip = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, -18, -18), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Cursor = Cursors.SizeNWSE, BorderBrush = Brushes.White, BorderThickness = new Thickness(2), ToolTip = L.T("Changer la taille") };
         grip.SetResourceReference(Border.BackgroundProperty, "WsAccent");
         var host = new Grid { Background = Brushes.Transparent, Cursor = Cursors.SizeAll, Children = { view, frame, grip } };
+        // Sur le widget choisi : ‹ style › au-dessus de lui, et la molette fait défiler les styles
+        if (Widgets.Styles.TryGetValue(d.Type, out var styles))
+        {
+            var prev = MainWindow.IconButton("\uE76B", "Style précédent"); var next = MainWindow.IconButton("\uE76C", "Style suivant");
+            prev.Width = next.Width = 36; prev.Height = next.Height = 32;
+            prev.Click += (_, _) => SetStyle(d, (d.Style + styles.Length - 1) % styles.Length);
+            next.Click += (_, _) => SetStyle(d, (d.Style + 1) % styles.Length);
+            var name = new TextBlock { MinWidth = 96, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var chip = new Border { Padding = new Thickness(4, 2, 4, 2), CornerRadius = new CornerRadius(18), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Arrow,
+                Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { prev, name, next } } };
+            chip.SetResourceReference(Border.BackgroundProperty, "WsPanel");
+            chip.MouseLeftButtonDown += (_, x) => x.Handled = true;      // pas de glisser depuis la pastille
+            AutomationProperties.SetName(chip, L.T("Style du widget"));
+            host.Children.Add(chip);
+            host.MouseWheel += (_, x) => { if (sel != d) return; SetStyle(d, (d.Style + (x.Delta < 0 ? 1 : styles.Length - 1)) % styles.Length); x.Handled = true; };
+        }
         cv.Children.Add(host); items.Add((d, view, host, frame));
         Drag(host, d, false); Drag(grip, d, true);
+    }
+
+    /// <summary>Change le style d'un widget : il prend la forme de ce style, centré sur sa place.</summary>
+    void SetStyle(WidgetDef d, int s)
+    {
+        if (!Widgets.Styles.TryGetValue(d.Type, out var styles) || s < 0 || s >= styles.Length || s == d.Style) return;
+        d.Style = s;
+        var (_, w, h) = styles[s];      // chaque style a sa forme : la fleur est ronde, la pilule basse
+        d.X += (d.W - w) / 2; d.Y += (d.H - h) / 2; d.W = w; d.H = h;
+        var r = Widgets.Clamp(d.Rect); d.X = r.X; d.Y = r.Y;
+        Widgets.Save(); Layout();
     }
 
     /// <summary>Glisser (déplacer) ou tirer la poignée (agrandir), aligné sur la grille si elle est active.</summary>
@@ -244,6 +267,12 @@ sealed class WidgetEditor : Window
             view.Paint(theme, map?.Mean(r) ?? 0, r);
             var vis = d == sel ? Visibility.Visible : Visibility.Hidden;
             frame.Visibility = host.Children[2].Visibility = vis;
+            if (host.Children.Count > 3 && host.Children[3] is Border { Child: StackPanel { Children: [_, TextBlock name, _] } } chip)
+            {
+                chip.Visibility = vis;
+                name.Text = L.T(Widgets.Styles[d.Type][Math.Clamp(d.Style, 0, Widgets.Styles[d.Type].Length - 1)].Name);
+                chip.Margin = r.Y - Widgets.Area.Y < 56 ? new Thickness(-200, r.Height + 14, -200, -56) : new Thickness(-200, -54, -200, 0);      // en haut de l'écran : en dessous
+            }
             Panel.SetZIndex(host, d == sel ? 1 : 0);
         }
         bool clock = sel?.Type == "clock";
