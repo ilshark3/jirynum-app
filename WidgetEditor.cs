@@ -179,7 +179,7 @@ sealed class WidgetEditor : Window
         else
         {
             var a = Widgets.Area;
-            defs.Add(sel = new WidgetDef { Type = kind.Id, Style = kind.Id == "media" ? 1 : 0, W = kind.W, H = kind.H, X = Math.Round(a.X + (a.Width - kind.W) / 2), Y = Math.Round(a.Y + (a.Height - kind.H) / 2) });      // au centre, prêt à être glissé
+            defs.Add(sel = new WidgetDef { Type = kind.Id, Style = kind.Id switch { "media" => 1, "weather" => 2, _ => 0 }, W = kind.W, H = kind.H, X = Math.Round(a.X + (a.Width - kind.W) / 2), Y = Math.Round(a.Y + (a.Height - kind.H) / 2) });      // au centre, prêt à être glissé
         }
         Widgets.Save(); Build();
     }
@@ -208,6 +208,17 @@ sealed class WidgetEditor : Window
                 var side = MainWindow.IconButton("\uE7AD", "Changer de côté (bas, gauche, haut, droite)"); side.Width = 36; side.Height = 32;
                 side.Click += (_, _) => { Widgets.Turn(d); Widgets.Save(); Layout(); };
                 ((StackPanel)chip.Child).Children.Insert(3, side);
+            }
+            if (d.Type == "weather")
+            {
+                var city = MainWindow.IconButton("\uE707", "Ville pour la météo"); city.Width = 36; city.Height = 32;
+                city.Click += async (_, _) =>
+                {
+                    var say = await Weather.Choose(this, cfg);
+                    if (say == null) return;
+                    if (say == "") { Widgets.Save(); Weather.Tick(cfg); view.InvalidateVisual(); } else { hint.Text = say; optBox.Visibility = Visibility.Visible; }
+                };
+                ((StackPanel)chip.Child).Children.Insert(3, city);
             }
             chip.SetResourceReference(Border.BackgroundProperty, "WsPanel");
             chip.MouseLeftButtonDown += (_, x) => x.Handled = true;      // pas de glisser depuis la pastille

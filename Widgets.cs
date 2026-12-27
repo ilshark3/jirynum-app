@@ -48,7 +48,7 @@ static class Widgets
     internal static readonly Kind[] Types =
     {
         new("clock", "Horloge", "", 520, 200), new("bars", "Barres musicales", "", 640, 120),
-        new("date", "Date", "", 320, 120), new("system", "Système", "", 320, 230), new("media", "Lecteur", "\uE768", 560, 96), new("weather", "Météo", "\uE753", 280, 100),
+        new("date", "Date", "", 320, 120), new("system", "Système", "", 320, 230), new("media", "Lecteur", "\uE768", 560, 96), new("weather", "Météo", "\uE753", 340, 200),
     };
 
     /// <summary>Styles proposés par type, et la taille que prend le widget quand on en change.</summary>
@@ -58,7 +58,7 @@ static class Widgets
         ["bars"] = new[] { ("Barres", 640.0, 120.0), ("Barres en vague", 640, 120), ("Vague", 640, 120) },
         ["date"] = new[] { ("Carte", 320.0, 120.0), ("Material", 320, 120) },
         ["system"] = new[] { ("Carte", 320.0, 230.0), ("Vague", 320, 320), ("Cercle", 320, 320), ("Courbe", 370, 270) },
-        ["weather"] = new[] { ("Simple", 280.0, 100.0), ("Détaillé", 420, 120) },
+        ["weather"] = new[] { ("Simple", 280.0, 100.0), ("Détaillé", 420, 120), ("Ciel", 340, 200) },
         ["media"] = new[] { ("Classique", 560.0, 96.0), ("Ambiance", 560, 96), ("Mini", 360, 64), ("Pochette", 320, 320) },
     };
     internal static Config Cfg => cfg;
@@ -285,14 +285,15 @@ static class Widgets
         }
         bool hidden = editor == null && !Overlay.Shown && (Live.DesktopHidden() || Rotation.Fullscreen());      // bureau caché ou jeu en plein écran : tout se repose
         bool bars = !hidden && Views.Any(x => x.Def.Type == "bars");
+        if (!hidden) foreach (var x in Views) x.Tint();
         if (bars) Audio.Start(); else Audio.Stop();
-        if (bars || !hidden && Motion.On && Views.Any(x => x.Def.Type == "system" || x.Waves)) frames!.Start(); else { frames!.Stop(); Sync60(false); }
+        if (bars || !hidden && Motion.On && Views.Any(x => x.Def.Type == "system" || x.Waves || x.Fading || x.Falls)) frames!.Start(); else { frames!.Stop(); Sync60(false); }
         if (hidden)      // les barres se posent au lieu de rester figées en l'air, et le retour au bureau est vu tout de suite
         {
             foreach (var x in Views) if (x.Def.Type == "bars") x.Frame();
             clock.Interval = TimeSpan.FromMilliseconds(250);
         }
-        if (Views.Any(x => x.Def.Type == "media")) Media.Start(); else Media.Stop();
+        if (Views.Any(x => x.Def.Type == "media" || cfg.WidgetCover && x.Def.Type == "bars")) Media.Start(); else Media.Stop();
         if (Views.Any(x => x.Def.Type == "weather")) Weather.Tick(cfg);
         if (!hidden) foreach (var x in Views) x.Second();
     }
@@ -405,31 +406,57 @@ sealed class WidgetView : FrameworkElement
         if (!live) return;
         Press(e.GetPosition(this)); e.Handled = true;
     }
-    /// <summary>Bouton du lecteur sous ce point.</summary>
-    internal void Press(Point q) { if (prevR.Contains(q)) Media.Previous(); else if (nextR.Contains(q)) Media.Next(); else if (playR.Contains(q)) Media.Toggle(); }
+    bool OnLine(Point q) => !lineAt.IsEmpty && lineAt.Width > 8 && q.X >= lineAt.X - 4 && q.X <= lineAt.Right + 4 && Math.Abs(q.Y - lineAt.Y - lineAt.Height / 2) <= Math.Max(8, lineAt.Height / 2);
+
+    [DllImport("user32")] static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
+    int wheel;
+    /// <summary>Molette sur le lecteur : le volume, par les touches de volume de Windows (son indicateur s'affiche).</summary>
+    protected override void OnMouseWheel(System.Windows.Input.MouseWheelEventArgs e)
+    {
+        if (!live) return;
+        e.Handled = true; wheel += e.Delta;
+        for (; Math.Abs(wheel) >= 120; wheel -= 120 * Math.Sign(wheel)) { byte k = (byte)(wheel > 0 ? 0xAF : 0xAE); keybd_event(k, 0, 0, IntPtr.Zero); keybd_event(k, 0, 2, IntPtr.Zero); }
+    }
+    /// <summary>Bouton du lecteur, ou endroit de la progression, sous ce point.</summary>
+    internal void Press(Point q) { if (prevR.Contains(q)) Media.Previous(); else if (nextR.Contains(q)) Media.Next(); else if (OnLine(q)) Media.Seek((q.X - lineAt.X) / lineAt.Width); else if (playR.Contains(q)) Media.Toggle(); }
 
     public WidgetView(WidgetDef d) { Def = d; AutomationProperties.SetName(this, L.T(Widgets.Types.FirstOrDefault(k => k.Id == d.Type)?.Name ?? d.Type)); }
 
     static Brush B(Color c, double a = 1) { var b = new SolidColorBrush(c) { Opacity = a }; b.Freeze(); return b; }
+    // Barres et lecteur : la couleur de la pochette, en fondu d'un morceau à l'autre
+    Color goal, shade, before; long tintAt; double lastMean; Rect lastAt;
+    public bool Fading => shade != goal;
+    Color Goal(Theme x) => Widgets.Cfg.WidgetCover && Def.Type is "bars" or "media" && (Def.Palette ?? Widgets.Cfg.WidgetPalette) == 0 && Media.Tint is { } c ? c : x.Accent;
+    Color Fade(Color g)
+    {
+        long n = Environment.TickCount64;
+        if (t == null || !Motion.On || Def.Type is not ("bars" or "media")) return goal = shade = g;
+        if (g != goal) { before = shade; goal = g; tintAt = n; }
+        double f = Math.Min(1, (n - tintAt) / 700.0); f = f * f * (3 - 2 * f);
+        byte L(byte a, byte b) => (byte)Math.Round(a + (b - a) * f);
+        return shade = f >= 1 ? goal : Color.FromRgb(L(before.R, goal.R), L(before.G, goal.G), L(before.B, goal.B));
+    }
+    public void Tint() { if (t != null && (Fading || Goal(t) != goal)) Paint(t, lastMean, lastAt); }
+
     public void Paint(Theme theme, double mean, Rect r)
     {
-        var cf = Widgets.Cfg;
+        var cf = Widgets.Cfg; (lastMean, lastAt) = (mean, r); var tone = Fade(Goal(theme));
         double c = r.X + r.Width / 2, w = SystemParameters.PrimaryScreenWidth;
         var side = c < w / 3 ? TextAlignment.Left : c > w * 2 / 3 ? TextAlignment.Right : TextAlignment.Center;      // près d'un bord, l'heure s'y aligne
 
         var a = Widgets.Area;
         wall = Desk && Math.Abs(Def.Side switch { 1 => r.Y - a.Y, 2 => r.X - a.X, 3 => r.Right - a.Right, _ => r.Bottom - a.Bottom }) < 2;
-        var now = (theme.Accent, theme.Font.Source, mean < .5, side, (Def.Style, Def.Hide, Def.Side, wall), (Def.Palette ?? cf.WidgetPalette, Def.Fill ?? cf.WidgetFill, Def.Radius ?? cf.WidgetRadius, Def.Font ?? cf.WidgetFont));
+        var now = (tone, theme.Font.Source, mean < .5, side, (Def.Style, Def.Hide, Def.Side, wall), (Def.Palette ?? cf.WidgetPalette, Def.Fill ?? cf.WidgetFill, Def.Radius ?? cf.WidgetRadius, Def.Font ?? cf.WidgetFont));
         if (t != null && now.Equals(drawnAs)) return;      // rien n'a changé pour lui : il n'est pas redessiné
         drawnAs = now; t = theme; align = side;
-        p = WidgetColors.Of(Def.Palette ?? cf.WidgetPalette, t.Accent);
+        p = WidgetColors.Of(Def.Palette ?? cf.WidgetPalette, tone);
         fill = Math.Clamp(Def.Fill ?? cf.WidgetFill, 0, 100) / 100.0; corner = Math.Clamp(Def.Radius ?? cf.WidgetRadius, 0, 24);
         face = (Def.Font ?? cf.WidgetFont) == 1 ? new FontFamily(t.Font.Source.Replace("Variable Text", "Variable Display")) : new FontFamily("Cascadia Mono, Consolas");
         light = mean < .5; bare = fill < .3;      // presque sans fond : le texte prend l'encre du fond d'écran pour rester lisible
         panel = B(p.Surface0, fill); text = B(bare ? Theme.Ink(p.Text, light) : p.Text); text2 = B(bare ? Theme.Ink(p.Sub, light) : p.Sub);
         Color K(Color x) => bare ? Theme.Ink(x, light) : x;
         accent = B(K(p.Blue)); track = B(p.Surface1); mauve = B(K(p.Mauve)); teal = B(K(p.Teal)); peach = B(K(p.Peach)); sep = B(p.Surface2, .7); onAccent = B(p.Base);
-        ink = B(Theme.Ink(t.Accent, light)); onText = B(p.Text); onText2 = B(p.Sub); onBlue = B(p.Blue);
+        ink = B(Theme.Ink(tone, light)); onText = B(p.Text); onText2 = B(p.Sub); onBlue = B(p.Blue);
         Mix(); flat = false; InvalidateVisual();
     }
 
@@ -437,6 +464,8 @@ sealed class WidgetView : FrameworkElement
     public bool Frame()
     {
         if (Def.Type == "system") { if (Motion.On) Flow(); return false; }
+        if (Def.Type is "bars" or "media") Tint();
+        if (Def.Type == "weather") { if (Falls) Fall(); return false; }
         if (Def.Type == "media") { if (Motion.On && Waves) Ripple(); return false; }
         if (Def.Type != "bars") return false;
         bool still = Audio.Levels.All(v => v < .01f);
@@ -446,9 +475,9 @@ sealed class WidgetView : FrameworkElement
     }
     public void Second()
     {
-        var n = DateTime.Now;
+        var n = DateTime.Now; Tint();
         if (Def.Type == "system") { Usage.Read(); Feed(); }
-        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => string.Join("/", Usage.Values.Take(4)) + (Def.Style == 3 ? "/" + Usage.At : ""), "media" => Media.Title + "|" + Media.Artist + "|" + Media.Playing + "|" + Media.Cover?.GetHashCode() + "|" + (int)Media.Position.TotalSeconds, "weather" => Weather.Temp + "|" + Weather.Code + "|" + Weather.Day + "|" + Widgets.Cfg.WeatherPlace, _ => "" };
+        var now = Def.Type switch { "clock" => n.ToString(Def.Style == 1 ? "HHmmss" : "yyyyMMddHHmm"), "date" => n.ToString("yyyyMMdd"), "system" => string.Join("/", Usage.Values.Take(4)) + (Def.Style == 3 ? "/" + Usage.At : ""), "media" => Media.Title + "|" + Media.Artist + "|" + Media.Playing + "|" + Media.Cover?.GetHashCode() + "|" + (int)Media.Position.TotalSeconds, "weather" => Weather.Temp + "|" + Weather.Code + "|" + Weather.Day + "|" + Weather.At + "|" + Widgets.Cfg.WeatherPlace, _ => "" };
         if (now == seen) return;
         seen = now; InvalidateVisual();
     }
@@ -457,6 +486,7 @@ sealed class WidgetView : FrameworkElement
     {
         double w = ActualWidth, h = ActualHeight;
         if (t == null || w < 8 || h < 8) return;
+        lineAt = Rect.Empty;
         switch (Def.Type, Def.Style)
         {
             case ("clock", 1): Flower(dc, w, h); break;
@@ -473,6 +503,7 @@ sealed class WidgetView : FrameworkElement
                 dc.Pop(); break;
             case ("date", 1): Carded(dc, w, h, w < h * 1.5 ? 0 : 2.2, DayMaterial); break;
             case ("date", _): Carded(dc, w, h, w < h * 1.5 ? 0 : 2.2, Day); break;
+            case ("weather", 2): SkyCard(dc, w, h); break;
             case ("weather", _): Carded(dc, w, h, 2, Forecast); break;
             case ("media", 2): MediaMini(dc, w, h); break;
             case ("media", 3): MediaCover(dc, w, h); break;
@@ -762,14 +793,15 @@ sealed class WidgetView : FrameworkElement
 
     // ---------- Météo ----------
     /// <summary>Icône météo dessinée : soleil (ou lune la nuit), nuage, pluie, neige, orage, brouillard.</summary>
-    void Sky(DrawingContext dc, string kind, Rect b)
+    void Sky(DrawingContext dc, string kind, Rect b, bool? sun = null, bool own = false)
     {
+        var (text, text2, accent, peach) = own ? (White, White, White, Gold) : (this.text, this.text2, this.accent, this.peach);      // « own » : sur un ciel dessiné, pas aux couleurs du fond d'écran
         double s = Math.Min(b.Width, b.Height); var o = new Point(b.X + (b.Width - s) / 2, b.Y + (b.Height - s) / 2);
         Point P(double x, double y) => new(o.X + x * s, o.Y + y * s);
         Pen Ln(Brush br, double wd) => new(br, wd * s) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         void Sun(double cx, double cy, double r)
         {
-            if (!Weather.Day) { dc.DrawGeometry(text, null, new CombinedGeometry(GeometryCombineMode.Exclude, new EllipseGeometry(P(cx, cy), r * s * 1.2, r * s * 1.2), new EllipseGeometry(P(cx + r * .7, cy - r * .5), r * s, r * s))); return; }
+            if (!(sun ?? Weather.Day)) { dc.DrawGeometry(text, null, new CombinedGeometry(GeometryCombineMode.Exclude, new EllipseGeometry(P(cx, cy), r * s * 1.2, r * s * 1.2), new EllipseGeometry(P(cx + r * .7, cy - r * .5), r * s, r * s))); return; }
             dc.DrawEllipse(peach, null, P(cx, cy), r * s, r * s);
             for (int i = 0; i < 8; i++) { double a = i * Math.PI / 4; dc.DrawLine(Ln(peach, .05), P(cx + Math.Cos(a) * r * 1.45, cy + Math.Sin(a) * r * 1.45), P(cx + Math.Cos(a) * r * 1.85, cy + Math.Sin(a) * r * 1.85)); }
         }
@@ -799,6 +831,65 @@ sealed class WidgetView : FrameworkElement
                     z.Freeze(); dc.DrawGeometry(peach, null, z);
                 }
                 break;
+        }
+    }
+
+    static readonly Brush White = B(Colors.White), White2 = B(Colors.White, .78), Gold = B(Color.FromRgb(255, 214, 120));
+    /// <summary>Le ciel du moment, avec ses propres couleurs (rien n'est pris au fond d'écran) : température, ville, et les jours suivants s'il y a la place.</summary>
+    void SkyCard(DrawingContext dc, double w, double h)
+    {
+        var cf = Widgets.Cfg; bool lost = cf.WeatherCity == "", day = Weather.Day; var (icon, desc) = Weather.Describe(Weather.Code);
+        double k = Math.Clamp(Math.Min(w / 340, h / 200), .6, 1.6), m = 16 * k, rad = Math.Min(Math.Min(w, h) / 2, corner / 30 * 96 * k), wide = w - 2 * m;
+        var (a, b) = icon switch
+        {
+            "clear" or "part" => day ? (0x3B82BD, 0x1D5A96) : (0x232D57, 0x0E1430), "rain" => (0x4A6178, 0x2B3D50), "snow" => (0x6C8299, 0x4C6078),
+            "storm" => (0x44466A, 0x22233A), "fog" => (0x6A747E, 0x4C555E), _ => day ? (0x5F7284, 0x405264) : (0x333E4E, 0x1A212C),
+        };
+        static Color C(int v) => Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v);
+        var back = new LinearGradientBrush(C(a), C(b), 90); back.Freeze(); var clip = new RectangleGeometry(Box(0, 0, w, h), rad, rad);
+        dc.DrawRoundedRectangle(back, null, Box(0, 0, w, h), rad, rad);
+        fallAt = new Size(w, h); DrawFall(icon, k); dc.PushClip(clip); dc.DrawDrawing(fall); dc.Pop();
+        void Left(string s, double y, double size, Brush br) => Line(dc, s, m, y, wide, size, br, FontWeights.Bold);
+        if (lost)
+        {
+            double q = Math.Max(1, Math.Min(16 * k, wide / 12.5)); if (h >= 110 * k) Sky(dc, "part", Box(m, m * .6, 48 * k, 48 * k), true, true);
+            Left(L.T("Choisis une ville"), h - m - q * 2.5, q, White); Left(L.T("Paramètres › Widgets"), h - m - q * 1.1, q * .85, White2);
+            return;
+        }
+        double ic = 60 * k; if (wide >= ic + 105 * k) Sky(dc, icon, Box(w - m - ic, m * .5, ic, ic), null, true);
+        Left(Weather.Temp is { } v ? Math.Round(v).ToString(Lang) + "°" : "–°", m * .55, 46 * k, White);
+        double y = m * .55 + 52 * k;
+        if (h >= y + 24 * k) Left(L.T(desc), y, 14 * k, White); if (h >= y + 46 * k) Left(cf.WeatherPlace.Split(',')[0], y + 19 * k, 12 * k, White2);
+        var days = Weather.Days.Where(d => d.Day.Date > DateTime.Today).Take(Math.Max(0, (int)(wide / (48 * k)))).ToList(); double top = h - m * .8 - 70 * k;
+        if (days.Count == 0 || top < y + 36 * k) return;
+        double step = wide / days.Count;
+        for (int i = 0; i < days.Count; i++)
+        {
+            var d = days[i]; double cx = m + step * (i + .5);
+            void Mid(string s, double at, double size, Brush br) { var f = Txt(s, size, br); dc.DrawText(f, new Point(cx - f.Width / 2, at)); }
+            Mid(d.Day.ToString("ddd", Lang).TrimEnd('.'), top, 11 * k, White2); Sky(dc, Weather.Describe(d.Code).Icon, Box(cx - 13 * k, top + 13 * k, 26 * k, 26 * k), true, true);
+            Mid(Math.Round(d.Max) + "°", top + 40 * k, 12.5 * k, White); Mid(Math.Round(d.Min) + "°", top + 55 * k, 11 * k, White2);
+        }
+    }
+    // Pluie et neige qui tombent : seul ce calque est redessiné, 30 fois par seconde
+    readonly DrawingGroup fall = new(); Size fallAt; double fell;
+    public bool Falls => Motion.On && Def is { Type: "weather", Style: 2 } && Weather.Describe(Weather.Code).Icon is "rain" or "snow" or "storm" && Widgets.Cfg.WeatherCity != "";
+    void Fall()
+    {
+        long n = Environment.TickCount64; if (n - framed < 30) return;
+        fell += Math.Min(n - framed, 100) / 1000.0; framed = n; DrawFall(Weather.Describe(Weather.Code).Icon, Math.Clamp(Math.Min(fallAt.Width / 340, fallAt.Height / 200), .6, 1.6));
+    }
+    static readonly Brush Rain = B(Colors.White, .28), Flake = B(Colors.White, .5);
+    void DrawFall(string icon, double k)
+    {
+        using var dc = fall.Open(); var (w, h) = (fallAt.Width, fallAt.Height); bool snow = icon == "snow";
+        if (!snow && icon is not ("rain" or "storm") || Widgets.Cfg.WeatherCity == "") return;
+        var pen = new Pen(Rain, 1.4 * k) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }; pen.Freeze();
+        for (int i = 0; i < 34; i++)
+        {
+            double depth = .6 + i % 5 * .1, x = i * .7549 % 1 * (w + 30 * k), y = (i * .5698 + fell * (snow ? .13 : .95) * depth * 200 * k / h) % 1 * (h + 24 * k) - 12 * k;
+            if (snow) dc.DrawEllipse(Flake, null, new Point(x - 15 * k + Math.Sin(fell * 1.2 + i) * 7 * k, y), 2.2 * k * depth, 2.2 * k * depth);
+            else { double l = 12 * k * depth; x -= y * .18; dc.DrawLine(pen, new Point(x, y), new Point(x - l * .18, y + l)); }
         }
     }
 

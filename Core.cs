@@ -61,6 +61,7 @@ public class Config
     public int WidgetPalette { get; set; }             // 0 d'après le fond, 1 Catppuccin Mocha, 2 Tokyo Night, 3 Nord
     public int WidgetFill { get; set; } = 85;          // opacité du fond des widgets, en %
     public int WidgetRadius { get; set; } = 10;        // arrondi des coins, 0 à 24
+    public bool WidgetCover { get; set; } = true;      // barres et lecteur aux couleurs de la pochette en cours (couleurs « d'après le fond » seulement)
     public int WidgetFont { get; set; }                // 0 chasse fixe, 1 police de l'app
     public string WeatherCity { get; set; } = "";      // ville tapée pour la météo (Weather.cs)
     public string WeatherPlace { get; set; } = "";     // nom complet trouvé
@@ -519,6 +520,14 @@ public static class Core
         return (vivid, bestS, most);
     }
 
+    /// <summary>Couleur vive d'une pochette, ou null si elle est presque sans couleur.</summary>
+    public static Color? Vivid(BitmapSource img)
+    {
+        var fc = new FormatConvertedBitmap(new TransformedBitmap(img, new ScaleTransform(48.0 / img.PixelWidth, 48.0 / img.PixelHeight)), PixelFormats.Bgra32, null, 0);
+        var px = new byte[fc.PixelWidth * fc.PixelHeight * 4]; fc.CopyPixels(px, fc.PixelWidth * 4, 0);
+        var (a, s, _) = Pick(Buckets(px));
+        return s < .15 ? null : Color.FromRgb((byte)(a[1] / a[0]), (byte)(a[2] / a[0]), (byte)(a[3] / a[0]));
+    }
     public static (byte r, byte g, byte b) Dominant(string path) => Dominant(Buckets(path, 64));
     static (byte r, byte g, byte b) Dominant(Dictionary<int, double[]> acc)
     {

@@ -24,6 +24,8 @@ static class Media
     public static TimeSpan Position { get { var p = pos + (Playing && posAt != default ? DateTimeOffset.Now - posAt : TimeSpan.Zero); return p < TimeSpan.Zero ? TimeSpan.Zero : p > len ? len : p; } }
     /// <summary>Pochette réduite à quelques points : étirée, elle donne un fond flou sans effet coûteux.</summary>
     public static BitmapSource? Blur { get; private set; }
+    /// <summary>Couleur vive de la pochette ; null sans pochette ou si elle est en noir et blanc.</summary>
+    public static System.Windows.Media.Color? Tint { get; private set; }
     /// <summary>Quelque chose a changé : les widgets se redessinent (fil de l'interface).</summary>
     public static event Action? Changed;
 
@@ -45,12 +47,25 @@ static class Media
     {
         if (manager == null) return;
         ver++; Detach(); manager = null;      // les abonnements du gestionnaire partent avec lui
-        Title = Artist = ""; Playing = false; Cover = Blur = null; pos = len = TimeSpan.Zero; posAt = default;
+        Title = Artist = ""; Playing = false; Cover = Blur = null; Tint = null; pos = len = TimeSpan.Zero; posAt = default;
     }
 
     public static void Toggle() => Try(s => s.TryTogglePlayPauseAsync());
     public static void Next() => Try(s => s.TrySkipNextAsync());
     public static void Previous() => Try(s => s.TrySkipPreviousAsync());
+    /// <summary>Va à cette part du morceau (0 à 1) ; sans effet si le lecteur ne le permet pas.</summary>
+    public static async void Seek(double part)
+    {
+        if (session is not { } s || len.TotalSeconds < 1) return;
+        try
+        {
+            if (s.GetPlaybackInfo()?.Controls.IsPlaybackPositionEnabled != true) return;
+            var to = len * Math.Clamp(part, 0, 1);
+            if (!await s.TryChangePlaybackPositionAsync((s.GetTimelineProperties().StartTime + to).Ticks) || s != session) return;
+            pos = to; posAt = DateTimeOffset.Now; Changed?.Invoke();      // sans attendre que le lecteur l'annonce
+        }
+        catch (Exception ex) { Log.Ex("Lecteur", ex); }
+    }
     static async void Try(Func<GlobalSystemMediaTransportControlsSession, Windows.Foundation.IAsyncOperation<bool>> f)
     {
         if (session == null) return;
@@ -95,7 +110,7 @@ static class Media
     {
         int v = ++ver;
         var s = session;
-        if (s == null) { Title = Artist = ""; Playing = false; Cover = Blur = null; Timeline(); Changed?.Invoke(); return; }
+        if (s == null) { Title = Artist = ""; Playing = false; Cover = Blur = null; Tint = null; Timeline(); Changed?.Invoke(); return; }
         try
         {
             Playing = s.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
@@ -114,9 +129,9 @@ static class Media
                 var small = new TransformedBitmap(b, new ScaleTransform(10.0 / b.PixelWidth, 10.0 / b.PixelWidth)); small.Freeze(); blur = small;
             }
             if (v != ver) return;
-            Cover = cover; Blur = blur;
+            Cover = cover; Blur = blur; Tint = cover == null ? null : Core.Vivid(cover);
         }
-        catch (Exception ex) { Log.Ex("Lecteur", ex); if (v != ver) return; Cover = Blur = null; }      // pas la pochette du morceau d'avant
+        catch (Exception ex) { Log.Ex("Lecteur", ex); if (v != ver) return; Cover = Blur = null; Tint = null; }      // pas la pochette du morceau d'avant
         Changed?.Invoke();
     }
 }
