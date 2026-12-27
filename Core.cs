@@ -447,10 +447,31 @@ public static class Core
     {
         using var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
         if (!on) { k.DeleteValue("WallSwitch", false); return; }
-        var exe = installed ?? Environment.ProcessPath!;
-        if (System.IO.Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            exe = System.IO.Path.ChangeExtension(Environment.GetCommandLineArgs()[0], ".exe");
-        k.SetValue("WallSwitch", "\"" + exe + "\" --demarrage");      // --demarrage : lancé par Windows (voir StartInBackground)
+        k.SetValue("WallSwitch", "\"" + (installed ?? Exe) + "\" --demarrage");      // --demarrage : lancé par Windows (voir StartInBackground)
+    }
+    static string Exe => System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath!).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+        ? System.IO.Path.ChangeExtension(Environment.GetCommandLineArgs()[0], ".exe") : Environment.ProcessPath!;
+
+    const string DesktopMenuKey = @"Software\Classes\DesktopBackground\Shell\Jirynum";
+    /// <summary>Clic droit sur le bureau : « Modifier les widgets ». Réécrit à chaque lancement (exe déplacé, langue changée).</summary>
+    public static void DesktopMenu()
+    {
+        if (Environment.GetEnvironmentVariable("WALLSWITCH_SANS_REGISTRE") == "1") return;
+        try
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(DesktopMenuKey);
+            k.SetValue("MUIVerb", L.T("Modifier les widgets")); k.SetValue("Icon", MainWindow.LogoIco());
+            using var c = k.CreateSubKey("command");
+            c.SetValue("", "\"" + Exe + "\" --widgets");
+        }
+        catch (Exception ex) { Log.Ex("Menu du bureau", ex); }
+    }
+    /// <summary>Désinstallation : l'entrée est retirée si elle vise cet exe.</summary>
+    public static void RemoveDesktopMenu(string exe)
+    {
+        using (var c = Registry.CurrentUser.OpenSubKey(DesktopMenuKey + @"\command"))
+            if (c?.GetValue("") is not string v || !v.Contains(exe, StringComparison.OrdinalIgnoreCase)) return;
+        Registry.CurrentUser.DeleteSubKeyTree(DesktopMenuKey, false);
     }
 
     /// <summary>Démarrage automatique qui vise un exe disparu (renommé ou déplacé) : repointé sur celui-ci.</summary>

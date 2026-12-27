@@ -451,7 +451,7 @@ class MainWindow : Window
         {
             if (!IsLoaded || langs[lang.SelectedIndex] == cfg.Language) return;
             cfg.Language = langs[lang.SelectedIndex];
-            Save(); L.Set(cfg.Language);
+            Save(); L.Set(cfg.Language); Core.DesktopMenu();
             Dispatcher.BeginInvoke(() => { Rebuild(); });      // toute la fenêtre est reconstruite dans la nouvelle langue
         };
         orient.SelectedIndex = Math.Clamp(c.Orientation, 0, 2);
@@ -529,7 +529,7 @@ class MainWindow : Window
             if (!SaveConfig()) return;
             foreach (var (id, k) in new[] { (HotkeyHost.Gallery, cfg.Hotkey), (HotkeyHost.Next, cfg.HotkeyNext), (HotkeyHost.Prev, cfg.HotkeyPrev), (HotkeyHost.Settings, cfg.HotkeySettings) }) hotkeys.Register(id, k);
             try { Core.SetStartup(cfg.Startup); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
-            L.Set(cfg.Language); Motion.Apply(cfg); Sfx.On = cfg.Sounds; Sfx.Volume = cfg.SoundVolume / 100.0; rot.Restart(); Widgets.Sync();
+            L.Set(cfg.Language); Core.DesktopMenu(); Motion.Apply(cfg); Sfx.On = cfg.Sounds; Sfx.Volume = cfg.SoundVolume / 100.0; rot.Restart(); Widgets.Sync();
             resetDone = true; autoSave.Stop();
             Rebuild();      // fenêtre reconstruite avec les valeurs de base
         };
