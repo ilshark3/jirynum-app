@@ -176,7 +176,7 @@ class MainWindow : Window
     readonly TextBlock blurLbl = ValueLbl();
     readonly ComboBox style = Combo(), fit = Combo(), uiScale = Combo();
     static readonly int[] UiScales = { 80, 90, 100, 110, 125, 150, 175, 200 };
-    readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch(), bgStart = Switch(), sounds = Switch();
+    readonly CheckBox startup = Switch(), accent = Switch(), animations = Switch(), winColors = Switch(), ambiance = Switch(), bgStart = Switch(), sounds = Switch();
     readonly CheckBox animCascade = Switch(), animPress = Switch(), animRecede = Switch(), animWallFade = Switch();
     readonly ComboBox animSpeed = Combo();
     readonly Slider soundVol = new() { Minimum = 0, Maximum = 100, SmallChange = 5, LargeChange = 20, TickFrequency = 5, IsSnapToTickEnabled = true, Width = 200, VerticalAlignment = VerticalAlignment.Center };
@@ -403,7 +403,7 @@ class MainWindow : Window
         if (reopenMax) { WindowState = WindowState.Maximized; reopenMax = false; }
 
         folder.Text = c.Folder; weFolder.Text = c.WeFolder;
-        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent; animations.IsChecked = c.Animations; sounds.IsChecked = c.Sounds; winColors.IsChecked = c.WindowsColors; bgStart.IsChecked = c.StartInBackground;
+        startup.IsChecked = c.Startup; accent.IsChecked = c.Accent; animations.IsChecked = c.Animations; sounds.IsChecked = c.Sounds; winColors.IsChecked = c.WindowsColors; ambiance.IsChecked = c.Ambiance; bgStart.IsChecked = c.StartInBackground;
         void BgShown() => bgStart.Visibility = startup.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;      // la ligne suit (voir Items)
         BgShown(); startup.Checked += (_, _) => BgShown(); startup.Unchecked += (_, _) => BgShown();
         void AnimChanged()      // les modèles animés sont lus à la construction : la fenêtre est reconstruite, comme pour la langue
@@ -809,9 +809,15 @@ class MainWindow : Window
         string Pct(double v) => v + " %";
 
         FillInterfaces();
+        AutomationProperties.SetName(ambiance, L.T("Ambiance"));
+        ambiance.Click += (_, _) => { cfg.Ambiance = ambiance.IsChecked == true; SaveConfig(); Preview(); FillInterfaces(); };
         return new PageDef("Apparence", "\uE790", new[]
         {
-            new Section("Interface", "\uE737", new[] { new Item("", null, uiTiles, true) }),
+            new Section("Interface", "\uE737", new[]
+            {
+                new Item("", null, uiTiles, true),
+                new Item("Ambiance", "Le fond d'écran, flouté, derrière l'application", ambiance),
+            }),
             new Section("Thème", "\uE771", new[]
             {
                 new Item("Même thème pour la galerie et les paramètres", null, sameBox),
@@ -1443,7 +1449,7 @@ class MainWindow : Window
     }
 
     /// <summary>Couleurs, police et arrondis du thème appliqués à une fenêtre (paramètres, collections GitHub).</summary>
-    internal static (Color Bg, Color Panel) Paint(Window w, Theme t, int ui = 0)
+    internal static (Color Bg, Color Panel) Paint(Window w, Theme t, bool ambiance = false)
     {
         var mode = t.Dark ? ThemeMode.Dark : ThemeMode.Light;
         if (w.ThemeMode != mode) w.ThemeMode = mode;
@@ -1466,7 +1472,7 @@ class MainWindow : Window
         if (new System.Windows.Interop.WindowInteropHelper(w).Handle == IntPtr.Zero) w.SourceInitialized += (_, _) => Caption(); else Caption();
         if (System.Windows.Shell.WindowChrome.GetWindowChrome(w) == null) TitleBar(w);
         w.Resources["WsBg"] = w.Resources["WsBgSolid"] = B(bg); w.Resources["WsPanel"] = B(panel);
-        if (ui == 4) { w.Background = Ambient(t); w.Resources["WsBg"] = Brushes.Transparent; w.Resources["WsPanel"] = B(Color.FromArgb(130, panel.R, panel.G, panel.B)); }
+        if (ambiance) { w.Background = Ambient(t); w.Resources["WsBg"] = Brushes.Transparent; w.Resources["WsPanel"] = B(Color.FromArgb(130, panel.R, panel.G, panel.B)); }
         w.Resources["WsField"] = B(t.Field); w.Resources["WsFieldHover"] = B(t.FieldHover);
         w.Resources["WsText"] = B(t.Text); w.Resources["WsText2"] = B(t.Text2); w.Resources["WsBorder"] = B(t.Border);
         w.Resources["WsAccent"] = B(t.Accent); w.Resources["WsOnAccent"] = B(on); w.Resources["WsAccentSoft"] = B(Color.FromArgb(80, t.Accent.R, t.Accent.G, t.Accent.B));
@@ -1500,7 +1506,7 @@ class MainWindow : Window
     void Preview()
     {
         var t = Theme.From(look);
-        var (bg, panel) = Paint(this, t, cfg.Interface);
+        var (bg, panel) = Paint(this, t, cfg.Ambiance);
         CardRadii(t.Radius);
         static SolidColorBrush B(Color c) => new(c);
 
@@ -1608,13 +1614,14 @@ class MainWindow : Window
     }
 
     // ---------- Interfaces : la forme de l'application (paramètres, albums, favoris ; la galerie suit dans Overlay) ----------
-    internal static readonly string[] Interfaces = { "Classique", "Onglets", "Îlots", "Dock", "Ambiance" };
+    internal static readonly string[] Interfaces = { "Classique", "Onglets", "Îlots", "Dock" };
     readonly WrapPanel uiTiles = new() { Margin = new Thickness(0, 0, -10, -10) };
 
     /// <summary>Une vignette dessinée par interface ; un clic change tout de suite la fenêtre.</summary>
     void FillInterfaces()
     {
         uiTiles.Children.Clear();
+        var back = cfg.Ambiance ? Ambient(Theme.From(look)) : null;
         for (int i = 0; i < Interfaces.Length; i++)
         {
             int n = i; bool on = cfg.Interface == n; string name = L.T(Interfaces[n]);
@@ -1624,15 +1631,15 @@ class MainWindow : Window
                 var b = new Border { Width = w, Height = h, CornerRadius = new CornerRadius(r), Opacity = o }; b.SetResourceReference(Border.BackgroundProperty, key);
                 Canvas.SetLeft(b, x); Canvas.SetTop(b, y); c.Children.Add(b);
             }
-            if (n == 4) c.Background = Ambient(Theme.From(look));
+            c.Background = back;
             switch (n)
             {
                 case 1: R(0, 0, 128, 14, "WsPanel", 0); for (int k = 0; k < 4; k++) R(10 + k * 24, 5, 16, 3, k == 0 ? "WsAccent" : "WsText2", 1.5); R(10, 11.5, 16, 2, "WsAccent", 1); for (int k = 0; k < 4; k++) { R(24, 26 + k * 12, 50, 3, "WsText2", 1.5); R(92, 25 + k * 12, 12, 5, "WsAccent", 2.5); R(24, 34 + k * 12, 80, 1, "WsBorder", 0); } break;
                 case 2: R(6, 6, 30, 64, "WsPanel", 6); for (int k = 0; k < 4; k++) R(11, 13 + k * 9, 20, 4, k == 0 ? "WsAccent" : "WsText2", 2); for (int k = 0; k < 4; k++) R(44, 6 + k * 16.5, 78, 13, "WsPanel", 5); break;
                 case 3: for (int k = 0; k < 2; k++) { R(8 + k * 58, 8, 54, 20, "WsPanel", 4); R(8 + k * 58, 32, 54, 16, "WsPanel", 4); } R(30, 57, 68, 14, "WsPanel", 6); for (int k = 0; k < 4; k++) R(37 + k * 15, 60, 8, 8, k == 0 ? "WsAccent" : "WsText2", 3); break;
-                default: R(0, 0, 32, 76, "WsPanel", 0, n == 4 ? .45 : 1); for (int k = 0; k < 4; k++) R(6, 10 + k * 9, 20, 4, k == 0 ? "WsAccent" : "WsText2", 2); for (int k = 0; k < 4; k++) R(40, 10 + k * 15, 80, 13, "WsPanel", 3, n == 4 ? .6 : 1); break;
+                default: R(0, 0, 32, 76, "WsPanel", 0); for (int k = 0; k < 4; k++) R(6, 10 + k * 9, 20, 4, k == 0 ? "WsAccent" : "WsText2", 2); for (int k = 0; k < 4; k++) R(40, 10 + k * 15, 80, 13, "WsPanel", 3); break;
             }
-            var shot = new Border { Child = c, CornerRadius = new CornerRadius(6), Padding = new Thickness(0), ClipToBounds = true }; shot.SetResourceReference(Border.BackgroundProperty, n == 4 ? "WsField" : "WsBgSolid");
+            var shot = new Border { Child = c, CornerRadius = new CornerRadius(6), Padding = new Thickness(0), ClipToBounds = true }; shot.SetResourceReference(Border.BackgroundProperty, "WsBgSolid");
             var sp = new StackPanel(); sp.Children.Add(shot); sp.Children.Add(new TextBlock { Text = name, Margin = new Thickness(2, 8, 0, 0) });
             var box = new Border { Child = sp, Padding = new Thickness(on ? 8 : 10), BorderThickness = new Thickness(on ? 2 : 0), Margin = new Thickness(0, 0, 10, 10) };
             box.SetResourceReference(Border.BackgroundProperty, "WsField"); box.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius"); box.SetResourceReference(Border.BorderBrushProperty, "WsAccent");

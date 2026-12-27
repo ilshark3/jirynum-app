@@ -100,7 +100,7 @@ sealed class AlbumManager : Window
     public AlbumManager(Config c, string? select = null)
     {
         cfg = c;
-        MainWindow.Paint(this, Theme.From(Theme.GalleryLook(c)), c.Interface);
+        MainWindow.Paint(this, Theme.From(Theme.GalleryLook(c)), c.Ambiance);
         Title = L.T("Jirynum – Albums");
         Width = 1180; Height = 780; MinWidth = 1100; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

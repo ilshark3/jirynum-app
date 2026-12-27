@@ -252,7 +252,7 @@ class Overlay : Window
     /// <summary>Panneau de la galerie (barre, pied, panneau vide) : fond du thème, filet de 1 px, aucun effet.</summary>
     Border Skin(Border b)
     {
-        b.Background = cfg.Interface == 4 ? MainWindow.Ambient(T) : new SolidColorBrush(T.Panel); b.CornerRadius = new CornerRadius(T.Radius);
+        b.Background = cfg.Ambiance ? MainWindow.Ambient(T) : new SolidColorBrush(T.Panel); b.CornerRadius = new CornerRadius(T.Radius);
         b.BorderBrush = new SolidColorBrush(T.Border); b.BorderThickness = new Thickness(1);
         return b;
     }

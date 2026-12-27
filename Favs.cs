@@ -62,7 +62,7 @@ class FavWindow : Window
     public FavWindow(Config c)
     {
         cfg = c;
-        MainWindow.Paint(this, Theme.From(Theme.GalleryLook(c)), c.Interface);
+        MainWindow.Paint(this, Theme.From(Theme.GalleryLook(c)), c.Ambiance);
         Title = L.T("Jirynum – Favoris");
         Width = 1180; Height = 780; MinWidth = 900; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
