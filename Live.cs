@@ -217,6 +217,7 @@ static class Live
     // Une fenêtre au premier plan couvre tout l'écran (plein écran ou maximisée) : inutile d'animer le bureau.
     internal static bool DesktopHidden()
     {
+        if (Overlay.Shown) return false;      // la galerie est plein écran mais transparente
         var fg = GetForegroundWindow();
         if (fg == IntPtr.Zero) return false;
         var sb = new StringBuilder(64);

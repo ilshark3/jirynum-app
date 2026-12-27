@@ -259,7 +259,7 @@ static class Widgets
     static void OnScreen(object? s, EventArgs e)
     {
         long n = System.Diagnostics.Stopwatch.GetTimestamp();
-        if ((n - stepped) * 1000.0 / System.Diagnostics.Stopwatch.Frequency < 11) return;      // écran à 144 Hz et plus : une image sur deux ou trois
+        if ((n - stepped) * 1000.0 / System.Diagnostics.Stopwatch.Frequency < (Overlay.Shown ? 28 : 11)) return;      // écran à 144 Hz et plus : une image sur deux ou trois ; galerie ouverte : 30 par seconde, elle reste fluide
         stepped = n; Step();
     }
     static void Second()
@@ -271,7 +271,7 @@ static class Widgets
             if (Environment.TickCount64 - retried > 3000) { retried = Environment.TickCount64; Sync(); }
             return;
         }
-        bool hidden = editor == null && (Live.DesktopHidden() || Rotation.Fullscreen());      // bureau caché ou jeu en plein écran : tout se repose
+        bool hidden = editor == null && !Overlay.Shown && (Live.DesktopHidden() || Rotation.Fullscreen());      // bureau caché ou jeu en plein écran : tout se repose
         bool bars = !hidden && Views.Any(x => x.Def.Type == "bars");
         if (bars) Audio.Start(); else Audio.Stop();
         if (bars || !hidden && Motion.On && Views.Any(x => x.Def.Type == "system")) frames!.Start(); else { frames!.Stop(); Sync60(false); }

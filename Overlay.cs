@@ -108,18 +108,16 @@ class Overlay : Window
     public Overlay(Config c, Action openSettings, Func<string, Task>? choose = null)
     {
         cfg = c; this.openSettings = openSettings; this.choose = choose;
-        T = Theme.From(Theme.GalleryLook(c));
-        var pan = Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B);       // texte illisible sur les panneaux (thème perso mal réglé) : blanc ou noir à la place
-        if (Theme.Contrast(T.Text, pan) < 3) T.Text = Theme.Contrast(Colors.White, pan) >= Theme.Contrast(Colors.Black, pan) ? Colors.White : Colors.Black;
-        tpl = (ControlTemplate)XamlReader.Parse(T.ButtonXaml());
+        ReadTheme();
+        Core.WallpaperChanged += Recolor;
         Placeholder = new SolidColorBrush(T.Dark ? Color.FromRgb(38, 38, 52) : Color.FromRgb(222, 224, 232));
-        Edge = new SolidColorBrush(T.Edge);                        // contour de la carte sélectionnée (accent par défaut)
+        Edge = Br(t => t.Edge);                        // contour de la carte sélectionnée (accent par défaut)
         FontFamily = T.Font; FontSize = T.FontSize;
-        var txt = new SolidColorBrush(T.Text);
+        var txt = Br(t => t.Text);
         status.Foreground = txt; search.Foreground = txt; search.CaretBrush = txt; hint.Foreground = txt;
         jump.Foreground = txt; jump.CaretBrush = txt; jumpTotal.Foreground = txt; counterChev.Foreground = txt;
         emptyTitle.Foreground = txt; emptySub.Foreground = txt; caption.Foreground = txt;
-        loadingBar.Foreground = new SolidColorBrush(T.Accent);
+        loadingBar.Foreground = Br(t => t.Accent);
         foreach (var tb in new[] { status, hint, caption, emptyTitle, emptySub }) L.Hook(tb);      // textes traduits en anglais
         if (cfg.Style < 0 || cfg.Style >= Styles.Length) cfg.Style = 0;
         WindowStyle = WindowStyle.None;
@@ -177,7 +175,7 @@ class Overlay : Window
             search.Focus(); search.Text += e.Text; search.CaretIndex = search.Text.Length; e.Handled = true;
         };
         // On force le premier plan : sinon la frappe dans la recherche peut partir vers l'application précédente.
-        Loaded += async (_, _) => { Motion.Run(this, OpacityProperty, 0, 1, Motion.Standard); Sfx.Play(Sfx.Kind.Open, Motion.Land(Motion.Standard));      // ouverture : la fenêtre apparaît, puis les cartes arrivent en cascade quand elles sont prêtes (Reload)
+        Loaded += async (_, _) => { Shown = true; Motion.Run(this, OpacityProperty, 0, 1, Motion.Standard); Sfx.Play(Sfx.Kind.Open, Motion.Land(Motion.Standard));      // ouverture : la fenêtre apparaît, puis les cartes arrivent en cascade quand elles sont prêtes (Reload)
             ForceForeground(new WindowInteropHelper(this).Handle); Activate(); Focus();
             Log.Write("Galerie ouverte (fenêtre active : " + IsActive + ")");
             await Reload(false); };
@@ -188,9 +186,48 @@ class Overlay : Window
             e.Cancel = true; fading = true; IsHitTestVisible = false; Sfx.Play(Sfx.Kind.Close);
             Motion.Run(this, OpacityProperty, Opacity, 0, Motion.ExitOf(Motion.Standard), () => Dispatcher.BeginInvoke(Close), Motion.In);
         };
-        Closed += (_, _) => { SavePlace(); closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
+        Closed += (_, _) => { Shown = false; Core.WallpaperChanged -= Recolor; SavePlace(); closed = true; searchTimer.Stop(); hdTimer.Stop(); listCts?.Cancel(); CompositionTarget.Rendering -= Tick; cards.Clear(); cv.Children.Clear();
         };
     }
+
+    /// <summary>Galerie ouverte : elle couvre l'écran, mais le bureau se voit au travers et doit continuer à vivre (widgets, fond vidéo).</summary>
+    internal static bool Shown { get; private set; }
+
+    // ---------- Couleurs : un pinceau partagé par rôle, pour suivre un nouveau fond d'écran sans rouvrir la galerie ----------
+    readonly Dictionary<string, (SolidColorBrush Brush, Func<Theme, Color> Of)> brushes = new();
+    readonly List<Border> skins = new();
+    SolidColorBrush Br(Func<Theme, Color> of, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(of))] string role = "")
+    {
+        if (!brushes.TryGetValue(role, out var b)) brushes[role] = b = (new SolidColorBrush(of(T)), of);
+        return b.Brush;
+    }
+    void ReadTheme()
+    {
+        T = Theme.From(Theme.GalleryLook(cfg));
+        var pan = Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B);       // texte illisible sur les panneaux (thème perso mal réglé) : blanc ou noir à la place
+        if (Theme.Contrast(T.Text, pan) < 3) T.Text = Theme.Contrast(Colors.White, pan) >= Theme.Contrast(Colors.Black, pan) ? Colors.White : Colors.Black;
+        tpl = (ControlTemplate)XamlReader.Parse(T.ButtonXaml());
+    }
+    /// <summary>Fond d'écran changé pendant que la galerie est ouverte : elle prend ses couleurs, en fondu.</summary>
+    void Recolor() => Dispatcher.BeginInvoke(() =>
+    {
+        if (closed) return;
+        CloseMenu();
+        var old = tpl; ReadTheme();
+        foreach (var (brush, of) in brushes.Values)
+        {
+            if (Motion.On) brush.BeginAnimation(SolidColorBrush.ColorProperty, new System.Windows.Media.Animation.ColorAnimation(of(T), TimeSpan.FromMilliseconds(Motion.Standard * Motion.Speed)));
+            else { brush.BeginAnimation(SolidColorBrush.ColorProperty, null); brush.Color = of(T); }
+        }
+        if (cfg.Ambiance) foreach (var b in skins) if (b.Background != null) b.Background = MainWindow.Ambient(T);
+        void Walk(DependencyObject o)
+        {
+            if (o is Button b && b.Template == old) b.Template = tpl;
+            if (o is FrameworkElement { ToolTip: ToolTip { Content: string s } } f) f.ToolTip = Tip(s);
+            foreach (var x in LogicalTreeHelper.GetChildren(o).OfType<DependencyObject>()) Walk(x);
+        }
+        Walk(root);
+    });
 
     /// <summary>Retient la source, la couleur, la page et le fond sélectionné pour la prochaine ouverture.</summary>
     void SavePlace()
@@ -207,7 +244,7 @@ class Overlay : Window
 
     Button Btn(string t, Action a)
     {
-        var b = new Button { Content = L.T(t), Template = tpl, Foreground = new SolidColorBrush(T.Text), Margin = new Thickness(2, 0, 2, 0), Cursor = Cursors.Hand, Height = 34 };
+        var b = new Button { Content = L.T(t), Template = tpl, Foreground = Br(t => t.Text), Margin = new Thickness(2, 0, 2, 0), Cursor = Cursors.Hand, Height = 34 };
         b.Click += (_, _) => a();
         return b;
     }
@@ -219,7 +256,7 @@ class Overlay : Window
         var bg = Theme.Over(T.Field, Color.FromRgb(T.Panel.R, T.Panel.G, T.Panel.B));
         return new ToolTip
         {
-            Content = text, Foreground = new SolidColorBrush(T.Text), FontSize = 12, HasDropShadow = false,
+            Content = text, Foreground = Br(t => t.Text), FontSize = 12, HasDropShadow = false,
             Template = (ControlTemplate)XamlReader.Parse(
                 "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ToolTip'>" +
                 $"<Border Background='{Hex(bg)}' BorderBrush='{Hex(T.Border)}' BorderThickness='1' CornerRadius='{(int)Math.Max(4, T.ButtonRadius - 4)}' Padding='10,6'><ContentPresenter/></Border></ControlTemplate>")
@@ -240,11 +277,11 @@ class Overlay : Window
 
     static void SetLabel(Button b, string t) => ((TextBlock)((StackPanel)b.Content).Children[1]).Text = L.T(t);
 
-    Border Sep() => new() { Tag = "sep", Width = 1, Margin = new Thickness(6, 7, 6, 7), Background = new SolidColorBrush(T.Border) };
+    Border Sep() => new() { Tag = "sep", Width = 1, Margin = new Thickness(6, 7, 6, 7), Background = Br(t => t.Border) };
 
     TextBlock Glyph(string g, Action a)
     {
-        var t = new TextBlock { Text = g, FontFamily = IconFont, FontSize = 14, Foreground = new SolidColorBrush(T.Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0), Cursor = Cursors.Hand, Opacity = .8 };
+        var t = new TextBlock { Text = g, FontFamily = IconFont, FontSize = 14, Foreground = Br(t => t.Text), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0), Cursor = Cursors.Hand, Opacity = .8 };
         t.MouseLeftButtonUp += (_, _) => { Sfx.Play(Sfx.Kind.Clic); a(); };
         return t;
     }
@@ -252,8 +289,9 @@ class Overlay : Window
     /// <summary>Panneau de la galerie (barre, pied, panneau vide) : fond du thème, filet de 1 px, aucun effet.</summary>
     Border Skin(Border b)
     {
-        b.Background = cfg.Ambiance ? MainWindow.Ambient(T) : new SolidColorBrush(T.Panel); b.CornerRadius = new CornerRadius(T.Radius);
-        b.BorderBrush = new SolidColorBrush(T.Border); b.BorderThickness = new Thickness(1);
+        skins.Add(b);
+        b.Background = cfg.Ambiance ? MainWindow.Ambient(T) : Br(t => t.Panel); b.CornerRadius = new CornerRadius(T.Radius);
+        b.BorderBrush = Br(t => t.Border); b.BorderThickness = new Thickness(1);
         return b;
     }
     // Barre : [Source] | [ 🔍 recherche ✕ ] [Couleur] [Tri] | [Disposition] [Favoris] | [⚙]  état + barre de chargement
@@ -296,16 +334,16 @@ class Overlay : Window
         DockPanel.SetDock(icon, Dock.Left); DockPanel.SetDock(clear, Dock.Right);
         inner.Children.Add(icon); inner.Children.Add(clear); inner.Children.Add(field);
         Brush rest = Brushes.Transparent;
-        var pill = new Border { Width = 340, Height = 34, Margin = new Thickness(2, 0, 2, 0), CornerRadius = new CornerRadius(T.ButtonRadius), Background = new SolidColorBrush(T.Field),
+        var pill = new Border { Width = 340, Height = 34, Margin = new Thickness(2, 0, 2, 0), CornerRadius = new CornerRadius(T.ButtonRadius), Background = Br(t => t.Field),
             BorderThickness = new Thickness(1), BorderBrush = rest, Child = inner, Cursor = Cursors.IBeam };
 
         pill.MouseLeftButtonDown += (_, _) => { if (!IsActive) Activate(); search.Focus(); Keyboard.Focus(search); };
-        search.GotKeyboardFocus += (_, _) => pill.BorderBrush = new SolidColorBrush(T.Accent);   // le champ est actif
+        search.GotKeyboardFocus += (_, _) => pill.BorderBrush = Br(t => t.Accent);   // le champ est actif
         search.LostKeyboardFocus += (_, _) => pill.BorderBrush = rest;
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         if (choose != null)      // ce que fait Entrée dans ce mode : écrit en tête de barre
         {
-            var lockLbl = new TextBlock { Text = L.T("Écran de verrouillage"), Foreground = new SolidColorBrush(T.Accent), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0) };
+            var lockLbl = new TextBlock { Text = L.T("Écran de verrouillage"), Foreground = Br(t => t.Accent), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0) };
             row.Children.Add(new TextBlock { Text = "\uE72E", FontFamily = IconFont, FontSize = 15, Foreground = lockLbl.Foreground, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) });
             row.Children.Add(lockLbl); row.Children.Add(Sep());
         }
@@ -320,13 +358,13 @@ class Overlay : Window
         var cRow = new StackPanel { Orientation = Orientation.Horizontal }; cRow.Children.Add(status); cRow.Children.Add(counterChev);
         counter = Btn("", OpenJump); counter.Content = cRow; counter.Margin = new Thickness(2, 0, 4, 0);
         System.Windows.Automation.AutomationProperties.SetName(counter, L.T("Aller à un numéro"));
-        var fieldBg = new SolidColorBrush(T.Field);
+        var fieldBg = Br(t => t.Field);
         void ShowCounter() { counter.Visibility = string.IsNullOrEmpty(status.Text) || jumpBox.IsVisible ? Visibility.Collapsed : Visibility.Visible; bool c = Counting; counterChev.Visibility = c ? Visibility.Visible : Visibility.Collapsed; counter.IsHitTestVisible = c; counter.ToolTip = c ? Tip(L.T("Aller à un numéro, ou « p 3 » pour une page")) : null; }
         var jRow = new StackPanel { Orientation = Orientation.Horizontal };
-        jRow.Children.Add(new TextBlock { Text = "\uE8AD", FontFamily = IconFont, FontSize = 13, Foreground = new SolidColorBrush(T.Accent), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+        jRow.Children.Add(new TextBlock { Text = "\uE8AD", FontFamily = IconFont, FontSize = 13, Foreground = Br(t => t.Accent), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
         jRow.Children.Add(jump); jRow.Children.Add(jumpTotal);
         jumpBox = new Border { Child = jRow, Height = 34, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(2, 0, 4, 0), CornerRadius = new CornerRadius(T.ButtonRadius), Background = fieldBg,
-            BorderBrush = new SolidColorBrush(T.Accent), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed, Cursor = Cursors.IBeam };
+            BorderBrush = Br(t => t.Accent), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed, Cursor = Cursors.IBeam };
         jumpBox.MouseLeftButtonDown += (_, e) => { jump.Focus(); e.Handled = true; };
         L.Watch(status, ShowCounter);
         ShowCounter();
@@ -509,7 +547,7 @@ class Overlay : Window
     {
         var sp = new StackPanel();
         caption.FontSize = 15; caption.FontWeight = FontWeights.Normal;
-        meta.FontFamily = Theme.Mono; meta.Foreground = new SolidColorBrush(T.Text);
+        meta.FontFamily = Theme.Mono; meta.Foreground = Br(t => t.Text);
         sp.Children.Add(caption); sp.Children.Add(meta);
         return Skin(new Border
         {
@@ -594,14 +632,14 @@ class Overlay : Window
             var row = new DockPanel();      // le texte prend la place restante : trop long, il finit par « … »
             if (swatch != null)      // pastille à la place de l'icône du bouton
                 row.Children.Add(new System.Windows.Shapes.Ellipse { Width = 11, Height = 11, Margin = new Thickness(2, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center,
-                    Fill = (Brush)new BrushConverter().ConvertFromString(swatch)!, Stroke = new SolidColorBrush(T.Border), StrokeThickness = 1 });
+                    Fill = (Brush)new BrushConverter().ConvertFromString(swatch)!, Stroke = Br(t => t.Border), StrokeThickness = 1 });
             row.Children.Add(new TextBlock { Text = L.T(label), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(swatch == null ? 23 : 0, 0, 0, 0), FontSize = lbl.FontSize, FontFamily = lbl.FontFamily });      // 23 : aligné sur le texte du bouton (icône + espace)
-            var b = new Button { Template = rowTpl, Height = 30, Margin = new Thickness(4, 0, 2, 2), Cursor = Cursors.Hand, Foreground = new SolidColorBrush(T.Text), HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = row };
+            var b = new Button { Template = rowTpl, Height = 30, Margin = new Thickness(4, 0, 2, 2), Cursor = Cursors.Hand, Foreground = Br(t => t.Text), HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = row };
             System.Windows.Automation.AutomationProperties.SetName(b, L.T(label));      // lecteurs d'écran : le contenu n'est pas un simple texte
             b.Click += (_, _) => { CloseMenu(); pick(); };
             list.Children.Add(b);
         }
-        list.SetValue(TextElement.ForegroundProperty, new SolidColorBrush(T.Text));      // une Popup n'hérite pas du texte de la galerie
+        list.SetValue(TextElement.ForegroundProperty, Br(t => t.Text));      // une Popup n'hérite pas du texte de la galerie
 
         // Le bouton reste tel quel ; la liste sort de son bord bas, exactement de sa largeur, coins du haut carrés : un seul bloc
         // Bouton et liste sur la même grille de pixels : le bord du bouton est calé au pixel le plus proche (SnapsToDevicePixels),
@@ -1025,9 +1063,9 @@ class Overlay : Window
         if (it.Nav != 0)
         {
             var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "‹" : "›", FontSize = 56, Foreground = new SolidColorBrush(T.Text), HorizontalAlignment = HorizontalAlignment.Center });
-            sp.Children.Add(new TextBlock { Text = L.T(it.Nav < 0 ? "Page précédente" : "Page suivante"), FontSize = 15, Foreground = new SolidColorBrush(T.Text), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0) });
-            c.Box.Background = new SolidColorBrush(T.Field);
+            sp.Children.Add(new TextBlock { Text = it.Nav < 0 ? "‹" : "›", FontSize = 56, Foreground = Br(t => t.Text), HorizontalAlignment = HorizontalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = L.T(it.Nav < 0 ? "Page précédente" : "Page suivante"), FontSize = 15, Foreground = Br(t => t.Text), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 6, 0) });
+            c.Box.Background = Br(t => t.Field);
             c.Box.Child = sp; c.Box.ClipToBounds = true;
         }
         if (it.Project != null)      // fond Wallpaper Engine : étiquette « TYPE · titre »
