@@ -53,7 +53,7 @@ static class Widgets
     /// <summary>Styles proposés par type, et la taille que prend le widget quand on en change.</summary>
     internal static readonly Dictionary<string, (string Name, double W, double H)[]> Styles = new()
     {
-        ["clock"] = new[] { ("Chiffres", 520.0, 200.0), ("Fleur", 240, 240), ("Classique", 320, 120), ("Material", 480, 120), ("Badge", 480, 120), ("Pilule", 400, 80) },
+        ["clock"] = new[] { ("Chiffres", 520.0, 200.0), ("Fleur", 240, 240), ("Classique", 320, 120), ("Material", 320, 120), ("Badge", 320, 120), ("Pilule", 240, 80) },
         ["bars"] = new[] { ("Barres", 640.0, 120.0), ("Barres en vague", 640, 120), ("Vague", 640, 120) },
         ["date"] = new[] { ("Carte", 320.0, 120.0), ("Material", 320, 120) },
         ["system"] = new[] { ("Carte", 320.0, 230.0), ("Vague", 320, 320), ("Cercle", 320, 320), ("Courbe", 370, 270) },
@@ -376,7 +376,7 @@ sealed class WidgetView : FrameworkElement
     double fill = 1, corner = 10;
     TextAlignment align = TextAlignment.Center;
     string seen = "";
-    bool light, bare, dated;      // dated : l'horloge montre la date, sauf si le widget Date est là
+    bool light, bare;
     object? drawnAs;
     bool flat;      // barres déjà dessinées à plat : rien à refaire tant que rien ne joue
     /// <summary>Sur le bureau : les boutons du lecteur répondent aux clics (pas dans l'éditeur ni les aperçus).</summary>
@@ -400,8 +400,8 @@ sealed class WidgetView : FrameworkElement
         var cf = Widgets.Cfg;
         double c = r.X + r.Width / 2, w = SystemParameters.PrimaryScreenWidth;
         var side = c < w / 3 ? TextAlignment.Left : c > w * 2 / 3 ? TextAlignment.Right : TextAlignment.Center;      // près d'un bord, l'heure s'y aligne
-        dated = !Widgets.Current(cf).Any(o => o.Type == "date");
-        var now = (theme.Accent, theme.Font.Source, mean < .5, side, (Def.Style, Def.Hide, dated), (Def.Palette ?? cf.WidgetPalette, Def.Fill ?? cf.WidgetFill, Def.Radius ?? cf.WidgetRadius, Def.Font ?? cf.WidgetFont));
+
+        var now = (theme.Accent, theme.Font.Source, mean < .5, side, (Def.Style, Def.Hide), (Def.Palette ?? cf.WidgetPalette, Def.Fill ?? cf.WidgetFill, Def.Radius ?? cf.WidgetRadius, Def.Font ?? cf.WidgetFont));
         if (t != null && now.Equals(drawnAs)) return;      // rien n'a changé pour lui : il n'est pas redessiné
         drawnAs = now; t = theme; align = side;
         p = WidgetColors.Of(Def.Palette ?? cf.WidgetPalette, t.Accent);
@@ -485,9 +485,7 @@ sealed class WidgetView : FrameworkElement
     void Digits(DrawingContext dc, double w, double h)
     {
         var n = DateTime.Now;
-        if (!dated) { Write(dc, n.ToString("HH:mm"), Box(0, h * .1, w, h * .8), ink, FontWeights.SemiBold, align); return; }
-        Write(dc, n.ToString("HH:mm"), Box(0, h * .04, w, h * .66), ink, FontWeights.SemiBold, align);
-        Write(dc, n.ToString(L.En ? "dddd, MMMM d" : "dddd d MMMM", Lang), Box(0, h * .83, w, h * .1), ink, FontWeights.SemiBold, align);
+        Write(dc, n.ToString("HH:mm"), Box(0, h * .1, w, h * .8), ink, FontWeights.SemiBold, align);
     }
 
     void Flower(DrawingContext dc, double w, double h)
@@ -678,41 +676,26 @@ sealed class WidgetView : FrameworkElement
     void Classic(DrawingContext dc, double w, double h)
     {
         Card(dc, w, h); var n = DateTime.Now; double m = h * .18;
-        Write(dc, n.ToString("HH:mm"), dated ? Box(m, h * .16, w - 2 * m, h * .42) : Box(m, h * .24, w - 2 * m, h * .52), accent, FontWeights.Bold);
-        if (!dated) return;
-        Write(dc, n.ToString("ddd d MMM", Lang), Box(m, h * .68, w - 2 * m, h * .15), text2, FontWeights.Bold);
+        Write(dc, n.ToString("HH:mm"), Box(m, h * .24, w - 2 * m, h * .52), accent, FontWeights.Bold);
     }
 
     void Material(DrawingContext dc, double w, double h)
     {
         Card(dc, w, h); var n = DateTime.Now; double m = h * .22;
-        if (!dated)
-        {
-            double g = h * .2, b = Math.Max(2, h * .025);
-            Write(dc, n.ToString("HH"), Box(m, h * .24, w / 2 - g - m, h * .52), mauve, FontWeights.Bold, TextAlignment.Right, Display);
-            dc.DrawRoundedRectangle(sep, null, Box(w / 2 - b / 2, h * .3, b, h * .4), b / 2, b / 2);
-            Write(dc, n.ToString("mm"), Box(w / 2 + g, h * .24, w / 2 - g - m, h * .52), text, FontWeights.Bold, TextAlignment.Left, Display);
-            return;
-        }
-        var hour = Box(m, h * .24, w * .26 - m * .5, h * .52);
-        Write(dc, n.ToString("HH"), hour, mauve, FontWeights.Bold, TextAlignment.Right, Display);
-        double x = hour.Right + w * .025, bw = Math.Max(2, h * .025);
-        dc.DrawRoundedRectangle(sep, null, Box(x, h * .3, bw, h * .4), bw / 2, bw / 2);
-        Write(dc, n.ToString("mm"), Box(x + bw + w * .025, h * .34, w * .16, h * .42), text, FontWeights.Bold, TextAlignment.Left, Display);
-        double dx = w * .56, cx = dx + w * .13;
-        Write(dc, n.Day.ToString(), Box(dx, h * .3, w * .11, h * .4), teal, FontWeights.Bold, TextAlignment.Right, Display);
-        Write(dc, n.ToString("dddd", Lang).ToUpper(Lang), Box(cx, h * .3, w - cx - m, h * .14), text2, FontWeights.Bold, TextAlignment.Left, Display);
-        Write(dc, n.ToString("MMMM", Lang).ToUpper(Lang), Box(cx, h * .56, w - cx - m, h * .14), text, FontWeights.Bold, TextAlignment.Left, Display);
+        double g = h * .2, b = Math.Max(2, h * .025);
+        Write(dc, n.ToString("HH"), Box(m, h * .24, w / 2 - g - m, h * .52), mauve, FontWeights.Bold, TextAlignment.Right, Display);
+        dc.DrawRoundedRectangle(sep, null, Box(w / 2 - b / 2, h * .3, b, h * .4), b / 2, b / 2);
+        Write(dc, n.ToString("mm"), Box(w / 2 + g, h * .24, w / 2 - g - m, h * .52), text, FontWeights.Bold, TextAlignment.Left, Display);
     }
 
     // Chiffres de 3 × 5 points, ligne par ligne
     static readonly string[] Dots = { "111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001", "111100111001111", "111100111101111", "111001001001001", "111101111101111", "111101111001111" };
     void Badge(DrawingContext dc, double w, double h)
     {
-        Card(dc, w, h); var n = DateTime.Now; double m = h * .24, label = dated ? w * .14 : 0, gap = dated ? h * .14 : 0;
-        int cols = dated ? 29 : 17;      // HH : MM | DD
-        double pitch = Math.Min((w - 2 * m - label - gap) / cols, (h - 2 * m) / 5), dot = pitch * .67;
-        double x0 = (w - cols * pitch - gap - label) / 2, y0 = (h - 5 * pitch) / 2;
+        Card(dc, w, h); var n = DateTime.Now; double m = h * .24;
+        const int cols = 17;      // HH : MM
+        double pitch = Math.Min((w - 2 * m) / cols, (h - 2 * m) / 5), dot = pitch * .67;
+        double x0 = (w - cols * pitch) / 2, y0 = (h - 5 * pitch) / 2;
         void At(int col, int row, Brush b) => dc.DrawEllipse(b, null, new Point(x0 + (col + .5) * pitch, y0 + (row + .5) * pitch), dot / 2, dot / 2);
         void Digit(char ch, int col, Brush on)
         {
@@ -720,25 +703,18 @@ sealed class WidgetView : FrameworkElement
             dc.PushOpacity(.1); for (int i = 0; i < 15; i++) if (bits[i] == '0') At(col + i % 3, i / 3, on); dc.Pop();      // points éteints, à peine visibles
             for (int i = 0; i < 15; i++) if (bits[i] == '1') At(col + i % 3, i / 3, on);
         }
-        string hh = n.ToString("HH"), mm = n.ToString("mm"), dd = n.ToString("dd");
+        string hh = n.ToString("HH"), mm = n.ToString("mm");
         Digit(hh[0], 0, accent); Digit(hh[1], 4, accent);
         At(8, 1, text2); At(8, 3, text2);
         Digit(mm[0], 10, text); Digit(mm[1], 14, text);
-        if (!dated) return;
-        for (int r = 0; r < 5; r++) At(19, r, sep);
-        Digit(dd[0], 22, peach); Digit(dd[1], 26, peach);
-        Write(dc, n.ToString("MMM", Lang).TrimEnd('.').ToUpper(Lang), Box(x0 + cols * pitch + gap, y0 + 1.5 * pitch, label, 2 * pitch), text2, FontWeights.Black, TextAlignment.Left);
+
     }
 
     void PillClock(DrawingContext dc, double w, double h)
     {
         Card(dc, w, h, B(p.Blue)); var n = DateTime.Now;      // pilule pleine : lisible sur tout fond, sans encre
         double m = h * .26;
-        if (!dated) { Write(dc, n.ToString("HH:mm"), Box(m * 1.3, m, w - m * 2.6, h - 2 * m), onAccent, FontWeights.Black); return; }
-        Write(dc, n.ToString("HH:mm"), Box(m * 1.3, m, w * .5 - m * 1.3, h - 2 * m), onAccent, FontWeights.Black, TextAlignment.Right);
-        double bw = Math.Max(1.5, h * .03);
-        dc.PushOpacity(.35); dc.DrawRectangle(onAccent, null, Box(w * .54 - bw / 2, h * .32, bw, h * .36)); dc.Pop();
-        dc.PushOpacity(.75); Write(dc, n.ToString("ddd d", Lang), Box(w * .58, h * .34, w * .42 - m * 1.3, h * .32), onAccent, FontWeights.Bold, TextAlignment.Left); dc.Pop();
+        Write(dc, n.ToString("HH:mm"), Box(m * 1.3, m, w - m * 2.6, h - 2 * m), onAccent, FontWeights.Black);
     }
 
     static double Sample(float[] l, double i, int n)
