@@ -61,7 +61,8 @@ static class Widgets
         ["weather"] = new[] { ("Simple", 280.0, 100.0), ("Détaillé", 420, 120), ("Ciel", 340, 200) },
         ["media"] = new[] { ("Classique", 560.0, 96.0), ("Ambiance", 560, 96), ("Mini", 360, 64), ("Pochette", 320, 320) },
     };
-    internal static Config Cfg => cfg;
+    /// <summary>Donné dès le lancement : les aperçus des paramètres peuvent être dessinés avant Init.</summary>
+    internal static Config Cfg { get => cfg; set => cfg = value; }
     static Config cfg = null!;
     static readonly List<(Window Win, WidgetView View)> shown = new();
     static IntPtr desk;

@@ -146,7 +146,7 @@ static class Program
         app.DispatcherUnhandledException += (_, e) => { Log.Ex("Erreur interface", e.Exception); e.Handled = true; };   // l'appli continue, mais l'erreur est notée
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Erreur fatale : " + e.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Ex("Tâche", e.Exception); e.SetObserved(); };
-        var cfg = Config.Load();
+        var cfg = Widgets.Cfg = Config.Load();
         try { L.WriteTexts(); } catch (Exception ex) { Log.Ex("Textes", ex); }
         L.Set(cfg.Language); Motion.Apply(cfg); Sfx.On = cfg.Sounds; Sfx.Volume = cfg.SoundVolume / 100.0; Sfx.HookClicks(); Motion.HookPress();
         Log.Write("Démarrage de Jirynum");

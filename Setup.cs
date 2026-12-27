@@ -346,11 +346,12 @@ class Setup : Window
     }
 
     // Résumé montré après la mise à jour : à réécrire à chaque version (numéro différent de celui de l'exe : liste cachée, jamais de vieilles nouveautés)
-    static readonly (string Version, string[] Lines) News = ("1.2.0", new[]
+    static readonly (string Version, string[] Lines) News = ("1.3.0", new[]
     {
-        "Des widgets sur le bureau : horloge, barres musicales, date, processeur et mémoire",
-        "Favoris : la même page que les albums, avec filtres et tri",
-        "Paramètres épurés et nouveau logo",
+        "Lecteur de musique sur le bureau : pochette, progression cliquable, volume à la molette",
+        "Météo de ta ville avec les prévisions, pluie et neige animées",
+        "Widgets personnalisables un par un : styles, couleurs, police, arrondi",
+        "Quatre interfaces au choix dans Apparence, avec ou sans fond flouté",
     });
 
     /// <summary>Après une mise à jour : petite fenêtre « Jirynum est à jour » au-dessus des paramètres, avec les nouveautés en bref.</summary>
