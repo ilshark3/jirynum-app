@@ -205,8 +205,8 @@ sealed class AlbumManager : Window
         hello.Children.Add(btns);
         emptyBox.Children.Add(hello);
 
-        var body = new DockPanel(); body.Children.Add(SidePanel(navHost, cfg.Interface)); body.Children.Add(root);
-        Content = body;
+        if (cfg.Interface == 3) DockPanel.SetDock(foot, Dock.Top);      // le bas est au dock : les pages se tournent au-dessus des images
+        Content = Body(SidePanel(navHost, cfg.Interface), root, cfg.Interface, grid);
 
         BuildNav();
         Loaded += async (_, _) => await Load(true);
@@ -258,6 +258,14 @@ sealed class AlbumManager : Window
         if (animate && Motion.On) Motion.Side(host, from, w);
     }
 
+    /// <summary>La barre et la page côte à côte ; dock : posé par-dessus la page, dont la liste gagne en bas de quoi montrer ses dernières lignes.</summary>
+    internal static Panel Body(FrameworkElement bar, FrameworkElement page, int ui, FrameworkElement list)
+    {
+        if (ui != 3) return new DockPanel { Children = { bar, page } };      // la barre connaît son bord (SidePanel)
+        var m = list.Margin; list.Margin = new Thickness(m.Left, m.Top, m.Right, m.Bottom + 100);
+        return new Grid { Children = { page, bar } };
+    }
+
     /// <summary>La barre et son bord : à gauche avec un trait fin, en haut (onglets), en panneau flottant (îlots) ou posée en bas (dock).</summary>
     internal static FrameworkElement SidePanel(Border host, int ui)
     {
@@ -267,12 +275,19 @@ sealed class AlbumManager : Window
             top.SetResourceReference(Border.BorderBrushProperty, "WsBorder"); DockPanel.SetDock(top, Dock.Top);
             return top;
         }
-        if (ui is 2 or 3)
+        if (ui == 2)
         {
-            var isle = new Border { Child = host, Margin = ui == 2 ? new Thickness(14, 4, 0, 14) : new Thickness(16, 6, 16, 14), Padding = ui == 2 ? new Thickness(0) : new Thickness(8), HorizontalAlignment = ui == 2 ? HorizontalAlignment.Left : HorizontalAlignment.Center };
+            var isle = new Border { Child = host, Margin = new Thickness(14, 4, 0, 14), HorizontalAlignment = HorizontalAlignment.Left };
             isle.SetResourceReference(Border.BackgroundProperty, "WsPanel"); isle.SetResourceReference(Border.CornerRadiusProperty, "WsPanelRadius");
-            DockPanel.SetDock(isle, ui == 2 ? Dock.Left : Dock.Bottom);
+            DockPanel.SetDock(isle, Dock.Left);
             return isle;
+        }
+        if (ui == 3)
+        {
+            var back = new Border { BorderThickness = new Thickness(1), Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 24, ShadowDepth = 4, Direction = 270, Opacity = .4 } };      // l'ombre à part : le texte du dock reste net
+            back.SetResourceReference(Border.BackgroundProperty, "WsDock"); back.SetResourceReference(Border.BorderBrushProperty, "WsBorder"); back.SetResourceReference(Border.CornerRadiusProperty, "WsPanelRadius");
+            host.Margin = new Thickness(9);
+            return new Grid { Children = { back, host }, Margin = new Thickness(16, 6, 16, 14), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom };
         }
         var line = new Border { Width = 1, Margin = new Thickness(0, 16, 0, 16), Opacity = .6 };
         line.SetResourceReference(Border.BackgroundProperty, "WsBorder");

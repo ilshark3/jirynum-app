@@ -1193,15 +1193,24 @@ class MainWindow : Window
             }));
         }
     }
+    readonly List<(WidgetDef Def, Action Show)> previews = new();
+    /// <summary>Un aperçu par widget ; tant que ce sont les mêmes, seul celui qui a changé est redessiné (WidgetView.Paint).</summary>
     void FillPreviews()
     {
-        widgetList.Children.Clear();
-        var theme = Theme.From(Theme.SettingsLook(cfg)); var defs = Widgets.Current(cfg);
+        var defs = Widgets.Current(cfg);
+        if (defs.Count > 0 && previews.Select(p => p.Def).SequenceEqual(defs)) { foreach (var p in previews) p.Show(); return; }
+        widgetList.Children.Clear(); previews.Clear();
         if (defs.Count == 0) widgetList.Children.Add(Small(new TextBlock { Text = L.T("Aucun widget pour l'instant"), Margin = new Thickness(6, 0, 6, 0) }));
         foreach (var d in defs)
         {
-            var view = new WidgetView(d) { Width = d.W, Height = d.H };
-            view.Paint(theme, theme.Dark ? 0 : 1, new Rect(0, 0, SystemParameters.PrimaryScreenWidth, 1));      // encre lisible sur la tuile, texte centré
+            var view = new WidgetView(d); TextBlock? now = null;
+            void Show()
+            {
+                var theme = Theme.From(Theme.SettingsLook(cfg));
+                view.Width = d.W; view.Height = d.H;
+                view.Paint(theme, theme.Dark ? 0 : 1, new Rect(0, 0, SystemParameters.PrimaryScreenWidth, 1));      // encre lisible sur la tuile, texte centré
+                if (now != null) now.Text = L.T(Widgets.Styles[d.Type][Math.Clamp(d.Style, 0, Widgets.Styles[d.Type].Length - 1)].Name);
+            }
             var box = new Border { Height = 136, Padding = new Thickness(16), Child = new Viewbox { Child = view } };
             box.SetResourceReference(Border.BackgroundProperty, "WsField"); box.SetResourceReference(Border.CornerRadiusProperty, "WsButtonRadius");
             var tile = new StackPanel { Margin = new Thickness(6, 0, 6, 12), Tag = view };
@@ -1217,12 +1226,13 @@ class MainWindow : Window
                     DockPanel.SetDock(b, Dock.Right); row.Children.Add(b);
                 }
                 Turn(1, "\uE76C", "Style suivant");
-                var now = Small(new TextBlock { Text = L.T(st[Math.Clamp(d.Style, 0, st.Length - 1)].Name), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) });
+                now = Small(new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) });
                 DockPanel.SetDock(now, Dock.Right); row.Children.Add(now);
                 Turn(-1, "\uE76B", "Style précédent");
             }
             row.Children.Add(new TextBlock { Text = kind, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
             tile.Children.Add(row);
+            Show(); previews.Add((d, Show));
             widgetList.Children.Add(tile);
         }
     }
@@ -1472,6 +1482,7 @@ class MainWindow : Window
         if (new System.Windows.Interop.WindowInteropHelper(w).Handle == IntPtr.Zero) w.SourceInitialized += (_, _) => Caption(); else Caption();
         if (System.Windows.Shell.WindowChrome.GetWindowChrome(w) == null) TitleBar(w);
         w.Resources["WsBg"] = w.Resources["WsBgSolid"] = B(bg); w.Resources["WsPanel"] = B(panel);
+        w.Resources["WsDock"] = B(Color.FromRgb(panel.R, panel.G, panel.B));      // le dock passe au-dessus de la page : toujours plein
         if (ambiance) { w.Background = Ambient(t); w.Resources["WsBg"] = Brushes.Transparent; w.Resources["WsPanel"] = B(Color.FromArgb(130, panel.R, panel.G, panel.B)); }
         w.Resources["WsField"] = B(t.Field); w.Resources["WsFieldHover"] = B(t.FieldHover);
         w.Resources["WsText"] = B(t.Text); w.Resources["WsText2"] = B(t.Text2); w.Resources["WsBorder"] = B(t.Border);
@@ -1608,9 +1619,7 @@ class MainWindow : Window
         else if (arrive) Motion.Cascade(col, pageDir);      // la nouvelle page arrive bloc par bloc, dans le sens de la navigation
         shownCol = body;
         scroller = Scroll(body); scroller.ScrollToVerticalOffset(keep);
-        var frame = new DockPanel(); frame.Children.Add(bar); frame.Children.Add(Dock3(head, null, null, scroller));      // la barre connaît son bord (SidePanel)
-        if (bar == side) DockPanel.SetDock(side, Dock.Left);
-        Content = Res(new Border { Child = frame, LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
+        Content = Res(new Border { Child = AlbumManager.Body((FrameworkElement)bar, Dock3(head, null, null, scroller), ui, body), LayoutTransform = zoom }, Border.BackgroundProperty, "WsBg");
     }
 
     // ---------- Interfaces : la forme de l'application (paramètres, albums, favoris ; la galerie suit dans Overlay) ----------

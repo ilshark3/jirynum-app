@@ -121,7 +121,8 @@ class FavWindow : Window
         var root = new DockPanel();
         DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom);
         root.Children.Add(top); root.Children.Add(foot); root.Children.Add(new Grid { Children = { scroll, emptyBox } });
-        var body = new DockPanel(); body.Children.Add(AlbumManager.SidePanel(navHost, cfg.Interface)); body.Children.Add(root);
+        if (cfg.Interface == 3) DockPanel.SetDock(foot, Dock.Top);      // le bas est au dock : les pages se tournent au-dessus des images
+        var body = AlbumManager.Body(AlbumManager.SidePanel(navHost, cfg.Interface), root, cfg.Interface, grid);
         // Aperçu en grand, par-dessus la grille : un clic ou Échap le ferme
         var pv = new Grid { Margin = new Thickness(40, 30, 40, 30) };
         pv.RowDefinitions.Add(new RowDefinition()); pv.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

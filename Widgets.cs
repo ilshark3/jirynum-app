@@ -27,6 +27,8 @@ public class WidgetDef
     public int? Radius { get; set; }
     public int Hide { get; set; }               // Système : tuiles cachées (bit 0 processeur, 1 mémoire, 2 température, 3 disque)
     internal Rect Rect => new(X, Y, W, H);
+    internal (CalmMap Map, Rect At)? Calm;      // horloge automatique : place déjà trouvée sur ce fond, gardée tant qu'elle reste libre
+    internal (Rect Now, Point Home)? Styled;    // place donnée par un changement de style, et centre choisi avant : parcourir les styles ne le fait pas dériver
 }
 
 /// <summary>Widgets du bureau : une petite fenêtre transparente par widget, posée juste au-dessus du bureau et sous toutes les applications.
@@ -52,7 +54,7 @@ static class Widgets
     internal static readonly Dictionary<string, (string Name, double W, double H)[]> Styles = new()
     {
         ["clock"] = new[] { ("Chiffres", 520.0, 200.0), ("Fleur", 240, 240), ("Classique", 320, 120), ("Material", 480, 120), ("Badge", 480, 120), ("Pilule", 400, 80) },
-        ["bars"] = new[] { ("Barres", 640.0, 120.0), ("Pilules", 480, 80), ("Vague", 640, 120) },
+        ["bars"] = new[] { ("Barres", 640.0, 120.0), ("Barres en vague", 640, 120), ("Vague", 640, 120) },
         ["date"] = new[] { ("Carte", 320.0, 120.0), ("Material", 320, 120) },
         ["system"] = new[] { ("Carte", 320.0, 230.0), ("Vague", 320, 320), ("Cercle", 320, 320), ("Courbe", 370, 270) },
         ["weather"] = new[] { ("Simple", 280.0, 100.0), ("Détaillé", 420, 120) },
@@ -119,16 +121,28 @@ static class Widgets
 
     internal static int FitPos(Config c, string? path) => Walls.Fits[Math.Clamp(c.FitOf(path), 0, Walls.Fits.Length - 1)].Pos;
 
-    /// <summary>Met le bureau en accord avec les réglages : fenêtres créées, déplacées, repeintes ou fermées, icônes cachées ou rendues.</summary>
-    /// <summary>Change le style d'un widget : il prend la forme de ce style, centré sur sa place.</summary>
+    /// <summary>Change le style d'un widget : il prend la forme de ce style, centré sur sa place, ou juste à côté si un autre widget s'y trouve.</summary>
     public static void SetStyle(WidgetDef d, int s)
     {
         if (!Styles.TryGetValue(d.Type, out var styles) || s < 0 || s >= styles.Length || s == d.Style) return;
         d.Style = s;
         var (_, w, h) = styles[s];      // chaque style a sa forme : la fleur est ronde, la pilule basse
-        d.X += (d.W - w) / 2; d.Y += (d.H - h) / 2; d.W = w; d.H = h;
-        var r = Clamp(d.Rect); d.X = r.X; d.Y = r.Y;
+        var c = d.Styled is { } was && was.Now == d.Rect ? was.Home : new Point(d.X + d.W / 2, d.Y + d.H / 2);
+        var r = Free(Clamp(new Rect(c.X - w / 2, c.Y - h / 2, w, h)), Current(cfg).Where(o => o != d).Select(o => o.Auto && o.Calm is { } k ? k.At : Clamp(o.Rect)).ToList());
+        d.X = r.X; d.Y = r.Y; d.W = w; d.H = h; d.Styled = (d.Rect, c);
     }
+    /// <summary>La place libre la plus proche : celle demandée, ou contre un voisin ou un bord ; celle demandée s'il n'y en a aucune.</summary>
+    internal static Rect Free(Rect r, List<Rect> busy)
+    {
+        const double gap = 16; var a = Area;
+        bool Ok(Rect q) => a.Contains(q) && !busy.Any(b => q.X < b.Right && b.X < q.Right && q.Y < b.Bottom && b.Y < q.Bottom);
+        if (Ok(r)) return r;
+        var xs = busy.SelectMany(b => new[] { b.X - gap - r.Width, b.Right + gap }).Append(r.X).Append(a.X).Append(a.Right - r.Width);
+        var ys = busy.SelectMany(b => new[] { b.Y - gap - r.Height, b.Bottom + gap }).Append(r.Y).Append(a.Y).Append(a.Bottom - r.Height).ToList();
+        return xs.SelectMany(x => ys.Select(y => new Rect(x, y, r.Width, r.Height))).Where(Ok).OrderBy(q => (q.X - r.X) * (q.X - r.X) + (q.Y - r.Y) * (q.Y - r.Y)).Append(r).First();
+    }
+
+    /// <summary>Met le bureau en accord avec les réglages : fenêtres créées, déplacées, repeintes ou fermées, icônes cachées ou rendues.</summary>
 
     public static async void Sync()
     {
@@ -154,6 +168,11 @@ static class Widgets
                 if (create) shown.Add(Open(defs[i]));
                 var (win, view) = shown[i];
                 view.Paint(theme, map?.Mean(r) ?? 0, r);
+                if (!create && (win.Width != r.Width || win.Height != r.Height))      // autre taille : posée d'un coup, glisser la ferait passer sur ses voisins
+                {
+                    win.BeginAnimation(Window.LeftProperty, null); win.BeginAnimation(Window.TopProperty, null);
+                    win.Left = r.X; win.Top = r.Y;
+                }
                 win.Width = r.Width; win.Height = r.Height;
                 if (create) { win.Left = r.X; win.Top = r.Y; if (Motion.On) Motion.Run(view, UIElement.OpacityProperty, 0, 1, Motion.Slow); continue; }
                 if (win.Left != r.X) Motion.Run(win, Window.LeftProperty, win.Left, r.X, Motion.Slow, null, Motion.Flow);      // nouveau fond : l'horloge glisse vers sa nouvelle place
@@ -166,8 +185,14 @@ static class Widgets
     }
 
     /// <summary>Place réelle d'un widget : la sienne, ou la zone la plus calme du fond pour l'horloge automatique.</summary>
-    internal static Rect Place(WidgetDef d, List<WidgetDef> all, CalmMap? map) =>
-        d.Auto && map?.Calmest(d.W, d.H, all.Where(o => o != d).Select(o => Clamp(o.Rect)).ToList()) is { } r ? r : Clamp(d.Rect);
+    internal static Rect Place(WidgetDef d, List<WidgetDef> all, CalmMap? map)
+    {
+        if (!d.Auto || map == null) return Clamp(d.Rect);
+        var busy = all.Where(o => o != d).Select(o => Clamp(o.Rect)).ToList();
+        if (d.Calm is { } k && k.Map == map && k.At.Size == new Size(d.W, d.H) && Area.Contains(k.At) && !busy.Any(b => b.IntersectsWith(k.At))) return k.At;
+        if (map.Calmest(d.W, d.H, busy) is not { } r) return Clamp(d.Rect);
+        d.Calm = (map, r); return r;
+    }
 
     static (Window, WidgetView) Open(WidgetDef d)
     {
@@ -260,11 +285,23 @@ sealed class CalmMap
         }
     }
 
+    static (string, int, DateTime, double, double, CalmMap)? last;      // même fond : la même carte, sans relire l'image
     public static CalmMap? Load(string? path, int pos)
     {
         if (path == null) return null;
         try
         {
+            var (at, pw, ph) = (System.IO.File.GetLastWriteTimeUtc(path), SystemParameters.PrimaryScreenWidth, SystemParameters.PrimaryScreenHeight);
+            lock (typeof(CalmMap))
+            {
+                if (last is { } l && (l.Item1, l.Item2, l.Item3, l.Item4, l.Item5) == (path, pos, at, pw, ph)) return l.Item6;
+                var map = Read(path, pos); last = (path, pos, at, pw, ph, map); return map;
+            }
+        }
+        catch (Exception ex) { Log.Ex("Widgets : lecture du fond", ex); return null; }
+    }
+    static CalmMap Read(string path, int pos)
+    {
             var img = Core.Load(path, 400);
             int w = 320, h = (int)Math.Round(w * SystemParameters.PrimaryScreenHeight / SystemParameters.PrimaryScreenWidth);
             double kx = w / (double)img.PixelWidth, ky = h / (double)img.PixelHeight;
@@ -275,8 +312,6 @@ sealed class CalmMap
             var rt = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32); rt.Render(dv);
             var g = new byte[w * h]; new FormatConvertedBitmap(rt, PixelFormats.Gray8, null, 0).CopyPixels(g, w, 0);
             return new CalmMap(g, w, h);
-        }
-        catch (Exception ex) { Log.Ex("Widgets : lecture du fond", ex); return null; }
     }
 
     double Sum(double[] a, int x0, int y0, int x1, int y1) => a[y1 * (w + 1) + x1] - a[y0 * (w + 1) + x1] - a[y1 * (w + 1) + x0] + a[y0 * (w + 1) + x0];
@@ -320,6 +355,7 @@ sealed class WidgetView : FrameworkElement
     TextAlignment align = TextAlignment.Center;
     string seen = "";
     bool light, bare;
+    object? drawnAs;
     bool flat;      // barres déjà dessinées à plat : rien à refaire tant que rien ne joue
     /// <summary>Sur le bureau : les boutons du lecteur répondent aux clics (pas dans l'éditeur ni les aperçus).</summary>
     public bool Live { get => live; init { live = value; if (value) Cursor = System.Windows.Input.Cursors.Hand; } }
@@ -339,7 +375,12 @@ sealed class WidgetView : FrameworkElement
     static Brush B(Color c, double a = 1) { var b = new SolidColorBrush(c) { Opacity = a }; b.Freeze(); return b; }
     public void Paint(Theme theme, double mean, Rect r)
     {
-        t = theme; var cf = Widgets.Cfg;
+        var cf = Widgets.Cfg;
+        double c = r.X + r.Width / 2, w = SystemParameters.PrimaryScreenWidth;
+        var side = c < w / 3 ? TextAlignment.Left : c > w * 2 / 3 ? TextAlignment.Right : TextAlignment.Center;      // près d'un bord, l'heure s'y aligne
+        var now = (theme.Accent, theme.Font.Source, mean < .5, side, (Def.Style, Def.Hide), (Def.Palette ?? cf.WidgetPalette, Def.Fill ?? cf.WidgetFill, Def.Radius ?? cf.WidgetRadius, Def.Font ?? cf.WidgetFont));
+        if (t != null && now.Equals(drawnAs)) return;      // rien n'a changé pour lui : il n'est pas redessiné
+        drawnAs = now; t = theme; align = side;
         p = WidgetColors.Of(Def.Palette ?? cf.WidgetPalette, t.Accent);
         fill = Math.Clamp(Def.Fill ?? cf.WidgetFill, 0, 100) / 100.0; corner = Math.Clamp(Def.Radius ?? cf.WidgetRadius, 0, 24);
         face = (Def.Font ?? cf.WidgetFont) == 1 ? new FontFamily(t.Font.Source.Replace("Variable Text", "Variable Display")) : new FontFamily("Cascadia Mono, Consolas");
@@ -348,8 +389,6 @@ sealed class WidgetView : FrameworkElement
         Color K(Color x) => bare ? Theme.Ink(x, light) : x;
         accent = B(K(p.Blue)); track = B(p.Surface1); mauve = B(K(p.Mauve)); teal = B(K(p.Teal)); peach = B(K(p.Peach)); sep = B(p.Surface2, .7); onAccent = B(p.Base);
         ink = B(Theme.Ink(t.Accent, light));
-        double c = r.X + r.Width / 2, w = SystemParameters.PrimaryScreenWidth;
-        align = c < w / 3 ? TextAlignment.Left : c > w * 2 / 3 ? TextAlignment.Right : TextAlignment.Center;      // près d'un bord, l'heure s'y aligne
         Mix(); flat = false; InvalidateVisual();
     }
 
@@ -382,9 +421,8 @@ sealed class WidgetView : FrameworkElement
             case ("clock", 4): Badge(dc, w, h); break;
             case ("clock", 5): PillClock(dc, w, h); break;
             case ("clock", _): Digits(dc, w, h); break;
-            case ("bars", 1): Pills(dc, w, h); break;
             case ("bars", 2): Wave(dc, w, h); break;
-            case ("bars", _): Bars(dc, w, h); break;
+            case ("bars", _): Bars(dc, w, h, Def.Style == 1); break;
             case ("date", 1): DayMaterial(dc, w, h); break;
             case ("date", _): Day(dc, w, h); break;
             case ("weather", _): Forecast(dc, w, h, Def.Style == 1); break;
@@ -445,14 +483,13 @@ sealed class WidgetView : FrameworkElement
         dc.DrawEllipse(text2, null, At(n.Second / 60.0, .8), r * .045, r * .045);
     }
 
-    void Bars(DrawingContext dc, double w, double h)
+    void Bars(DrawingContext dc, double w, double h, bool swell)
     {
         var l = Audio.Levels;
-        int n = Math.Max(8, (int)(w / 12)); double step = w / n, bw = step * .6;
+        int n = Math.Max(8, (int)(w / 12)); double step = w / n, bw = step * .6; var s = swell ? Swell(l, n) : null;
         for (int i = 0; i < n; i++)
         {
-            double x = i * (l.Length - 1.0) / (n - 1); int k = Math.Min((int)x, l.Length - 2);
-            double v = Math.Clamp(l[k] * (1 - (x - k)) + l[k + 1] * (x - k), 0, 1), bh = Math.Max(bw, v * h);      // silence : une rangée de points
+            double v = s?[i] ?? Sample(l, i, n), bh = Math.Max(bw, v * h);      // silence : une rangée de points
             dc.DrawRoundedRectangle(ink, null, Box(i * step + (step - bw) / 2, h - bh, bw, bh), bw / 2, bw / 2);
         }
     }
@@ -667,39 +704,36 @@ sealed class WidgetView : FrameworkElement
         dc.PushOpacity(.75); Write(dc, n.ToString("ddd d", Lang), Box(w * .58, h * .34, w * .42 - m * 1.3, h * .32), onAccent, FontWeights.Bold, TextAlignment.Left); dc.Pop();
     }
 
-    static double Sample(float[] l, int i, int n)
+    static double Sample(float[] l, double i, int n)
     {
         double x = i * (l.Length - 1.0) / (n - 1); int k = Math.Min((int)x, l.Length - 2);
         return Math.Clamp(l[k] * (1 - (x - k)) + l[k + 1] * (x - k), 0, 1);
     }
-
-    void Pills(DrawingContext dc, double w, double h)
+    /// <summary>Forme de la vague de jirynum-dotfile : graves au milieu, aigus des deux côtés, adoucie et ramenée à zéro aux bords.</summary>
+    static double[] Swell(float[] l, int n)
     {
-        Card(dc, w, h); var l = Audio.Levels;
-        const int n = 16; double m = h * .28, step = (w - 2 * m) / n, bw = step * .55, ih = h - 2 * m;
-        for (int i = 0; i < n; i++)
-        {
-            double v = Sample(l, i, n), bh = bw + v * (ih - bw);
-            dc.PushOpacity(.45 + .55 * v);
-            dc.DrawRoundedRectangle(accent, null, Box(m + i * step + (step - bw) / 2, (h - bh) / 2, bw, bh), bw / 2, bw / 2);
-            dc.Pop();
-        }
+        var v = new double[n]; double half = (n - 1) / 2.0;
+        for (int i = 0; i < n; i++) v[i] = Sample(l, Math.Pow(Math.Abs(i - half) / half, 1.25) * (n - 1), n);
+        for (int pass = 0; pass < 2; pass++) { var o = (double[])v.Clone(); for (int i = 0; i < n; i++) v[i] = (o[Math.Max(0, i - 1)] + 2 * o[i] + o[Math.Min(n - 1, i + 1)]) / 4; }
+        for (int i = 0; i < n; i++) { double e = Math.Min(1, 2 * Math.Sin(Math.PI * i / (n - 1))); v[i] *= e * e * (3 - 2 * e); }
+        return v;
     }
 
+    /// <summary>La même encre à même le fond que les barres, posée en bas, d'un seul tenant ; silence : un trait fin.</summary>
     void Wave(DrawingContext dc, double w, double h)
     {
-        Card(dc, w, h); var l = Audio.Levels;
-        const int n = 48; double m = h * .22, ih = (h - 2 * m) / 2, e = 0;
-        var top = new Point[n];
-        for (int i = 0; i < n; i++) { double v = Sample(l, i, n); e += v / n; top[i] = new Point(m + (w - 2 * m) * i / (n - 1), h / 2 - ih * Math.Max(v, .04)); }
+        const int n = 48; const double line = 4; var v = Swell(Audio.Levels, n);
+        Point At(int i) => new(w * i / (n - 1), h - line / 2 - v[i] * (h - line / 2));
         var g = new StreamGeometry();
         using (var x = g.Open())
         {
-            x.BeginFigure(top[0], true, true);
-            x.PolyLineTo(top.Skip(1).Concat(top.Reverse().Select(q => new Point(q.X, h - q.Y))).ToList(), true, true);      // en miroir sous l'axe
+            x.BeginFigure(new Point(0, h - line / 2), true, true);
+            for (int i = 1; i < n - 1; i++) { Point a = At(i), b = At(i + 1); x.QuadraticBezierTo(a, new Point((a.X + b.X) / 2, (a.Y + b.Y) / 2), true, true); }      // passe par les milieux : aucun angle
+            x.LineTo(new Point(w, h - line / 2), true, true);
         }
         g.Freeze();
-        dc.PushOpacity(.55 + Math.Min(.45, e * .75)); dc.DrawGeometry(accent, null, g); dc.Pop();
+        dc.DrawGeometry(ink, null, g);
+        dc.DrawRoundedRectangle(ink, null, Box(0, h - line, w, line), line / 2, line / 2);
     }
 
     void DayMaterial(DrawingContext dc, double w, double h)
