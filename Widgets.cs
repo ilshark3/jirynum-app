@@ -59,7 +59,7 @@ static class Widgets
         ["date"] = new[] { ("Carte", 320.0, 120.0), ("Material", 320, 120) },
         ["system"] = new[] { ("Carte", 320.0, 230.0), ("Vague", 320, 320), ("Cercle", 320, 320), ("Courbe", 370, 270) },
         ["weather"] = new[] { ("Simple", 280.0, 100.0), ("Détaillé", 420, 120) },
-        ["media"] = new[] { ("Classique", 560.0, 96.0), ("Ambiance", 560, 96), ("Mini", 360, 64) },
+        ["media"] = new[] { ("Classique", 560.0, 96.0), ("Ambiance", 560, 96), ("Mini", 360, 64), ("Pochette", 320, 320) },
     };
     internal static Config Cfg => cfg;
     static Config cfg = null!;
@@ -77,7 +77,7 @@ static class Widgets
     {
         cfg = c;
         Core.WallpaperChanged += () => Application.Current.Dispatcher.BeginInvoke(Sync);
-        Media.Changed += () => { foreach (var x in Views) x.Second(); };
+        Media.Changed += () => { if (clock is { IsEnabled: true }) Second(); };      // aussi l'animation : la vague part et s'arrête avec la musique
         Weather.Changed += () => { foreach (var x in Views) x.Second(); };
         Sync();
     }
@@ -286,7 +286,7 @@ static class Widgets
         bool hidden = editor == null && !Overlay.Shown && (Live.DesktopHidden() || Rotation.Fullscreen());      // bureau caché ou jeu en plein écran : tout se repose
         bool bars = !hidden && Views.Any(x => x.Def.Type == "bars");
         if (bars) Audio.Start(); else Audio.Stop();
-        if (bars || !hidden && Motion.On && Views.Any(x => x.Def.Type == "system")) frames!.Start(); else { frames!.Stop(); Sync60(false); }
+        if (bars || !hidden && Motion.On && Views.Any(x => x.Def.Type == "system" || x.Waves)) frames!.Start(); else { frames!.Stop(); Sync60(false); }
         if (hidden)      // les barres se posent au lieu de rester figées en l'air, et le retour au bureau est vu tout de suite
         {
             foreach (var x in Views) if (x.Def.Type == "bars") x.Frame();
@@ -382,7 +382,8 @@ sealed class WidgetView : FrameworkElement
     Theme? t;
     WidgetColors p = WidgetColors.Of(1, Colors.White);
     Brush panel = Brushes.Black, text = Brushes.White, text2 = Brushes.Gray, accent = Brushes.White, ink = Brushes.White, track = Brushes.Gray,
-        mauve = Brushes.White, teal = Brushes.White, peach = Brushes.White, sep = Brushes.Gray, onAccent = Brushes.Black;
+        mauve = Brushes.White, teal = Brushes.White, peach = Brushes.White, sep = Brushes.Gray, onAccent = Brushes.Black,
+        onText = Brushes.White, onText2 = Brushes.Gray, onBlue = Brushes.White;      // par-dessus une pochette, toujours assombrie : jamais l'encre du fond d'écran
     FontFamily face = new("Consolas");
     static readonly FontFamily Display = new("Segoe UI Variable Display, Segoe UI");
     double fill = 1, corner = 10;
@@ -428,7 +429,7 @@ sealed class WidgetView : FrameworkElement
         panel = B(p.Surface0, fill); text = B(bare ? Theme.Ink(p.Text, light) : p.Text); text2 = B(bare ? Theme.Ink(p.Sub, light) : p.Sub);
         Color K(Color x) => bare ? Theme.Ink(x, light) : x;
         accent = B(K(p.Blue)); track = B(p.Surface1); mauve = B(K(p.Mauve)); teal = B(K(p.Teal)); peach = B(K(p.Peach)); sep = B(p.Surface2, .7); onAccent = B(p.Base);
-        ink = B(Theme.Ink(t.Accent, light));
+        ink = B(Theme.Ink(t.Accent, light)); onText = B(p.Text); onText2 = B(p.Sub); onBlue = B(p.Blue);
         Mix(); flat = false; InvalidateVisual();
     }
 
@@ -436,6 +437,7 @@ sealed class WidgetView : FrameworkElement
     public bool Frame()
     {
         if (Def.Type == "system") { if (Motion.On) Flow(); return false; }
+        if (Def.Type == "media") { if (Motion.On && Waves) Ripple(); return false; }
         if (Def.Type != "bars") return false;
         bool still = Audio.Levels.All(v => v < .01f);
         if (still && flat) return false;
@@ -473,6 +475,7 @@ sealed class WidgetView : FrameworkElement
             case ("date", _): Day(dc, w, h); break;
             case ("weather", _): Forecast(dc, w, h, Def.Style == 1); break;
             case ("media", 2): MediaMini(dc, w, h); break;
+            case ("media", 3): MediaCover(dc, w, h); break;
             case ("media", _): MediaRow(dc, w, h, Def.Style == 1); break;
             case ("system", _): Tiles(dc, w, h); break;
         }
@@ -594,12 +597,24 @@ sealed class WidgetView : FrameworkElement
         dc.Pop();
     }
 
-    /// <summary>Pochette, titre et artiste, puis précédent / lecture / suivant. Ambiance : la pochette floutée en fond.</summary>
+    /// <summary>Précédent, lecture, suivant, de « x » vers la droite.</summary>
+    void Buttons(DrawingContext dc, double x, double y, double bs, double gap, double radius, Brush main, Brush soft)
+    {
+        prevR = Box(x, y, bs, bs); playR = Box(x + bs + gap, y, bs, bs); nextR = Box(x + 2 * (bs + gap), y, bs, bs);
+        var back = B(p.Surface1, .6); radius = Math.Min(bs / 2, radius);
+        foreach (var r in new[] { prevR, playR, nextR }) dc.DrawRoundedRectangle(back, null, r, radius, radius);
+        Glyph(dc, "\uE892", prevR, bs * .3, soft); Glyph(dc, Media.Playing ? "\uE769" : "\uE768", playR, bs * .36, main); Glyph(dc, "\uE893", nextR, bs * .3, soft);
+    }
+
+    /// <summary>Pochette, titre et artiste, puis précédent / lecture / suivant ; la progression sous le tout. Ambiance : la pochette floutée en fond.
+    /// La même marge partout, mesurée au bord : la pochette remplit la hauteur et son arrondi suit celui de la carte.</summary>
     void MediaRow(DrawingContext dc, double w, double h, bool ambient)
     {
-        double k = h / 44, m = 8 * k, rad = Math.Min(h / 2, corner / 30 * h);
+        double k = Math.Min(h / 96, w / 420), m = Math.Clamp(h * .1, 6, 16), rad = Math.Min(h / 2, corner / 30 * h);
+        var (main, soft, played) = (text, text2, accent);
         if (ambient && Media.Blur is { } bl)
         {
+            (main, soft, played) = (onText, onText2, onBlue);
             dc.PushClip(new RectangleGeometry(Box(0, 0, w, h), rad, rad));
             double s = Math.Max(w / bl.Width, h / bl.Height);
             dc.DrawImage(bl, Box((w - bl.Width * s) / 2, (h - bl.Height * s) / 2, bl.Width * s, bl.Height * s));
@@ -607,38 +622,97 @@ sealed class WidgetView : FrameworkElement
             dc.Pop();
         }
         else Card(dc, w, h);
-        double th = 28 * k; Thumb(dc, Box(m + 4 * k, (h - th) / 2, th, th), Math.Min(th / 2, corner * k));
-        double bs = Math.Min(26 * k, w * .1), gap = 4 * k, right = w - m - 4 * k;
-        nextR = Box(right - bs, (h - bs) / 2, bs, bs); playR = Box(nextR.X - gap - bs, nextR.Y, bs, bs); prevR = Box(playR.X - gap - bs, nextR.Y, bs, bs);
-        var fillB = B(p.Surface1, .6);
-        foreach (var r in new[] { prevR, playR, nextR }) dc.DrawRoundedRectangle(fillB, null, r, Math.Min(bs / 2, corner * k), Math.Min(bs / 2, corner * k));
-        Glyph(dc, "\uE892", prevR, bs * .3, text2); Glyph(dc, Media.Playing ? "\uE769" : "\uE768", playR, bs * .36, text); Glyph(dc, "\uE893", nextR, bs * .3, text2);
-        double tx = m + 4 * k + th + 8 * k, tw = prevR.X - 8 * k - tx;
-        bool none = Media.Title == "";
-        bool timed = Media.Length.TotalSeconds >= 1, one = Media.Artist == "" && !timed;
-        double y = timed ? -3 * k : 0;      // la barre de progression prend le bas
-        Line(dc, none ? L.T("Rien en lecture") : Media.Title, tx, (one ? h / 2 - 7 * k : h / 2 - 13 * k) + y, tw, 10.5 * k, text, FontWeights.Bold);
-        if (!timed) { Line(dc, Media.Artist, tx, h / 2 + 1.5 * k, tw, 9 * k, text2, FontWeights.Bold); return; }
-        static string T(TimeSpan x) => x.TotalHours >= 1 ? x.ToString(@"h\:mm\:ss") : x.ToString(@"m\:ss");
-        var pos = Media.Position; string time = T(pos) + " / " + T(Media.Length);
-        var tf = new FormattedText(time, Lang, FlowDirection.LeftToRight, new Typeface(face, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), 8 * k, text2, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        dc.DrawText(tf, new Point(tx + tw - tf.Width, h / 2 + 2.5 * k + y));
-        Line(dc, Media.Artist, tx, h / 2 + 1.5 * k + y, tw - tf.Width - 6 * k, 9 * k, text2, FontWeights.Bold);
-        double by = h / 2 + 13.5 * k, bh = Math.Max(2, 2.5 * k), f = Math.Clamp(pos.TotalSeconds / Media.Length.TotalSeconds, 0, 1);
-        dc.DrawRoundedRectangle(track, null, Box(tx, by, tw, bh), bh / 2, bh / 2);
-        if (f > 0) dc.DrawRoundedRectangle(accent, null, Box(tx, by, Math.Max(bh, tw * f), bh), bh / 2, bh / 2);
+        double th = Math.Max(1, Math.Min(h - 2 * m, w * .35)); Thumb(dc, Box(m, (h - th) / 2, th, th), Math.Min(th / 2, Math.Max(rad - m, Math.Min(4, corner))));
+        bool none = Media.Title == "", timed = !none && Media.Length.TotalSeconds >= 1;
+        double row = timed ? 16 * k : 0, low = m + row * .1, arc = timed && low < rad ? rad - Math.Sqrt(rad * rad - (rad - low) * (rad - low)) + 4 : 0;      // carte très arrondie : la ligne du bas s'arrête avant la courbe
+        double left = m + th + Math.Max(m, 10 * k), right = w - Math.Max(m, arc), bottom = h - m - (timed ? row + 3 * k : 0), mid = (m + bottom) / 2;
+        double bs = Math.Max(1, Math.Min(34 * k, bottom - m)), gap = 4 * k, bx = right - 3 * bs - 2 * gap, tw = bx - 10 * k - left;
+        Buttons(dc, bx, mid - bs / 2, bs, gap, corner * k, main, soft);
+        double a = 16 * k, b = 13 * k, y = mid - (Media.Artist == "" ? a * 1.2 : a * 1.2 + b * 1.25) / 2;
+        Line(dc, none ? L.T("Rien en lecture") : Media.Title, left, y, tw, a, main, FontWeights.Bold);
+        Line(dc, Media.Artist, left, y + a * 1.25, tw, b, soft, FontWeights.Bold);
+        if (timed) Progress(dc, Box(left, h - m - row, right - left, row), k, main, soft, played);
+    }
+
+    /// <summary>La pochette remplit la carte ; titre, progression et boutons en bas, sur un dégradé qui les garde lisibles.</summary>
+    void MediaCover(DrawingContext dc, double w, double h)
+    {
+        double k = Math.Min(w, h) / 320, m = 16 * k, rad = Math.Min(Math.Min(w, h) / 2, corner / 30 * 96 * k); var (main, soft, played) = (text, text2, accent);
+        if (Media.Cover is { } c)
+        {
+            (main, soft, played) = (onText, onText2, onBlue);
+            Thumb(dc, Box(0, 0, w, h), rad);
+            var shade = new LinearGradientBrush(new GradientStopCollection { new(Color.FromArgb(0, p.Base.R, p.Base.G, p.Base.B), .3), new(Color.FromArgb(200, p.Base.R, p.Base.G, p.Base.B), .66), new(Color.FromArgb(240, p.Base.R, p.Base.G, p.Base.B), 1) }, 90);
+            shade.Freeze(); dc.DrawRoundedRectangle(shade, null, Box(0, 0, w, h), rad, rad);
+        }
+        else { dc.DrawRoundedRectangle(panel, null, Box(0, 0, w, h), rad, rad); Glyph(dc, "\uE8D6", Box(0, 0, w, h * .6), 72 * k, text2); }
+        bool none = Media.Title == "", timed = !none && Media.Length.TotalSeconds >= 1;
+        double side = Math.Max(m, rad * .3), bs = 42 * k, gap = 10 * k, y = h - m - bs;
+        Buttons(dc, (w - 3 * bs - 2 * gap) / 2, y, bs, gap, corner * k * 1.4, main, soft);
+        if (timed) { y -= 24 * k; Progress(dc, Box(side, y, w - 2 * side, 16 * k), k, main, soft, played); }
+        if (Media.Artist != "") { y -= (timed ? 24 : 31) * k; Line(dc, Media.Artist, side, y, w - 2 * side, 14 * k, soft, FontWeights.Bold); }
+        if (none) { var f = Txt(L.T("Rien en lecture"), 20 * k, main); dc.DrawText(f, new Point((w - f.Width) / 2, y - 40 * k)); return; }
+        Line(dc, Media.Title, side, y - (timed || Media.Artist != "" ? 27 : 34) * k, w - 2 * side, 20 * k, main, FontWeights.Bold);
     }
 
     /// <summary>Pilule : pochette ronde et titre ; un clic n'importe où lance ou met en pause.</summary>
     void MediaMini(DrawingContext dc, double w, double h)
     {
         Card(dc, w, h);
-        double inset = h * .15, th = h - 2 * inset, rad = Math.Min(h / 2, corner / 30 * h);
-        Thumb(dc, Box(inset, inset, th, th), Math.Max(4, Math.Min(th / 2, rad - inset)));
+        double inset = h * .1, th = h - 2 * inset, rad = Math.Min(h / 2, corner / 30 * h);
+        Thumb(dc, Box(inset, inset, th, th), Math.Min(th / 2, Math.Max(rad - inset, Math.Min(4, corner))));
         prevR = nextR = Rect.Empty; playR = Box(0, 0, w, h);
-        double tx = inset + th + h * .22, size = h * .34;
+        double tx = inset + th + h * .16, size = h * .34;
         string s = Media.Title == "" ? L.T("Rien en lecture") : Media.Artist == "" ? Media.Title : Media.Title + " · " + Media.Artist;
-        Line(dc, s, tx, (h - size * 1.33) / 2, w - tx - h * .3, size, Media.Playing || Media.Title == "" ? text : text2, FontWeights.Bold);
+        Line(dc, s, tx, (h - size * 1.17) / 2, w - tx - Math.Max(h * .16, rad * .5), size, Media.Playing || Media.Title == "" ? text : text2, FontWeights.Bold);
+    }
+
+    // Progression : la partie jouée ondule tant que la musique joue et s'aplatit en pause. Seule cette ligne est redessinée à chaque image.
+    readonly DrawingGroup line = new(); Rect lineAt = Rect.Empty; Pen? playedPen, leftPen; double wave, reached; long framed;
+    /// <summary>La ligne de progression bouge, ou finit de se poser.</summary>
+    public bool Waves => Def is { Type: "media", Style: not 2 } && !lineAt.IsEmpty && Media.Length.TotalSeconds >= 1 && (Media.Playing || wave > 0);
+    static double Done => Media.Length.TotalSeconds < 1 ? 0 : Math.Clamp(Media.Position / Media.Length, 0, 1);
+
+    void Progress(DrawingContext dc, Rect r, double k, Brush main, Brush soft, Brush played)
+    {
+        static string T(TimeSpan x) => x.TotalHours >= 1 ? x.ToString(@"h\:mm\:ss") : x.ToString(@"m\:ss");
+        var (now, all) = (Txt(T(Media.Position), 10.5 * k, soft), Txt(T(Media.Length), 10.5 * k, soft));
+        double y = r.Y + r.Height / 2, side = all.Width + 9 * k;
+        if (r.Width > side * 4) { dc.DrawText(now, new Point(r.X, y - now.Height / 2)); dc.DrawText(all, new Point(r.Right - all.Width, y - all.Height / 2)); } else side = 0;
+        Pen P(Brush b, double o) { var n = new Pen(B(((SolidColorBrush)b).Color, o), Math.Max(2, 3 * k)) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }; n.Freeze(); return n; }
+        playedPen = P(played, 1); leftPen = P(main, .22); lineAt = Box(r.X + side, r.Y, r.Width - 2 * side, r.Height);
+        if (!Motion.On) wave = 0;
+        if (Environment.TickCount64 - framed > 300) reached = Done;      // pas d'animation en cours : tout de suite à sa place
+        DrawLine(); dc.DrawDrawing(line);
+    }
+    void Ripple()
+    {
+        long n = Environment.TickCount64; if (n - framed < 30) return;      // 30 images/s suffisent à une vague lente
+        double dt = Math.Min(n - framed, 100); framed = n;
+        wave = Math.Clamp(wave + (Media.Playing ? dt : -dt) / 400, 0, 1);
+        reached += (Done - reached) * (1 - Math.Exp(-dt / 120));      // avance rapide ou nouveau morceau : elle glisse jusqu'à sa place
+        phase = (phase + dt / 1600 * 2 * Math.PI) % (2 * Math.PI);
+        DrawLine();
+    }
+    void DrawLine()
+    {
+        using var dc = line.Open();
+        if (playedPen == null || leftPen == null || lineAt.Width < 8) return;
+        double e = playedPen.Thickness, y = lineAt.Y + lineAt.Height / 2, x0 = lineAt.X + e / 2, x1 = lineAt.Right - e / 2, x = x0 + (x1 - x0) * reached, length = e * 8, high = e * 1.1 * wave * wave * (3 - 2 * wave);
+        if (x + 3 * e < x1) dc.DrawLine(leftPen, new Point(x + 3 * e, y), new Point(x1, y));
+        if (x - 2.5 * e > x0)
+        {
+            double end = x - 2.5 * e; var g = new StreamGeometry();
+            using (var c = g.Open())
+            {
+                Point At(double q) => new(q, y + high * Math.Min(1, Math.Min(q - x0, end - q) / length) * Math.Sin((q - x0) / length * 2 * Math.PI - phase));
+                c.BeginFigure(At(x0), false, false);
+                for (double q = x0 + e; q < end; q += e) c.LineTo(At(q), true, true);
+                c.LineTo(At(end), true, true);
+            }
+            g.Freeze(); dc.DrawGeometry(null, playedPen, g);
+        }
+        double tall = Math.Min(lineAt.Height, e * 4.4); dc.DrawRoundedRectangle(playedPen.Brush, null, Box(x - e * .65, y - tall / 2, e * 1.3, tall), e * .65, e * .65);      // repère
     }
 
     // ---------- Météo ----------

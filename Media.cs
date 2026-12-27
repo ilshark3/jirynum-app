@@ -109,7 +109,7 @@ static class Media
                 using var ws = await p.Thumbnail.OpenReadAsync();
                 using var st = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(ws);
                 var ms = new System.IO.MemoryStream(); await st.CopyToAsync(ms); ms.Position = 0;
-                var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = 200; b.StreamSource = ms; b.EndInit(); b.Freeze();
+                var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = 480; b.StreamSource = ms; b.EndInit(); b.Freeze();
                 cover = b;
                 var small = new TransformedBitmap(b, new ScaleTransform(10.0 / b.PixelWidth, 10.0 / b.PixelWidth)); small.Freeze(); blur = small;
             }
