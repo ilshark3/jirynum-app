@@ -10,12 +10,13 @@ namespace WallSwitch;
 /// avec les préréglages, les widgets à activer, la grille et « Terminé ». Tout est enregistré au fur et à mesure.</summary>
 sealed class WidgetEditor : Window
 {
-    const double Step = 40;      // pas de la grille
+    /// <summary>Un carreau : environ 20 px, ajusté pour qu'un nombre pair remplisse la zone de travail (lignes sur les bords et au centre).</summary>
+    static Size Cell { get { var a = Widgets.Area; return new(a.Width / 2 / Math.Round(a.Width / 40), a.Height / 2 / Math.Round(a.Height / 40)); } }
     const double MinW = 120, MinH = 60;
     readonly Config cfg;
     readonly Canvas cv = new();
     readonly Image back = new();
-    readonly Border lines = new() { IsHitTestVisible = false };
+    readonly System.Windows.Shapes.Path lines = new() { IsHitTestVisible = false, Stroke = new SolidColorBrush(Color.FromArgb(48, 255, 255, 255)) };
     readonly ComboBox presets = AlbumManager.Pick(190);
     readonly CheckBox auto = MainWindow.Switch(), grid = MainWindow.Switch();
     readonly StackPanel tiles = new() { Orientation = Orientation.Horizontal }, options = new() { Orientation = Orientation.Horizontal };
@@ -44,9 +45,14 @@ sealed class WidgetEditor : Window
         const double foot = 112;      // la barre seule : la ligne d'options flotte au-dessus quand elle sert
         double k = (sh - foot - 24) / sh;
         var a = Widgets.Area;
-        double ox = (a.X + a.Width / 2) % Step, oy = (a.Y + a.Height / 2) % Step;      // la grille passe par le centre de l'écran
-        lines.Background = new DrawingBrush(new GeometryDrawing(null, new Pen(new SolidColorBrush(Color.FromArgb(56, 255, 255, 255)), 1), Geometry.Parse("M0,0 L40,0 M0,0 L0,40")))
-            { TileMode = TileMode.Tile, Viewport = new Rect(ox, oy, Step, Step), ViewportUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, Step, Step), ViewboxUnits = BrushMappingMode.Absolute };
+        double px = k * VisualTreeHelper.GetDpi(this).DpiScaleX; double Px(double v) => (Math.Round(v * px) + .5) / px;      // chaque ligne sur un pixel entier : toutes de la même finesse
+        var g = new StreamGeometry();
+        using (var c1 = g.Open())
+        {
+            for (double x = a.X; x < a.Right + 1; x += Cell.Width) { c1.BeginFigure(new Point(Px(x), a.Y), false, false); c1.LineTo(new Point(Px(x), a.Bottom), true, false); }
+            for (double y = a.Y; y < a.Bottom + 1; y += Cell.Height) { c1.BeginFigure(new Point(a.X, Px(y)), false, false); c1.LineTo(new Point(a.Right, Px(y)), true, false); }
+        }
+        g.Freeze(); lines.Data = g; lines.StrokeThickness = 1 / px;
         var stage = new Grid { Width = sw, Height = sh, ClipToBounds = true, Background = Brushes.Black, LayoutTransform = new ScaleTransform(k, k) };
         stage.Children.Add(back); stage.Children.Add(lines); stage.Children.Add(cv);
         // Barre des tâches, à sa vraie place : ce que la zone de travail laisse d'un côté de l'écran
@@ -181,9 +187,9 @@ sealed class WidgetEditor : Window
     void Add(WidgetDef d)
     {
         var view = new WidgetView(d);
-        var frame = new Border { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), Margin = new Thickness(-8), IsHitTestVisible = false };
+        var frame = new Border { BorderThickness = new Thickness(2), Margin = new Thickness(-1), IsHitTestVisible = false };
         frame.SetResourceReference(Border.BorderBrushProperty, "WsAccent");
-        var grip = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, -18, -18), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Cursor = Cursors.SizeNWSE, BorderBrush = Brushes.White, BorderThickness = new Thickness(2), ToolTip = L.T("Changer la taille") };
+        var grip = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, -11, -11), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Cursor = Cursors.SizeNWSE, BorderBrush = Brushes.White, BorderThickness = new Thickness(2), ToolTip = L.T("Changer la taille") };
         grip.SetResourceReference(Border.BackgroundProperty, "WsAccent");
         var host = new Grid { Background = Brushes.Transparent, Cursor = Cursors.SizeAll, Children = { view, frame, grip } };
         // Sur le widget choisi : ‹ style › au-dessus de lui, et la molette fait défiler les styles
@@ -281,25 +287,24 @@ sealed class WidgetEditor : Window
         e.MouseLeftButtonUp += (_, _) => { if (!e.IsMouseCaptured) return; e.ReleaseMouseCapture(); if (moved) Widgets.Save(); };
     }
 
-    static double Round(double v, double origin) => Math.Round((v - origin) / Step) * Step + origin;
-    /// <summary>Bord gauche, centre ou bord droit : le plus proche d'une ligne s'y cale.</summary>
-    internal static double Snap(double v, double len, double origin)
-    {
-        double best = double.MaxValue;
-        foreach (var off in new[] { 0, len / 2, len }) { double m = Round(v + off, origin) - off - v; if (Math.Abs(m) < Math.Abs(best)) best = m; }
-        return v + best;
-    }
+    static double Round(double v, double cell) => Math.Round(v / cell) * cell;
+    static double Fit(double len, double min, double cell) => Math.Max(Math.Ceiling(min / cell - .001) * cell, Round(len, cell));
     void Move(WidgetDef d, double x, double y)
     {
         var a = Widgets.Area;
-        if (cfg.WidgetGrid) { x = Snap(x, d.W, a.X + a.Width / 2); y = Snap(y, d.H, a.Y + a.Height / 2); }
+        if (cfg.WidgetGrid)      // la taille aussi tombe juste : les quatre bords sont sur des lignes
+        {
+            var c = Cell;
+            d.W = Fit(d.W, d.Type == "bars" ? MinH : MinW, c.Width); d.H = Fit(d.H, MinH, c.Height);
+            x = a.X + Round(x - a.X, c.Width); y = a.Y + Round(y - a.Y, c.Height);
+        }
         var r = Widgets.Clamp(new Rect(x, y, d.W, d.H));
         d.X = r.X; d.Y = r.Y;
     }
     void Resize(WidgetDef d, Rect r0, double w, double h)
     {
         var a = Widgets.Area;
-        if (cfg.WidgetGrid) { w = Round(r0.X + w, a.X + a.Width / 2) - r0.X; h = Round(r0.Y + h, a.Y + a.Height / 2) - r0.Y; }
+        if (cfg.WidgetGrid) { var c = Cell; w = a.X + Round(r0.X + w - a.X, c.Width) - r0.X; h = a.Y + Round(r0.Y + h - a.Y, c.Height) - r0.Y; }
         w = Math.Clamp(w, d.Type == "bars" ? MinH : MinW, a.Right - r0.X); h = Math.Clamp(h, MinH, a.Bottom - r0.Y);
         if (d is { Type: "clock", Style: 1 }) w = h = Math.Min(w, h);
         d.X = r0.X; d.Y = r0.Y; d.W = w; d.H = h;
@@ -350,7 +355,7 @@ sealed class WidgetEditor : Window
         var (dx, dy) = e.Key switch { Key.Left => (-1, 0), Key.Right => (1, 0), Key.Up => (0, -1), Key.Down => (0, 1), _ => (0, 0) };
         if (dx == 0 && dy == 0) return;
         if (sel.Auto) { Fix(sel); sel.Auto = false; }
-        double n = cfg.WidgetGrid ? Step : 4;
-        Move(sel, sel.X + dx * n, sel.Y + dy * n); Widgets.Save(); Layout(); e.Handled = true;
+        var n = cfg.WidgetGrid ? Cell : new Size(4, 4);
+        Move(sel, sel.X + dx * n.Width, sel.Y + dy * n.Height); Widgets.Save(); Layout(); e.Handled = true;
     }
 }
