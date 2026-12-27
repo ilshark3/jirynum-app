@@ -460,10 +460,10 @@ sealed class WidgetView : FrameworkElement
         switch (Def.Type, Def.Style)
         {
             case ("clock", 1): Flower(dc, w, h); break;
-            case ("clock", 2): Classic(dc, w, h); break;
-            case ("clock", 3): Material(dc, w, h); break;
-            case ("clock", 4): Badge(dc, w, h); break;
-            case ("clock", 5): PillClock(dc, w, h); break;
+            case ("clock", 2): Carded(dc, w, h, 2, Classic); break;
+            case ("clock", 3): Carded(dc, w, h, w < h * 1.2 ? 0 : 2, Material); break;
+            case ("clock", 4): Carded(dc, w, h, 2, Badge); break;
+            case ("clock", 5): Carded(dc, w, h, 2, PillClock, B(p.Blue)); break;
             case ("clock", _): Digits(dc, w, h); break;
             case ("bars", _):      // toujours dessinées partant du bas, puis tournées vers leur côté (graves en bas quand elles sont debout)
                 if (wall && flat) break;      // rien ne joue
@@ -471,9 +471,9 @@ sealed class WidgetView : FrameworkElement
                 dc.PushTransform(new MatrixTransform(Def.Side switch { 1 => new Matrix(1, 0, 0, -1, 0, h), 2 => new Matrix(0, -1, -1, 0, w, h), 3 => new Matrix(0, -1, 1, 0, 0, h), _ => Matrix.Identity }));
                 if (Def.Style == 2) Wave(dc, up ? h : w, up ? w : h); else Bars(dc, up ? h : w, up ? w : h, Def.Style == 1);
                 dc.Pop(); break;
-            case ("date", 1): DayMaterial(dc, w, h); break;
-            case ("date", _): Day(dc, w, h); break;
-            case ("weather", _): Forecast(dc, w, h, Def.Style == 1); break;
+            case ("date", 1): Carded(dc, w, h, w < h * 1.5 ? 0 : 2.2, DayMaterial); break;
+            case ("date", _): Carded(dc, w, h, w < h * 1.5 ? 0 : 2.2, Day); break;
+            case ("weather", _): Carded(dc, w, h, 2, Forecast); break;
             case ("media", 2): MediaMini(dc, w, h); break;
             case ("media", 3): MediaCover(dc, w, h); break;
             case ("media", _): MediaRow(dc, w, h, Def.Style == 1); break;
@@ -504,6 +504,22 @@ sealed class WidgetView : FrameworkElement
         if (b == null && fill <= 0) return;
         double k = Math.Min(Math.Min(w, h) / 2, corner / 30 * Math.Min(w, h));
         dc.DrawRoundedRectangle(b ?? panel, null, Box(0, 0, w, h), k, k);
+    }
+
+    /// <summary>Carte, puis son contenu ; trop étroite pour sa hauteur (moins de « ratio »), le contenu garde ses proportions au milieu au lieu de déborder ou de disparaître.</summary>
+    void Carded(DrawingContext dc, double w, double h, double ratio, Action<DrawingContext, double, double> draw, Brush? back = null)
+    {
+        Card(dc, w, h, back);
+        double tall = ratio > 0 ? Math.Min(h, w / ratio) : h;
+        dc.PushTransform(new TranslateTransform(0, (h - tall) / 2)); draw(dc, w, tall); dc.Pop();
+    }
+    /// <summary>Date sur une carte carrée ou debout : le jour en grand, le reste dessous.</summary>
+    void DayStack(DrawingContext dc, double w, double h, string name, string month, Brush day, Brush a, Brush b, FontFamily? fam)
+    {
+        double m = w * .16, z = Math.Min(h, w * 1.2), y = (h - z) / 2;
+        Write(dc, DateTime.Now.Day.ToString(), Box(m, y + z * .16, w - 2 * m, z * .36), day, FontWeights.Bold, TextAlignment.Center, fam);
+        Write(dc, name, Box(m, y + z * .6, w - 2 * m, z * .1), a, FontWeights.Bold, TextAlignment.Center, fam);
+        Write(dc, month, Box(m, y + z * .75, w - 2 * m, z * .09), b, FontWeights.Bold, TextAlignment.Center, fam);
     }
 
     void Digits(DrawingContext dc, double w, double h)
@@ -555,8 +571,9 @@ sealed class WidgetView : FrameworkElement
 
     void Day(DrawingContext dc, double w, double h)
     {
-        Card(dc, w, h);
-        var n = DateTime.Now; double p = Math.Min(w, h) * .24, left = w * .34;
+        var n = DateTime.Now;
+        if (w < h * 1.5) { DayStack(dc, w, h, n.ToString("dddd", Lang), n.ToString("MMMM yyyy", Lang), accent, text, text2, null); return; }
+        double p = Math.Min(w, h) * .24, left = w * .34;
         Write(dc, n.Day.ToString(), Box(p, p, left - p, h - 2 * p), accent, FontWeights.SemiBold);
         var r = Box(left + p * .7, p, Math.Max(1, w - left - p * 1.7), h - 2 * p);
         Write(dc, n.ToString("dddd", Lang), Box(r.X, r.Y + r.Height * .1, r.Width, r.Height * .34), text, FontWeights.SemiBold, TextAlignment.Left);
@@ -598,19 +615,31 @@ sealed class WidgetView : FrameworkElement
     }
 
     /// <summary>Précédent, lecture, suivant, de « x » vers la droite.</summary>
-    void Buttons(DrawingContext dc, double x, double y, double bs, double gap, double radius, Brush main, Brush soft)
+    void Buttons(DrawingContext dc, double x, double y, double bs, double gap, double radius, Brush main, Brush soft, bool all = true)
     {
-        prevR = Box(x, y, bs, bs); playR = Box(x + bs + gap, y, bs, bs); nextR = Box(x + 2 * (bs + gap), y, bs, bs);
+        prevR = nextR = Rect.Empty; playR = Box(all ? x + bs + gap : x, y, bs, bs);
+        if (all) { prevR = Box(x, y, bs, bs); nextR = Box(x + 2 * (bs + gap), y, bs, bs); }
         var back = B(p.Surface1, .6); radius = Math.Min(bs / 2, radius);
-        foreach (var r in new[] { prevR, playR, nextR }) dc.DrawRoundedRectangle(back, null, r, radius, radius);
-        Glyph(dc, "\uE892", prevR, bs * .3, soft); Glyph(dc, Media.Playing ? "\uE769" : "\uE768", playR, bs * .36, main); Glyph(dc, "\uE893", nextR, bs * .3, soft);
+        foreach (var r in new[] { prevR, playR, nextR }) if (!r.IsEmpty) dc.DrawRoundedRectangle(back, null, r, radius, radius);
+        if (all) Glyph(dc, "\uE892", prevR, bs * .3, soft); if (all) Glyph(dc, "\uE893", nextR, bs * .3, soft); Glyph(dc, Media.Playing ? "\uE769" : "\uE768", playR, bs * .36, main);
+    }
+    /// <summary>Titre et artiste, centrés en hauteur entre « top » et « bottom » ; l'artiste s'efface s'il n'y a pas la place.</summary>
+    void Titles(DrawingContext dc, double x, double top, double bottom, double maxW, double k, Brush main, Brush soft)
+    {
+        double a = 16 * k, b = 13 * k; bool two = Media.Artist != "" && bottom - top >= a * 1.25 + b * 1.2;
+        if (Media.Title == "") a = Math.Max(1, Math.Min(a, maxW / 9.2));      // « Rien en lecture » en entier
+        double y = (top + bottom - (two ? a * 1.2 + b * 1.25 : a * 1.2)) / 2;
+        Line(dc, Media.Title == "" ? L.T("Rien en lecture") : Media.Title, x, y, maxW, a, main, FontWeights.Bold);
+        if (two) Line(dc, Media.Artist, x, y + a * 1.25, maxW, b, soft, FontWeights.Bold);
     }
 
     /// <summary>Pochette, titre et artiste, puis précédent / lecture / suivant ; la progression sous le tout. Ambiance : la pochette floutée en fond.
-    /// La même marge partout, mesurée au bord : la pochette remplit la hauteur et son arrondi suit celui de la carte.</summary>
+    /// La même marge partout, mesurée au bord : la pochette remplit la hauteur et son arrondi suit celui de la carte.
+    /// Rétréci, le texte garde une taille lisible : les boutons précédent / suivant s'effacent, puis la pochette ; presque carré, tout s'empile.</summary>
     void MediaRow(DrawingContext dc, double w, double h, bool ambient)
     {
-        double k = Math.Min(h / 96, w / 420), m = Math.Clamp(h * .1, 6, 16), rad = Math.Min(h / 2, corner / 30 * h);
+        bool tall = h >= 110 && w < h * 2; double z = Math.Min(w, h);
+        double k = tall ? Math.Clamp(Math.Min(w / 240, h / 180), .7, 1.6) : Math.Max(.7, Math.Min(h / 96, Math.Max(w / 420, h / 128))), m = Math.Clamp(z * .1, 6, 16), rad = Math.Min(z * (tall ? .24 : .5), corner / 30 * z);      // empilé : jamais un rond, ses coins mangeraient les boutons
         var (main, soft, played) = (text, text2, accent);
         if (ambient && Media.Blur is { } bl)
         {
@@ -621,38 +650,53 @@ sealed class WidgetView : FrameworkElement
             dc.DrawRectangle(B(p.Base, .52), null, Box(0, 0, w, h));
             dc.Pop();
         }
-        else Card(dc, w, h);
-        double th = Math.Max(1, Math.Min(h - 2 * m, w * .35)); Thumb(dc, Box(m, (h - th) / 2, th, th), Math.Min(th / 2, Math.Max(rad - m, Math.Min(4, corner))));
-        bool none = Media.Title == "", timed = !none && Media.Length.TotalSeconds >= 1;
-        double row = timed ? 16 * k : 0, low = m + row * .1, arc = timed && low < rad ? rad - Math.Sqrt(rad * rad - (rad - low) * (rad - low)) + 4 : 0;      // carte très arrondie : la ligne du bas s'arrête avant la courbe
-        double left = m + th + Math.Max(m, 10 * k), right = w - Math.Max(m, arc), bottom = h - m - (timed ? row + 3 * k : 0), mid = (m + bottom) / 2;
-        double bs = Math.Max(1, Math.Min(34 * k, bottom - m)), gap = 4 * k, bx = right - 3 * bs - 2 * gap, tw = bx - 10 * k - left;
-        Buttons(dc, bx, mid - bs / 2, bs, gap, corner * k, main, soft);
-        double a = 16 * k, b = 13 * k, y = mid - (Media.Artist == "" ? a * 1.2 : a * 1.2 + b * 1.25) / 2;
-        Line(dc, none ? L.T("Rien en lecture") : Media.Title, left, y, tw, a, main, FontWeights.Bold);
-        Line(dc, Media.Artist, left, y + a * 1.25, tw, b, soft, FontWeights.Bold);
+        else if (fill > 0) dc.DrawRoundedRectangle(panel, null, Box(0, 0, w, h), rad, rad);
+        double Round(double th) => Math.Min(th / 2, Math.Max(rad - m, Math.Min(4, corner)));
+        bool timed = Media.Title != "" && Media.Length.TotalSeconds >= 1;
+        double row = timed ? 16 * k : 0, gap = 4 * k, space = Math.Max(m, 10 * k);
+        double Curve(double low) => low < rad ? rad - Math.Sqrt(rad * rad - (rad - low) * (rad - low)) + 4 : 0;      // carte très arrondie : une ligne près du bas s'arrête avant la courbe
+        if (tall)
+        {
+            double b = 36 * k, wide = w - 2 * m, foot = h - m - b - (timed ? row + 8 * k : 6 * k), side = Math.Max(m, Curve(m + b + 8 * k));
+            Buttons(dc, (w - (3 * b + 4 * gap)) / 2, h - m - b, b, 2 * gap, corner * k, main, soft);
+            if (timed) Progress(dc, Box(side, foot + 2 * k, w - 2 * side, row), k, main, soft, played);
+            double lines = 40 * k, over = Math.Min(wide, foot - m - lines);      // pochette au-dessus des titres si elle y est assez grande, sinon à leur gauche
+            if (over >= wide * .55) { Thumb(dc, Box((w - over) / 2, m + (foot - lines - m - over) / 2, over, over), Round(over)); Titles(dc, m, foot - lines, foot, wide, k, main, soft); return; }
+            double c = Math.Min(foot - m, wide * .45); bool cover = c >= 28 && (Media.Title != "" || wide - c - space >= 100 * k); if (cover) Thumb(dc, Box(m, m, c, c), Round(c));
+            double x = cover ? m + c + space : m; Titles(dc, x, m, foot, w - m - x, k, main, soft);
+            return;
+        }
+        double th = Math.Max(1, h - 2 * m), left = m + th + space, right = w - Math.Max(m, timed ? Curve(m + row * .1) : 0), bottom = h - m - (timed ? row + 3 * k : 0);
+        if (right - left < 125 * k) left = Math.Max(m, timed ? Curve(m + row * .1) : 0); else Thumb(dc, Box(m, m, th, th), Round(th));
+        double bs = Math.Max(1, Math.Min(34 * k, bottom - m)); bool all = right - left >= 215 * k && (Media.Title != "" || right - left >= 270 * k); double bx = right - (all ? 3 * bs + 2 * gap : bs);
+        Buttons(dc, bx, (m + bottom - bs) / 2, bs, gap, corner * k, main, soft, all);
+        Titles(dc, left, m, bottom, bx - 10 * k - left, k, main, soft);
         if (timed) Progress(dc, Box(left, h - m - row, right - left, row), k, main, soft, played);
     }
 
     /// <summary>La pochette remplit la carte ; titre, progression et boutons en bas, sur un dégradé qui les garde lisibles.</summary>
     void MediaCover(DrawingContext dc, double w, double h)
     {
-        double k = Math.Min(w, h) / 320, m = 16 * k, rad = Math.Min(Math.Min(w, h) / 2, corner / 30 * 96 * k); var (main, soft, played) = (text, text2, accent);
+        double k = Math.Max(.75, Math.Min(w, h) / 320), m = Math.Min(16 * k, Math.Min(w, h) * .1), rad = Math.Min(Math.Min(w, h) / 2, corner / 30 * 96 * k); var (main, soft, played) = (text, text2, accent);
+        bool none = Media.Title == "", timed = !none && Media.Length.TotalSeconds >= 1;
+        bool buttons = h >= 170 * k;      // trop petite : la carte entière sert de bouton lecture
+        double high = m + (buttons ? 42 * k : 0) + (timed ? 24 * k : 0) + (Media.Artist != "" ? 24 * k : 0) + 27 * k, at = Math.Clamp(1 - high / h, 0, .9);      // hauteur du texte : le dégradé commence juste au-dessus
         if (Media.Cover is { } c)
         {
             (main, soft, played) = (onText, onText2, onBlue);
             Thumb(dc, Box(0, 0, w, h), rad);
-            var shade = new LinearGradientBrush(new GradientStopCollection { new(Color.FromArgb(0, p.Base.R, p.Base.G, p.Base.B), .3), new(Color.FromArgb(200, p.Base.R, p.Base.G, p.Base.B), .66), new(Color.FromArgb(240, p.Base.R, p.Base.G, p.Base.B), 1) }, 90);
+            var shade = new LinearGradientBrush(new GradientStopCollection { new(Color.FromArgb(0, p.Base.R, p.Base.G, p.Base.B), Math.Max(0, at - .3)), new(Color.FromArgb(185, p.Base.R, p.Base.G, p.Base.B), at), new(Color.FromArgb(240, p.Base.R, p.Base.G, p.Base.B), 1) }, 90);
             shade.Freeze(); dc.DrawRoundedRectangle(shade, null, Box(0, 0, w, h), rad, rad);
         }
-        else { dc.DrawRoundedRectangle(panel, null, Box(0, 0, w, h), rad, rad); Glyph(dc, "\uE8D6", Box(0, 0, w, h * .6), 72 * k, text2); }
-        bool none = Media.Title == "", timed = !none && Media.Length.TotalSeconds >= 1;
-        double side = Math.Max(m, rad * .3), bs = 42 * k, gap = 10 * k, y = h - m - bs;
-        Buttons(dc, (w - 3 * bs - 2 * gap) / 2, y, bs, gap, corner * k * 1.4, main, soft);
-        if (timed) { y -= 24 * k; Progress(dc, Box(side, y, w - 2 * side, 16 * k), k, main, soft, played); }
-        if (Media.Artist != "") { y -= (timed ? 24 : 31) * k; Line(dc, Media.Artist, side, y, w - 2 * side, 14 * k, soft, FontWeights.Bold); }
-        if (none) { var f = Txt(L.T("Rien en lecture"), 20 * k, main); dc.DrawText(f, new Point((w - f.Width) / 2, y - 40 * k)); return; }
-        Line(dc, Media.Title, side, y - (timed || Media.Artist != "" ? 27 : 34) * k, w - 2 * side, 20 * k, main, FontWeights.Bold);
+        else if (fill > 0) dc.DrawRoundedRectangle(panel, null, Box(0, 0, w, h), rad, rad);
+        double side = Math.Max(m, rad * .3), bs = 42 * k, gap = 10 * k, y = h - m, wide = w - 2 * side;
+        if (buttons) { y -= bs; bool all = w >= 3 * bs + 2 * gap + 2 * m; Buttons(dc, all ? (w - 3 * bs - 2 * gap) / 2 : (w - bs) / 2, y, bs, gap, corner * k * 1.4, main, soft, all); }
+        else { prevR = nextR = Rect.Empty; playR = Box(0, 0, w, h); }
+        double air = buttons && !timed ? 7 * k : 0;
+        if (none) { double size = Math.Max(1, Math.Min(20 * k, wide / 9.5)); var f = Txt(L.T("Rien en lecture"), size, main); double ty = y - f.Height - 2 * air; dc.DrawText(f, new Point((w - f.Width) / 2, ty)); if (ty > 30) Glyph(dc, "\uE8D6", Box(0, m * .5, w, ty - m * .5), Math.Min(72 * k, ty * .6), text2); return; }
+        if (timed) { y -= buttons ? 24 * k : 16 * k; Progress(dc, Box(side, y, wide, 16 * k), k, main, soft, played); }
+        if (Media.Artist != "" && h >= 95 * k) { y -= 24 * k + air; air = 0; Line(dc, Media.Artist, side, y, wide, 14 * k, soft, FontWeights.Bold); }
+        double t0 = buttons ? 20 * k : 16 * k; Line(dc, Media.Title, side, y - t0 * 1.35 - air, wide, t0, main, FontWeights.Bold);
     }
 
     /// <summary>Pilule : pochette ronde et titre ; un clic n'importe où lance ou met en pause.</summary>
@@ -660,9 +704,10 @@ sealed class WidgetView : FrameworkElement
     {
         Card(dc, w, h);
         double inset = h * .1, th = h - 2 * inset, rad = Math.Min(h / 2, corner / 30 * h);
-        Thumb(dc, Box(inset, inset, th, th), Math.Min(th / 2, Math.Max(rad - inset, Math.Min(4, corner))));
+        bool cover = w >= h * 2.6;      // trop court pour les deux : le titre passe avant la pochette
+        if (cover) Thumb(dc, Box(inset, inset, th, th), Math.Min(th / 2, Math.Max(rad - inset, Math.Min(4, corner))));
         prevR = nextR = Rect.Empty; playR = Box(0, 0, w, h);
-        double tx = inset + th + h * .16, size = h * .34;
+        double tx = cover ? inset + th + h * .16 : Math.Max(h * .16, rad * .5), size = Math.Max(1, Math.Min(h * .34, w * .13));
         string s = Media.Title == "" ? L.T("Rien en lecture") : Media.Artist == "" ? Media.Title : Media.Title + " · " + Media.Artist;
         Line(dc, s, tx, (h - size * 1.17) / 2, w - tx - Math.Max(h * .16, rad * .5), size, Media.Playing || Media.Title == "" ? text : text2, FontWeights.Bold);
     }
@@ -758,13 +803,13 @@ sealed class WidgetView : FrameworkElement
     }
 
     /// <summary>Simple : icône et température. Détaillé : avec la ville et le temps qu'il fait.</summary>
-    void Forecast(DrawingContext dc, double w, double h, bool detailed)
+    void Forecast(DrawingContext dc, double w, double h)
     {
-        Card(dc, w, h); var cf = Widgets.Cfg; double m = h * .2;
+        var cf = Widgets.Cfg; double m = h * .2; bool lost = cf.WeatherCity == "", icons = !lost || w >= h * 2.7, detailed = Def.Style == 1 && w >= h * 2.4;      // étroite : la température passe avant la ville, la consigne avant l'icône
         var (icon, desc) = Weather.Describe(Weather.Code);
-        Sky(dc, Weather.Code < 0 || cf.WeatherCity == "" ? "cloud" : icon, Box(m * .8, m * .6, h - m * 1.2, h - m * 1.2));
-        double tx = h - m * .1;
-        if (cf.WeatherCity == "")
+        if (icons) Sky(dc, Weather.Code < 0 || cf.WeatherCity == "" ? "cloud" : icon, Box(m * .8, m * .6, h - m * 1.2, h - m * 1.2));
+        double tx = icons ? h - m * .1 : m;
+        if (lost)
         {
             Line(dc, L.T("Choisis une ville"), tx, h / 2 - h * .19, w - tx - m, h * .15, text, FontWeights.Bold);
             Line(dc, L.T("Paramètres › Widgets"), tx, h / 2 + h * .03, w - tx - m, h * .12, text2, FontWeights.Bold);
@@ -781,13 +826,21 @@ sealed class WidgetView : FrameworkElement
     // ---------- Styles d'après Serpantinum (mêmes proportions, redessinés ici) ----------
     void Classic(DrawingContext dc, double w, double h)
     {
-        Card(dc, w, h); var n = DateTime.Now; double m = h * .18;
+        var n = DateTime.Now; double m = h * .18;
         Write(dc, n.ToString("HH:mm"), Box(m, h * .24, w - 2 * m, h * .52), accent, FontWeights.Bold);
     }
 
     void Material(DrawingContext dc, double w, double h)
     {
-        Card(dc, w, h); var n = DateTime.Now; double m = h * .22;
+        var n = DateTime.Now; double m = h * .22;
+        if (w < h * 1.2)      // debout : les heures au-dessus des minutes
+        {
+            double c = Math.Min(h, w * 1.3), y = (h - c) / 2, s = w * .2, l = Math.Max(2, w * .02);
+            Write(dc, n.ToString("HH"), Box(s, y + c * .15, w - 2 * s, c * .28), mauve, FontWeights.Bold, TextAlignment.Center, Display);
+            dc.DrawRoundedRectangle(sep, null, Box(w * .36, h / 2 - l / 2, w * .28, l), l / 2, l / 2);
+            Write(dc, n.ToString("mm"), Box(s, y + c * .57, w - 2 * s, c * .28), text, FontWeights.Bold, TextAlignment.Center, Display);
+            return;
+        }
         double g = h * .2, b = Math.Max(2, h * .025);
         Write(dc, n.ToString("HH"), Box(m, h * .24, w / 2 - g - m, h * .52), mauve, FontWeights.Bold, TextAlignment.Right, Display);
         dc.DrawRoundedRectangle(sep, null, Box(w / 2 - b / 2, h * .3, b, h * .4), b / 2, b / 2);
@@ -798,7 +851,7 @@ sealed class WidgetView : FrameworkElement
     static readonly string[] Dots = { "111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001", "111100111001111", "111100111101111", "111001001001001", "111101111101111", "111101111001111" };
     void Badge(DrawingContext dc, double w, double h)
     {
-        Card(dc, w, h); var n = DateTime.Now; double m = h * .24;
+        var n = DateTime.Now; double m = h * .24;
         const int cols = 17;      // HH : MM
         double pitch = Math.Min((w - 2 * m) / cols, (h - 2 * m) / 5), dot = pitch * .67;
         double x0 = (w - cols * pitch) / 2, y0 = (h - 5 * pitch) / 2;
@@ -818,7 +871,7 @@ sealed class WidgetView : FrameworkElement
 
     void PillClock(DrawingContext dc, double w, double h)
     {
-        Card(dc, w, h, B(p.Blue)); var n = DateTime.Now;      // pilule pleine : lisible sur tout fond, sans encre
+        var n = DateTime.Now;      // pilule pleine : lisible sur tout fond, sans encre
         double m = h * .26;
         Write(dc, n.ToString("HH:mm"), Box(m * 1.3, m, w - m * 2.6, h - 2 * m), onAccent, FontWeights.Black);
     }
@@ -868,7 +921,8 @@ sealed class WidgetView : FrameworkElement
 
     void DayMaterial(DrawingContext dc, double w, double h)
     {
-        Card(dc, w, h); var n = DateTime.Now; double m = h * .22;
+        var n = DateTime.Now; double m = h * .22;
+        if (w < h * 1.5) { DayStack(dc, w, h, n.ToString("dddd", Lang).ToUpper(Lang), n.ToString("MMMM yyyy", Lang).ToUpper(Lang), teal, text2, text, Display); return; }
         Write(dc, n.Day.ToString(), Box(m, m, w * .3 - m, h - 2 * m), teal, FontWeights.Bold, TextAlignment.Center, Display);
         Write(dc, n.ToString("dddd", Lang).ToUpper(Lang), Box(w * .36, h * .28, w * .64 - m, h * .16), text2, FontWeights.Bold, TextAlignment.Left, Display);
         Write(dc, n.ToString("MMMM yyyy", Lang).ToUpper(Lang), Box(w * .36, h * .56, w * .64 - m, h * .16), text, FontWeights.Bold, TextAlignment.Left, Display);
@@ -945,7 +999,7 @@ sealed class WidgetView : FrameworkElement
     /// <summary>Marge, échelle et tailles d'une tuile ; petite, elle garde des textes lisibles.</summary>
     static (double S, double Margin, double Title, double Value) Fit(double w, double h)
     {
-        if (h < 100 || w < 140) { double c = Math.Min(1, Math.Min(w / 130, h / 70)); return (c, 10 * c, 11 * c, 18 * c); }
+        if (h < 100 || w < 140) { double c = Math.Min(1, Math.Min(w / 75, h / 66)); return (c, 10 * c, 11 * c, 18 * c); }
         double s = Math.Max(.85, Math.Min(w / 180, h / 130)); return (s, 12 * s, 13 * s, 24 * s);
     }
 
@@ -959,9 +1013,14 @@ sealed class WidgetView : FrameworkElement
         void Content(Brush main, Brush soft, Brush back)
         {
             double ic = title * 2.2; var r = Box(m, m, ic, ic);
-            dc.DrawRoundedRectangle(back, null, r, Math.Min(ic / 2, corner * s), Math.Min(ic / 2, corner * s));
-            Glyph(dc, Icon(i), r, ic * .55, soft);
-            var t = Txt(Title(i), title, soft); dc.DrawText(t, new Point(w - m - t.Width, m + (ic - t.Height) / 2));
+            var t = Txt(Title(i), title, soft);
+            if (t.Width + ic + 2 * m + 4 * s <= w)      // étroite : le nom suffit
+            {
+                dc.DrawRoundedRectangle(back, null, r, Math.Min(ic / 2, corner * s), Math.Min(ic / 2, corner * s));
+                Glyph(dc, Icon(i), r, ic * .55, soft);
+            }
+            else ic = t.Height;
+            dc.DrawText(t, new Point(w - m - t.Width, m + (ic - t.Height) / 2));
             var x = Txt(Say(i, v), value, main); dc.DrawText(x, new Point(w - m - x.Width, h - m - x.Height * .92));
             if (i != 3 || Usage.DiskUsed <= 0) return;
             var u = Txt(Usage.DiskUsed.ToString("0") + "G", title, soft);
