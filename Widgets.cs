@@ -125,11 +125,13 @@ static class Widgets
     public static void SetStyle(WidgetDef d, int s)
     {
         if (!Styles.TryGetValue(d.Type, out var styles) || s < 0 || s >= styles.Length || s == d.Style) return;
-        d.Style = s;
-        var (_, w, h) = styles[s];      // chaque style a sa forme : la fleur est ronde, la pilule basse
+        var (_, w0, h0) = styles[Math.Clamp(d.Style, 0, styles.Length - 1)]; var (_, w, h) = styles[s];      // chaque style a sa forme : la fleur est ronde, la pilule basse
+        if ((w0, h0) == (w, h)) (w, h) = (d.W, d.H);      // même forme : la taille choisie reste
+        else { double k = Math.Max(1, Math.Min(d.W / w0, d.H / h0)); w = Math.Round(w * k); h = Math.Round(h * k); }      // agrandi : il le reste
+        d.Style = s; var here = d.Rect;
         var c = d.Styled is { } was && was.Now == d.Rect ? was.Home : new Point(d.X + d.W / 2, d.Y + d.H / 2);
-        var r = Free(Clamp(new Rect(c.X - w / 2, c.Y - h / 2, w, h)), Current(cfg).Where(o => o != d).Select(o => o.Auto && o.Calm is { } k ? k.At : Clamp(o.Rect)).ToList());
-        d.X = r.X; d.Y = r.Y; d.W = w; d.H = h; d.Styled = (d.Rect, c);
+        var r = Free(Clamp(new Rect(c.X - w / 2, c.Y - h / 2, w, h)), Current(cfg).Where(o => o != d).Select(o => o.Auto && o.Calm is { } k ? k.At : Clamp(o.Rect)).Where(b => !b.IntersectsWith(here)).ToList());      // déjà superposés à la main : c'est voulu
+        d.X = r.X; d.Y = r.Y; d.W = r.Width; d.H = r.Height; d.Styled = (d.Rect, c);
     }
     /// <summary>La place libre la plus proche : celle demandée, ou contre un voisin ou un bord ; celle demandée s'il n'y en a aucune.</summary>
     internal static Rect Free(Rect r, List<Rect> busy)
@@ -236,14 +238,29 @@ static class Widgets
     static IEnumerable<WidgetView> Views => editor != null ? editor.Views : shown.Select(s => s.View);
     static void Timers()
     {
-        if (!cfg.WidgetsOn && editor == null) { clock?.Stop(); frames?.Stop(); Audio.Stop(); Media.Stop(); return; }
+        if (!cfg.WidgetsOn && editor == null) { clock?.Stop(); frames?.Stop(); Sync60(false); Audio.Stop(); Media.Stop(); return; }
         if (clock == null)
         {
             clock = new DispatcherTimer(); clock.Tick += (_, _) => Second();
             frames = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
-            frames.Tick += (_, _) => { foreach (var x in Views) x.Frame(); };
+            frames.Tick += (_, _) => { if (!synced) Step(); };
         }
         Second();
+    }
+    static bool synced; static long stepped;
+    static void Step() { bool play = false; foreach (var x in Views) play |= x.Frame(); Sync60(play); }
+    /// <summary>Tant que des barres bougent, une image sur l'affichage de l'écran (60 par seconde, régulières) ; la minuterie seule en saute une sur trois.</summary>
+    static void Sync60(bool on)
+    {
+        if (on == synced) return;
+        synced = on;
+        if (on) CompositionTarget.Rendering += OnScreen; else CompositionTarget.Rendering -= OnScreen;
+    }
+    static void OnScreen(object? s, EventArgs e)
+    {
+        long n = System.Diagnostics.Stopwatch.GetTimestamp();
+        if ((n - stepped) * 1000.0 / System.Diagnostics.Stopwatch.Frequency < 11) return;      // écran à 144 Hz et plus : une image sur deux ou trois
+        stepped = n; Step();
     }
     static void Second()
     {
@@ -257,7 +274,12 @@ static class Widgets
         bool hidden = editor == null && (Live.DesktopHidden() || Rotation.Fullscreen());      // bureau caché ou jeu en plein écran : tout se repose
         bool bars = !hidden && Views.Any(x => x.Def.Type == "bars");
         if (bars) Audio.Start(); else Audio.Stop();
-        if (bars || !hidden && Motion.On && Views.Any(x => x.Def.Type == "system")) frames!.Start(); else frames!.Stop();
+        if (bars || !hidden && Motion.On && Views.Any(x => x.Def.Type == "system")) frames!.Start(); else { frames!.Stop(); Sync60(false); }
+        if (hidden)      // les barres se posent au lieu de rester figées en l'air, et le retour au bureau est vu tout de suite
+        {
+            foreach (var x in Views) if (x.Def.Type == "bars") x.Frame();
+            clock.Interval = TimeSpan.FromMilliseconds(250);
+        }
         if (Views.Any(x => x.Def.Type == "media")) Media.Start(); else Media.Stop();
         if (Views.Any(x => x.Def.Type == "weather")) Weather.Tick(cfg);
         if (!hidden) foreach (var x in Views) x.Second();
@@ -354,7 +376,7 @@ sealed class WidgetView : FrameworkElement
     double fill = 1, corner = 10;
     TextAlignment align = TextAlignment.Center;
     string seen = "";
-    bool light, bare;
+    bool light, bare, dated;      // dated : l'horloge montre la date, sauf si le widget Date est là
     object? drawnAs;
     bool flat;      // barres déjà dessinées à plat : rien à refaire tant que rien ne joue
     /// <summary>Sur le bureau : les boutons du lecteur répondent aux clics (pas dans l'éditeur ni les aperçus).</summary>
@@ -378,7 +400,8 @@ sealed class WidgetView : FrameworkElement
         var cf = Widgets.Cfg;
         double c = r.X + r.Width / 2, w = SystemParameters.PrimaryScreenWidth;
         var side = c < w / 3 ? TextAlignment.Left : c > w * 2 / 3 ? TextAlignment.Right : TextAlignment.Center;      // près d'un bord, l'heure s'y aligne
-        var now = (theme.Accent, theme.Font.Source, mean < .5, side, (Def.Style, Def.Hide), (Def.Palette ?? cf.WidgetPalette, Def.Fill ?? cf.WidgetFill, Def.Radius ?? cf.WidgetRadius, Def.Font ?? cf.WidgetFont));
+        dated = !Widgets.Current(cf).Any(o => o.Type == "date");
+        var now = (theme.Accent, theme.Font.Source, mean < .5, side, (Def.Style, Def.Hide, dated), (Def.Palette ?? cf.WidgetPalette, Def.Fill ?? cf.WidgetFill, Def.Radius ?? cf.WidgetRadius, Def.Font ?? cf.WidgetFont));
         if (t != null && now.Equals(drawnAs)) return;      // rien n'a changé pour lui : il n'est pas redessiné
         drawnAs = now; t = theme; align = side;
         p = WidgetColors.Of(Def.Palette ?? cf.WidgetPalette, t.Accent);
@@ -392,13 +415,15 @@ sealed class WidgetView : FrameworkElement
         Mix(); flat = false; InvalidateVisual();
     }
 
-    public void Frame()
+    /// <summary>Vrai tant que des barres bougent.</summary>
+    public bool Frame()
     {
-        if (Def.Type == "system") { if (Motion.On) Flow(); return; }
-        if (Def.Type != "bars") return;
+        if (Def.Type == "system") { if (Motion.On) Flow(); return false; }
+        if (Def.Type != "bars") return false;
         bool still = Audio.Levels.All(v => v < .01f);
-        if (still && flat) return;
+        if (still && flat) return false;
         flat = still; InvalidateVisual();
+        return !still;
     }
     public void Second()
     {
@@ -460,6 +485,7 @@ sealed class WidgetView : FrameworkElement
     void Digits(DrawingContext dc, double w, double h)
     {
         var n = DateTime.Now;
+        if (!dated) { Write(dc, n.ToString("HH:mm"), Box(0, h * .1, w, h * .8), ink, FontWeights.SemiBold, align); return; }
         Write(dc, n.ToString("HH:mm"), Box(0, h * .04, w, h * .66), ink, FontWeights.SemiBold, align);
         Write(dc, n.ToString(L.En ? "dddd, MMMM d" : "dddd d MMMM", Lang), Box(0, h * .83, w, h * .1), ink, FontWeights.SemiBold, align);
     }
@@ -652,13 +678,22 @@ sealed class WidgetView : FrameworkElement
     void Classic(DrawingContext dc, double w, double h)
     {
         Card(dc, w, h); var n = DateTime.Now; double m = h * .18;
-        Write(dc, n.ToString("HH:mm"), Box(m, h * .16, w - 2 * m, h * .42), accent, FontWeights.Bold);
+        Write(dc, n.ToString("HH:mm"), dated ? Box(m, h * .16, w - 2 * m, h * .42) : Box(m, h * .24, w - 2 * m, h * .52), accent, FontWeights.Bold);
+        if (!dated) return;
         Write(dc, n.ToString("ddd d MMM", Lang), Box(m, h * .68, w - 2 * m, h * .15), text2, FontWeights.Bold);
     }
 
     void Material(DrawingContext dc, double w, double h)
     {
         Card(dc, w, h); var n = DateTime.Now; double m = h * .22;
+        if (!dated)
+        {
+            double g = h * .2, b = Math.Max(2, h * .025);
+            Write(dc, n.ToString("HH"), Box(m, h * .24, w / 2 - g - m, h * .52), mauve, FontWeights.Bold, TextAlignment.Right, Display);
+            dc.DrawRoundedRectangle(sep, null, Box(w / 2 - b / 2, h * .3, b, h * .4), b / 2, b / 2);
+            Write(dc, n.ToString("mm"), Box(w / 2 + g, h * .24, w / 2 - g - m, h * .52), text, FontWeights.Bold, TextAlignment.Left, Display);
+            return;
+        }
         var hour = Box(m, h * .24, w * .26 - m * .5, h * .52);
         Write(dc, n.ToString("HH"), hour, mauve, FontWeights.Bold, TextAlignment.Right, Display);
         double x = hour.Right + w * .025, bw = Math.Max(2, h * .025);
@@ -674,8 +709,8 @@ sealed class WidgetView : FrameworkElement
     static readonly string[] Dots = { "111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001", "111100111001111", "111100111101111", "111001001001001", "111101111101111", "111101111001111" };
     void Badge(DrawingContext dc, double w, double h)
     {
-        Card(dc, w, h); var n = DateTime.Now; double m = h * .24, label = w * .14, gap = h * .14;
-        const int cols = 29;      // HH : MM | DD
+        Card(dc, w, h); var n = DateTime.Now; double m = h * .24, label = dated ? w * .14 : 0, gap = dated ? h * .14 : 0;
+        int cols = dated ? 29 : 17;      // HH : MM | DD
         double pitch = Math.Min((w - 2 * m - label - gap) / cols, (h - 2 * m) / 5), dot = pitch * .67;
         double x0 = (w - cols * pitch - gap - label) / 2, y0 = (h - 5 * pitch) / 2;
         void At(int col, int row, Brush b) => dc.DrawEllipse(b, null, new Point(x0 + (col + .5) * pitch, y0 + (row + .5) * pitch), dot / 2, dot / 2);
@@ -689,6 +724,7 @@ sealed class WidgetView : FrameworkElement
         Digit(hh[0], 0, accent); Digit(hh[1], 4, accent);
         At(8, 1, text2); At(8, 3, text2);
         Digit(mm[0], 10, text); Digit(mm[1], 14, text);
+        if (!dated) return;
         for (int r = 0; r < 5; r++) At(19, r, sep);
         Digit(dd[0], 22, peach); Digit(dd[1], 26, peach);
         Write(dc, n.ToString("MMM", Lang).TrimEnd('.').ToUpper(Lang), Box(x0 + cols * pitch + gap, y0 + 1.5 * pitch, label, 2 * pitch), text2, FontWeights.Black, TextAlignment.Left);
@@ -698,6 +734,7 @@ sealed class WidgetView : FrameworkElement
     {
         Card(dc, w, h, B(p.Blue)); var n = DateTime.Now;      // pilule pleine : lisible sur tout fond, sans encre
         double m = h * .26;
+        if (!dated) { Write(dc, n.ToString("HH:mm"), Box(m * 1.3, m, w - m * 2.6, h - 2 * m), onAccent, FontWeights.Black); return; }
         Write(dc, n.ToString("HH:mm"), Box(m * 1.3, m, w * .5 - m * 1.3, h - 2 * m), onAccent, FontWeights.Black, TextAlignment.Right);
         double bw = Math.Max(1.5, h * .03);
         dc.PushOpacity(.35); dc.DrawRectangle(onAccent, null, Box(w * .54 - bw / 2, h * .32, bw, h * .36)); dc.Pop();

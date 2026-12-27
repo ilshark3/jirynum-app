@@ -26,7 +26,7 @@ sealed class WidgetEditor : Window
     readonly List<(WidgetDef Def, WidgetView View, Grid Host, Border Frame)> items = new();
     WidgetDef? sel;
     CalmMap? map;
-    bool filling;
+    bool filling, more, dragging;      // more : réglages du widget choisi ouverts (roue crantée de sa pastille)
     public IEnumerable<WidgetView> Views => items.Select(i => i.View);
     List<WidgetDef> Defs => Widgets.Current(cfg);
 
@@ -138,7 +138,7 @@ sealed class WidgetEditor : Window
         presets.ItemsSource = cfg.WidgetPresets.Keys.OrderBy(x => x).ToList(); presets.SelectedItem = cfg.WidgetPreset;
         filling = false;
         delete.IsEnabled = cfg.WidgetPresets.Count > 1; delete.Opacity = delete.IsEnabled ? 1 : .4;
-        cv.Children.Clear(); items.Clear();
+        cv.Children.Clear(); items.Clear(); more = false;
         foreach (var d in defs) Add(d);
         tiles.Children.Clear();
         foreach (var kind in Widgets.Types)
@@ -184,9 +184,10 @@ sealed class WidgetEditor : Window
             prev.Width = next.Width = 36; prev.Height = next.Height = 32;
             prev.Click += (_, _) => SetStyle(d, (d.Style + styles.Length - 1) % styles.Length);
             next.Click += (_, _) => SetStyle(d, (d.Style + 1) % styles.Length);
+            var gear = MainWindow.IconButton("\uE713", "Réglages de ce widget"); gear.Width = 36; gear.Height = 32; gear.Click += (_, _) => { more = !more; Layout(); };
             var name = new TextBlock { MinWidth = 96, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             var chip = new Border { Padding = new Thickness(4, 2, 4, 2), CornerRadius = new CornerRadius(18), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Arrow,
-                Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { prev, name, next } } };
+                Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { prev, name, next, gear } } };
             chip.SetResourceReference(Border.BackgroundProperty, "WsPanel");
             chip.MouseLeftButtonDown += (_, x) => x.Handled = true;      // pas de glisser depuis la pastille
             AutomationProperties.SetName(chip, L.T("Style du widget"));
@@ -257,10 +258,11 @@ sealed class WidgetEditor : Window
             if (!e.IsMouseCaptured) return;
             var v = x.GetPosition(cv) - from;
             if (!moved && v.Length < 4) return;
-            if (!moved) { moved = true; if (!size) d.Auto = false; }      // déplacée à la main : elle n'est plus placée toute seule
+            if (!moved) { moved = dragging = true; if (!size) d.Auto = false; }      // déplacée à la main : elle n'est plus placée toute seule
             if (size) Resize(d, r0, r0.Width + v.X, r0.Height + v.Y); else Move(d, r0.X + v.X, r0.Y + v.Y);
             Layout();
         };
+        e.LostMouseCapture += (_, _) => { if (!dragging) return; dragging = false; Layout(); };
         e.MouseLeftButtonUp += (_, _) => { if (!e.IsMouseCaptured) return; e.ReleaseMouseCapture(); if (moved) Widgets.Save(); };
     }
 
@@ -290,7 +292,7 @@ sealed class WidgetEditor : Window
     /// <summary>L'horloge automatique reste où elle est quand on reprend la main.</summary>
     void Fix(WidgetDef d) { var r = Widgets.Place(d, Defs, map); d.X = r.X; d.Y = r.Y; }
 
-    void Select(WidgetDef? d) { if (sel == d) return; sel = d; Layout(); }
+    void Select(WidgetDef? d) { if (sel == d) return; sel = d; more = false; Layout(); }
 
     /// <summary>Place et repeint chaque widget, et la ligne de réglages du widget choisi.</summary>
     void Layout()
@@ -303,17 +305,19 @@ sealed class WidgetEditor : Window
             view.Paint(theme, map?.Mean(r) ?? 0, r);
             var vis = d == sel ? Visibility.Visible : Visibility.Hidden;
             frame.Visibility = host.Children[2].Visibility = vis;
-            if (host.Children.Count > 3 && host.Children[3] is Border { Child: StackPanel { Children: [_, TextBlock name, _] } } chip)
+            if (host.Children.Count > 3 && host.Children[3] is Border { Child: StackPanel { Children: [_, TextBlock name, ..] } } chip)
             {
-                chip.Visibility = vis;
+                chip.Visibility = dragging ? Visibility.Hidden : vis;      // rien par-dessus les autres widgets pendant qu'on déplace
                 name.Text = L.T(Widgets.Styles[d.Type][Math.Clamp(d.Style, 0, Widgets.Styles[d.Type].Length - 1)].Name);
                 chip.Margin = r.Y - Widgets.Area.Y < 56 ? new Thickness(-200, r.Height + 14, -200, -56) : new Thickness(-200, -54, -200, 0);      // en haut de l'écran : en dessous
             }
-            Panel.SetZIndex(host, d == sel ? 1 : 0);
+            Panel.SetZIndex(host, -(int)(r.Width * r.Height));      // le plus petit devant : un grand widget n'empêche jamais d'en prendre un autre
         }
         bool clock = sel?.Type == "clock";
         hint.Text = sel != null ? L.T(Widgets.Types.First(k => k.Id == sel.Type).Name) : items.Count == 0 ? L.T("Choisis un widget ci-dessous pour l'ajouter") : "";
-        optBox.Visibility = hint.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        optBox.Visibility = items.Count == 0 || sel != null && more && !dragging ? Visibility.Visible : Visibility.Collapsed;
+        bool top = sel != null && sel.Y + sel.H / 2 > Widgets.Area.Y + Widgets.Area.Height / 2;      // du côté opposé au widget choisi
+        optBox.VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Bottom; optBox.Margin = new Thickness(0, top ? 40 : 0, 0, top ? 0 : 108);
         autoBox.Visibility = clock ? Visibility.Visible : Visibility.Collapsed;
         filling = true;
         if (clock) auto.IsChecked = sel!.Auto;
