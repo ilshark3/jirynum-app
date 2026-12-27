@@ -49,6 +49,15 @@ sealed class WidgetEditor : Window
             { TileMode = TileMode.Tile, Viewport = new Rect(ox, oy, Step, Step), ViewportUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, Step, Step), ViewboxUnits = BrushMappingMode.Absolute };
         var stage = new Grid { Width = sw, Height = sh, ClipToBounds = true, Background = Brushes.Black, LayoutTransform = new ScaleTransform(k, k) };
         stage.Children.Add(back); stage.Children.Add(lines); stage.Children.Add(cv);
+        // Barre des tâches, à sa vraie place : ce que la zone de travail laisse d'un côté de l'écran
+        foreach (var r in new[] { new Rect(0, 0, a.X, sh), new Rect(0, 0, sw, a.Y), new Rect(a.Right, 0, Math.Max(0, sw - a.Right), sh), new Rect(0, a.Bottom, sw, Math.Max(0, sh - a.Bottom)) })
+        {
+            if (r.Width < 1 || r.Height < 1) continue;
+            var name = new TextBlock { Text = L.T("Barre des tâches"), FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            if (r.Height > r.Width) name.LayoutTransform = new RotateTransform(-90);
+            var task = new Border { Width = r.Width, Height = r.Height, Margin = new Thickness(r.X, r.Y, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Child = name, Opacity = .92, IsHitTestVisible = false };
+            task.SetResourceReference(Border.BackgroundProperty, "WsDock"); stage.Children.Insert(2, task);      // sous les widgets
+        }
         stage.Clip = new RectangleGeometry(new Rect(0, 0, sw, sh), 20, 20);
         cv.Background = Brushes.Transparent;      // un clic à côté désélectionne
         cv.MouseLeftButtonDown += (_, _) => Select(null);
@@ -188,6 +197,12 @@ sealed class WidgetEditor : Window
             var name = new TextBlock { MinWidth = 96, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             var chip = new Border { Padding = new Thickness(4, 2, 4, 2), CornerRadius = new CornerRadius(18), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.Arrow,
                 Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { prev, name, next, gear } } };
+            if (d.Type == "bars")
+            {
+                var side = MainWindow.IconButton("\uE7AD", "Changer de côté (bas, gauche, haut, droite)"); side.Width = 36; side.Height = 32;
+                side.Click += (_, _) => { Widgets.Turn(d); Widgets.Save(); Layout(); };
+                ((StackPanel)chip.Child).Children.Insert(3, side);
+            }
             chip.SetResourceReference(Border.BackgroundProperty, "WsPanel");
             chip.MouseLeftButtonDown += (_, x) => x.Handled = true;      // pas de glisser depuis la pastille
             AutomationProperties.SetName(chip, L.T("Style du widget"));
@@ -285,7 +300,7 @@ sealed class WidgetEditor : Window
     {
         var a = Widgets.Area;
         if (cfg.WidgetGrid) { w = Round(r0.X + w, a.X + a.Width / 2) - r0.X; h = Round(r0.Y + h, a.Y + a.Height / 2) - r0.Y; }
-        w = Math.Clamp(w, MinW, a.Right - r0.X); h = Math.Clamp(h, MinH, a.Bottom - r0.Y);
+        w = Math.Clamp(w, d.Type == "bars" ? MinH : MinW, a.Right - r0.X); h = Math.Clamp(h, MinH, a.Bottom - r0.Y);
         if (d is { Type: "clock", Style: 1 }) w = h = Math.Min(w, h);
         d.X = r0.X; d.Y = r0.Y; d.W = w; d.H = h;
     }
@@ -309,7 +324,9 @@ sealed class WidgetEditor : Window
             {
                 chip.Visibility = dragging ? Visibility.Hidden : vis;      // rien par-dessus les autres widgets pendant qu'on déplace
                 name.Text = L.T(Widgets.Styles[d.Type][Math.Clamp(d.Style, 0, Widgets.Styles[d.Type].Length - 1)].Name);
-                chip.Margin = r.Y - Widgets.Area.Y < 56 ? new Thickness(-200, r.Height + 14, -200, -56) : new Thickness(-200, -54, -200, 0);      // en haut de l'écran : en dessous
+                double cx = r.X + r.Width / 2, dx = Math.Clamp(cx, 190, Width - 190) - cx;      // près d'un bord : décalée pour rester entière
+                chip.Margin = r.Y - Widgets.Area.Y >= 56 ? new Thickness(-200 + dx, -54, -200 - dx, 0) : r.Bottom + 60 < Widgets.Area.Bottom ? new Thickness(-200 + dx, r.Height + 14, -200 - dx, -56)
+                    : new Thickness(-200 + dx, 14, -200 - dx, 0);      // au-dessus ; en haut de l'écran : en dessous ; sur toute la hauteur : dedans
             }
             Panel.SetZIndex(host, -(int)(r.Width * r.Height));      // le plus petit devant : un grand widget n'empêche jamais d'en prendre un autre
         }
