@@ -197,6 +197,16 @@ static class Live
         return res;
     }
 
+    /// <summary>Fait partie du fond, en plus de Progman : notre fondu en cours, ou un WorkerW plein écran (selon la version de Windows).</summary>
+    internal static bool Backdrop(IntPtr h)
+    {
+        if (fadeWin != null && new WindowInteropHelper(fadeWin).Handle == h) return true;
+        var sb = new StringBuilder(16);
+        if (!IsWindowVisible(h) || GetClassName(h, sb, 16) == 0 || sb.ToString() != "WorkerW") return false;
+        GetWindowRect(h, out var r); var b = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+        return r.R - r.L >= b.Width && r.B - r.T >= b.Height;
+    }
+
     // Fenêtre « derrière les icônes » : WorkerW (méthode classique), ou son équivalent enfant de Progman (Windows 11 24H2).
     static IntPtr FindDesktopParent()
     {

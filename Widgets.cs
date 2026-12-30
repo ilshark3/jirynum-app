@@ -41,6 +41,10 @@ static class Widgets
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+    delegate void WinEvent(IntPtr hook, uint ev, IntPtr h, int obj, int child, uint thread, uint time);
+    [DllImport("user32")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEvent cb, uint pid, uint thread, uint flags);
+    static readonly WinEvent switched = (_, _, _, _, _, _, _) => Sink();      // gardé ici : Windows l'appelle tant que l'application tourne
     [DllImport("user32", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetLong(IntPtr h, int i);
     [DllImport("user32", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetLong(IntPtr h, int i, IntPtr v);
 
@@ -80,6 +84,7 @@ static class Widgets
         Core.WallpaperChanged += () => Application.Current.Dispatcher.BeginInvoke(Sync);
         Media.Changed += () => { if (clock is { IsEnabled: true }) Second(); };      // aussi l'animation : la vague part et s'arrête avec la musique
         Weather.Changed += () => { foreach (var x in Views) x.Second(); };
+        SetWinEventHook(3, 3, IntPtr.Zero, switched, 0, 0, 0);      // autre fenêtre au premier plan : fin de Win+D, le bureau redescend sans les widgets
         Sync();
     }
 
@@ -132,7 +137,7 @@ static class Widgets
         else { double k = Math.Max(1, Math.Min(d.W / w0, d.H / h0)); w = Math.Round(w * k); h = Math.Round(h * k); }      // agrandi : il le reste
         d.Style = s; var here = d.Rect;
         var c = d.Styled is { } was && was.Now == d.Rect ? was.Home : new Point(d.X + d.W / 2, d.Y + d.H / 2);
-        var r = Free(Clamp(new Rect(c.X - w / 2, c.Y - h / 2, w, h)), Current(cfg).Where(o => o != d).Select(o => o.Auto && o.Calm is { } k ? k.At : Clamp(o.Rect)).Where(b => !b.IntersectsWith(here)).ToList());      // déjà superposés à la main : c'est voulu
+        var r = Free(Clamp(new Rect(c.X - w / 2, c.Y - h / 2, w, h)), Current(cfg).Where(o => o != d).Select(o => o.Auto && o.Calm is { } k ? k.At : Clamp(o.Rect)).Where(b => Rect.Intersect(b, here) is not { Width: > 0, Height: > 0 }).ToList());      // déjà superposés à la main : c'est voulu (bord à bord ne compte pas)
         d.X = r.X; d.Y = r.Y; d.W = r.Width; d.H = r.Height; d.Styled = (d.Rect, c);
     }
     /// <summary>Barres : passe au bord suivant de l'écran (bas, gauche, haut, droite), collées à lui, en gardant leur épaisseur et la même part de la longueur.</summary>
@@ -220,7 +225,34 @@ static class Widgets
         SetLong(h, -8, desk);      // propriétaire = bureau : toujours juste au-dessus de lui, même quand on clique dessus
         w.Show();
         SetWindowPos(h, new IntPtr(1), 0, 0, 0, 0, 0x13);      // sous toutes les applications
+        HwndSource.FromHwnd(h).AddHook(Stay);
         return (w, view);
+    }
+
+    // Windows remonte les fenêtres du bureau avec lui (clic dessus, Win+D), puis lui seul redescend : les widgets restaient devant les applis
+    static IntPtr Stay(IntPtr h, int m, IntPtr wp, IntPtr lp, ref bool handled)
+    {
+        int at = 2 * IntPtr.Size + 16;      // WINDOWPOS.flags
+        if (m == 0x46 && Marshal.ReadInt32(lp, at) is var f && (f & 4) == 0)      // WM_WINDOWPOSCHANGING qui change le rang : refusé
+        {
+            Marshal.WriteInt32(lp, at, f | 4);
+            Application.Current?.Dispatcher.BeginInvoke(Sink);
+        }
+        return IntPtr.Zero;
+    }
+
+    /// <summary>Remet les widgets juste au-dessus du bureau, où qu'il soit : sous toutes les applications, ou devant elles pendant Win+D.</summary>
+    static void Sink()
+    {
+        if (shown.Count == 0) return;
+        var ours = shown.Select(s => new WindowInteropHelper(s.Win).Handle).ToList();
+        IntPtr over = IntPtr.Zero; int placed = 0, n = 0;      // première fenêtre étrangère au-dessus du bureau, et widgets déjà entre les deux
+        for (var h = GetWindow(desk, 3); h != IntPtr.Zero && n++ < 5000; h = GetWindow(h, 3))      // du bas vers le haut
+            if (Live.Backdrop(h)) { over = IntPtr.Zero; placed = 0; }
+            else if (over == IntPtr.Zero) { if (ours.Contains(h)) placed++; else over = h; }
+        if (placed == ours.Count) return;
+        if ((GetLong(over, -20).ToInt64() & 8) != 0) over = IntPtr.Zero;      // seulement des fenêtres « toujours visibles » au-dessus : en tête des autres, sans le devenir
+        for (int i = ours.Count - 1; i >= 0; i--) SetWindowPos(ours[i], over, 0, 0, 0, 0, 0x613);      // ni activées, ni le bureau déplacé avec elles, ni refusé par Stay
     }
 
     static void CloseAll() { foreach (var (w, _) in shown) try { w.Close(); } catch { } shown.Clear(); }
@@ -284,6 +316,7 @@ static class Widgets
             if (Environment.TickCount64 - retried > 3000) { retried = Environment.TickCount64; Sync(); }
             return;
         }
+        Sink();
         bool hidden = editor == null && !Overlay.Shown && (Live.DesktopHidden() || Rotation.Fullscreen());      // bureau caché ou jeu en plein écran : tout se repose
         bool bars = !hidden && Views.Any(x => x.Def.Type == "bars");
         if (!hidden) foreach (var x in Views) x.Tint();
