@@ -12,10 +12,14 @@ Gestionnaire de fonds d'écran pour Windows 10 / 11 : une galerie plein écran, 
 
 ## Aperçus
 
+![Widgets sur le bureau](docs/assets/previews/widgets.png)
+
 | | |
 |---|---|
-| ![Galerie plein écran](docs/assets/previews/galerie.png) | ![Paramètres, thèmes](docs/assets/previews/parametres.png) |
-| ![Collections à télécharger](docs/assets/previews/collections.png) | ![Gestion des favoris](docs/assets/previews/favoris.png) |
+| ![Galerie plein écran](docs/assets/previews/galerie.png)<br>**Galerie plein écran** | ![Éditeur de widgets](docs/assets/previews/editeur.png)<br>**Éditeur de widgets** |
+| ![Styles de widgets](docs/assets/previews/styles.png)<br>**Styles de widgets** | ![Quatre interfaces au choix](docs/assets/previews/interfaces.png)<br>**Quatre interfaces au choix** |
+| ![Apparence et thèmes](docs/assets/previews/parametres.png)<br>**Apparence et thèmes** | ![Collections à télécharger](docs/assets/previews/collections.png)<br>**Collections à télécharger** |
+| ![Favoris](docs/assets/previews/favoris.png)<br>**Favoris** | ![Albums](docs/assets/previews/albums.png)<br>**Albums** |
 
 ---
 
