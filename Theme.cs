@@ -209,7 +209,7 @@ sealed class Theme
         return t;
     }
 
-    static (double H, double S, double L) Hsl(Color c)
+    internal static (double H, double S, double L) Hsl(Color c)
     {
         double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0, mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b)), l = (mx + mn) / 2, d = mx - mn;
         if (d < 1e-6) return (0, 0, l);
@@ -217,7 +217,7 @@ sealed class Theme
         double h = mx == r ? 60 * (((g - b) / d) % 6) : mx == g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
         return ((h + 360) % 360, s, l);
     }
-    static Color FromHsl(double h, double s, double l)
+    internal static Color FromHsl(double h, double s, double l)
     {
         double c = (1 - Math.Abs(2 * l - 1)) * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = l - c / 2;
         var (r, g, b) = h < 60 ? (c, x, 0d) : h < 120 ? (x, c, 0d) : h < 180 ? (0d, c, x) : h < 240 ? (0d, x, c) : h < 300 ? (x, 0d, c) : (c, 0d, x);

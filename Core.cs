@@ -58,6 +58,15 @@ public class Config
     public Dictionary<string, List<WidgetDef>> WidgetPresets { get; set; } = new();
     public bool WidgetGrid { get; set; } = true;       // éditeur : aligner sur la grille
     public bool WidgetIconsHidden { get; set; }        // c'est nous qui avons caché les icônes : à rendre
+    public int WidgetPalette { get; set; }             // 0 d'après le fond, 1 Catppuccin Mocha, 2 Tokyo Night, 3 Nord
+    public int WidgetFill { get; set; } = 85;          // opacité du fond des widgets, en %
+    public int WidgetRadius { get; set; } = 10;        // arrondi des coins, 0 à 24
+    public bool WidgetCover { get; set; } = true;      // barres et lecteur aux couleurs de la pochette en cours (couleurs « d'après le fond » seulement)
+    public int WidgetFont { get; set; }                // 0 chasse fixe, 1 police de l'app
+    public string WeatherCity { get; set; } = "";      // ville tapée pour la météo (Weather.cs)
+    public string WeatherPlace { get; set; } = "";     // nom complet trouvé
+    public double WeatherLat { get; set; }
+    public double WeatherLon { get; set; }
     // Jour / nuit : remplace la source de la rotation par un dossier selon l'heure (et change le fond au passage jour <-> nuit)
     public bool DayNightOn { get; set; }
     public string DayFolder { get; set; } = "";
@@ -86,6 +95,10 @@ public class Config
     public int GalleryIndex { get; set; }
     public int ShuffleSeed { get; set; }            // ordre aléatoire retenu (0 = pas encore tiré) ; « Mélanger à nouveau » le change
     public bool SideCollapsed { get; set; }            // barre latérale rétrécie (paramètres et albums) : icônes seules
+    int shape;
+    public int Interface { get => shape; set { shape = value is >= 0 and <= 3 ? value : 0; if (value == 4) Ambiance = true; } }      // forme de l'application (MainWindow.Interfaces) : 0 classique, 1 onglets, 2 îlots, 3 dock ; 4 = ancienne « Ambiance »
+    public bool Ambiance { get; set; }                 // fond d'écran flouté derrière l'interface, quelle que soit sa forme
+    [JsonIgnore] public bool Mini => SideCollapsed && Interface is not (1 or 3);      // onglets et dock : pas de barre latérale à plier
     public bool Compact { get; set; }                  // faux par défaut : une nouvelle installation a les espaces normaux
     public bool Animations { get; set; } = true;      // fondus et transitions (paramètres et galerie)
     public bool Sounds { get; set; } = true;          // sons de l'interface (Sfx)
@@ -435,10 +448,31 @@ public static class Core
     {
         using var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
         if (!on) { k.DeleteValue("WallSwitch", false); return; }
-        var exe = installed ?? Environment.ProcessPath!;
-        if (System.IO.Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            exe = System.IO.Path.ChangeExtension(Environment.GetCommandLineArgs()[0], ".exe");
-        k.SetValue("WallSwitch", "\"" + exe + "\" --demarrage");      // --demarrage : lancé par Windows (voir StartInBackground)
+        k.SetValue("WallSwitch", "\"" + (installed ?? Exe) + "\" --demarrage");      // --demarrage : lancé par Windows (voir StartInBackground)
+    }
+    static string Exe => System.IO.Path.GetFileNameWithoutExtension(Environment.ProcessPath!).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+        ? System.IO.Path.ChangeExtension(Environment.GetCommandLineArgs()[0], ".exe") : Environment.ProcessPath!;
+
+    const string DesktopMenuKey = @"Software\Classes\DesktopBackground\Shell\Jirynum";
+    /// <summary>Clic droit sur le bureau : « Modifier les widgets ». Réécrit à chaque lancement (exe déplacé, langue changée).</summary>
+    public static void DesktopMenu()
+    {
+        if (Environment.GetEnvironmentVariable("WALLSWITCH_SANS_REGISTRE") == "1") return;
+        try
+        {
+            using var k = Registry.CurrentUser.CreateSubKey(DesktopMenuKey);
+            k.SetValue("MUIVerb", L.T("Modifier les widgets")); k.SetValue("Icon", MainWindow.LogoIco());
+            using var c = k.CreateSubKey("command");
+            c.SetValue("", "\"" + Exe + "\" --widgets");
+        }
+        catch (Exception ex) { Log.Ex("Menu du bureau", ex); }
+    }
+    /// <summary>Désinstallation : l'entrée est retirée si elle vise cet exe.</summary>
+    public static void RemoveDesktopMenu(string exe)
+    {
+        using (var c = Registry.CurrentUser.OpenSubKey(DesktopMenuKey + @"\command"))
+            if (c?.GetValue("") is not string v || !v.Contains(exe, StringComparison.OrdinalIgnoreCase)) return;
+        Registry.CurrentUser.DeleteSubKeyTree(DesktopMenuKey, false);
     }
 
     /// <summary>Démarrage automatique qui vise un exe disparu (renommé ou déplacé) : repointé sur celui-ci.</summary>
@@ -486,6 +520,14 @@ public static class Core
         return (vivid, bestS, most);
     }
 
+    /// <summary>Couleur vive d'une pochette, ou null si elle est presque sans couleur.</summary>
+    public static Color? Vivid(BitmapSource img)
+    {
+        var fc = new FormatConvertedBitmap(new TransformedBitmap(img, new ScaleTransform(48.0 / img.PixelWidth, 48.0 / img.PixelHeight)), PixelFormats.Bgra32, null, 0);
+        var px = new byte[fc.PixelWidth * fc.PixelHeight * 4]; fc.CopyPixels(px, fc.PixelWidth * 4, 0);
+        var (a, s, _) = Pick(Buckets(px));
+        return s < .15 ? null : Color.FromRgb((byte)(a[1] / a[0]), (byte)(a[2] / a[0]), (byte)(a[3] / a[0]));
+    }
     public static (byte r, byte g, byte b) Dominant(string path) => Dominant(Buckets(path, 64));
     static (byte r, byte g, byte b) Dominant(Dictionary<int, double[]> acc)
     {

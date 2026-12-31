@@ -12,10 +12,14 @@ Gestionnaire de fonds d'écran pour Windows 10 / 11 : une galerie plein écran, 
 
 ## Aperçus
 
+![Widgets sur le bureau](docs/assets/previews/widgets.png)
+
 | | |
 |---|---|
-| ![Galerie plein écran](docs/assets/previews/galerie.png) | ![Paramètres, thèmes](docs/assets/previews/parametres.png) |
-| ![Collections à télécharger](docs/assets/previews/collections.png) | ![Gestion des favoris](docs/assets/previews/favoris.png) |
+| ![Galerie plein écran](docs/assets/previews/galerie.png)<br>**Galerie plein écran** | ![Éditeur de widgets](docs/assets/previews/editeur.png)<br>**Éditeur de widgets** |
+| ![Styles de widgets](docs/assets/previews/styles.png)<br>**Styles de widgets** | ![Quatre interfaces au choix](docs/assets/previews/interfaces.png)<br>**Quatre interfaces au choix** |
+| ![Apparence et thèmes](docs/assets/previews/parametres.png)<br>**Apparence et thèmes** | ![Collections à télécharger](docs/assets/previews/collections.png)<br>**Collections à télécharger** |
+| ![Favoris](docs/assets/previews/favoris.png)<br>**Favoris** | ![Albums](docs/assets/previews/albums.png)<br>**Albums** |
 
 ---
 
@@ -39,7 +43,7 @@ Gestionnaire de fonds d'écran pour Windows 10 / 11 : une galerie plein écran, 
 - **Sources** : dossier local, Favoris, Récents (historique), Wallpaper Engine (vidéo, scène, web, application), Wallhaven, Pexels, Unsplash.
 - **Filtres** : couleur dominante, tri, résolution minimale et orientation (sources en ligne).
 - **Rotation automatique** depuis le dossier ou les favoris, ordre aléatoire sans répétition, une image différente par écran.
-- **Widgets du bureau** à la place des icônes : horloge (chiffres ou fleur, placement automatique selon le fond), barres musicales, date, processeur et mémoire ; préréglages et éditeur avec grille.
+- **Widgets du bureau** à la place des icônes, façon Serpantinum : horloge (chiffres, fleur, classique, material, badge, pilule), barres musicales, date, système (processeur, mémoire, température de la carte graphique, disque : tuiles qui se remplissent, anneaux ou courbes), lecteur de musique avec pochette, progression cliquable, volume à la molette et boutons (Spotify, navigateur…), météo de ta ville avec prévisions (Open-Meteo, sans compte) ; palettes (fond d'écran, Catppuccin, Tokyo Night, Nord), police, fond et arrondi réglables ; préréglages et éditeur avec grille.
 - **Jour / nuit** : un dossier pour la journée, un pour la nuit, changement aux heures choisies.
 - **Plusieurs écrans** : choix de l'écran visé, ajustement (remplir, ajuster, étirer, centrer, mosaïque, étendre).
 - **Collections GitHub** téléchargeables en un clic, avec progression.

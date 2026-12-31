@@ -111,6 +111,7 @@ static class Program
     }
 
     [DllImport("user32")] static extern bool DestroyIcon(IntPtr h);
+    [DllImport("user32")] static extern bool AllowSetForegroundWindow(int pid);      // -1 : l'app déjà active peut passer au premier plan
 
     [STAThread]
     static void Main()
@@ -136,18 +137,21 @@ static class Program
             return;
         }
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "WallSwitch.Show");
+        using var edit = new EventWaitHandle(false, EventResetMode.AutoReset, "WallSwitch.Widgets");
         using var mutex = new Mutex(true, "WallSwitch.Single", out bool first);
-        if (!first) { show.Set(); return; }   // 2e lancement : ouvre la page de l'app déjà active
+        bool widgets = args.Contains("--widgets");      // clic droit sur le bureau (Core.DesktopMenu)
+        if (!first) { AllowSetForegroundWindow(-1); (widgets ? edit : show).Set(); return; }   // 2e lancement : ouvre la page (ou l'éditeur des widgets) de l'app déjà active
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.DispatcherUnhandledException += (_, e) => { Log.Ex("Erreur interface", e.Exception); e.Handled = true; };   // l'appli continue, mais l'erreur est notée
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Erreur fatale : " + e.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Ex("Tâche", e.Exception); e.SetObserved(); };
-        var cfg = Config.Load();
+        var cfg = Widgets.Cfg = Config.Load();
         try { L.WriteTexts(); } catch (Exception ex) { Log.Ex("Textes", ex); }
         L.Set(cfg.Language); Motion.Apply(cfg); Sfx.On = cfg.Sounds; Sfx.Volume = cfg.SoundVolume / 100.0; Sfx.HookClicks(); Motion.HookPress();
         Log.Write("Démarrage de Jirynum");
         Motion.Watchdog();
+        Core.DesktopMenu();
         try { Core.RepairStartup(cfg); } catch (Exception ex) { Log.Ex("Démarrage automatique", ex); }
         Core.EnsureFolder(cfg);       // dossier de fonds par défaut : C:\Users\<nom>\wallpapers
         var hk = new HotkeyHost();
@@ -282,13 +286,15 @@ static class Program
 
         new Thread(() =>
         {
-            try { while (show.WaitOne()) app.Dispatcher.InvokeAsync(() => ShowMain()); } catch { }
+            try { while (true) if (WaitHandle.WaitAny(new WaitHandle[] { show, edit }) == 0) app.Dispatcher.InvokeAsync(() => ShowMain()); else app.Dispatcher.InvokeAsync(EditWidgets); } catch { }
         }) { IsBackground = true }.Start();
+        void EditWidgets() { ov?.Close(); Widgets.Edit(); }
 
         // Premier lancement : propose d'abord les collections de fonds d'écran, puis ouvre la page de l'application
         if (!cfg.PacksAsked) _ = app.Dispatcher.InvokeAsync(() => new PackWindow(cfg).Show());
         if (cfg.WindowsColors) _ = app.Dispatcher.InvokeAsync(() => Core.WindowsColors(cfg));      // au lancement aussi : le fond a pu changer sans WallSwitch
         if (args.Contains("--mis-a-jour")) { ShowMain(); _ = app.Dispatcher.InvokeAsync(() => { if (main != null) Setup.ShowUpdated(main, cfg); }, System.Windows.Threading.DispatcherPriority.ApplicationIdle); }      // relancé par la mise à jour
+        else if (widgets) _ = app.Dispatcher.InvokeAsync(EditWidgets);
         else if (!cfg.FirstRunDone) ShowMain("Fonds d'écran");
         else if (!cfg.StartInBackground && Environment.GetCommandLineArgs().Contains("--demarrage")) ShowMain();
         else Trim();      // démarrage en arrière-plan : rend tout de suite la RAM du chargement
